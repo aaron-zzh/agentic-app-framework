@@ -23,6 +23,17 @@ public class DefaultKnowledgeUsageService implements KnowledgeUsagePort {
 
     private static final long RESERVATION_LEASE_MINUTES = 5;
 
+    /** 入库阶段编码的中文名，用于积分流水描述；未登记的阶段原样显示编码。 */
+    private static String stageLabel(String stage) {
+        return switch (stage) {
+            case "embedding" -> "文档向量化";
+            case "knowledge-document-summary" -> "文档摘要";
+            case "knowledge-extraction" -> "实体抽取";
+            case "knowledge-resolution" -> "实体合并";
+            default -> stage;
+        };
+    }
+
     private final AiCreditGuard creditGuard;
     private final JdbcTemplate jdbcTemplate;
 
@@ -270,7 +281,7 @@ public class DefaultKnowledgeUsageService implements KnowledgeUsagePort {
                                 call.stage(),
                                 call.costYuan(),
                                 stored.occurredAt(),
-                                "知识入库：" + call.stage()));
+                                "知识入库：" + stageLabel(call.stage())));
         jdbcTemplate.update(
                 """
                 UPDATE ai_knowledge_ingest_unit

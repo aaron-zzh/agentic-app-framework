@@ -97,7 +97,7 @@ public class EmbeddingService {
                 model,
                 new EmbeddingUsage(result.inputTokens(), 1),
                 CapabilityRoutingContext.CAP_EMBEDDING,
-                "Embedding 向量化");
+                "文本向量化");
         return result.vector();
     }
 

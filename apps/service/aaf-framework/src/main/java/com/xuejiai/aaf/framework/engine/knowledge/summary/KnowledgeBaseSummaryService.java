@@ -217,7 +217,7 @@ public class KnowledgeBaseSummaryService {
                         STAGE,
                         cost,
                         Instant.now(),
-                        "知识库涵盖主题：" + base.id()));
+                        "知识库主题汇总"));
     }
 
     private void writeSummary(StaleBase base, String summary) {
