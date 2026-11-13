@@ -291,6 +291,33 @@ public class ChatService {
             msg.setPayload(payload.toString());
         }
         messageRepository.save(msg);
+        titleFromFirstUserMessage(conversation, role, content);
+    }
+
+    /** 自动标题的最大字符数（按 Unicode 码点计，超出截断并加省略号）。 */
+    private static final int AUTO_TITLE_MAX_LENGTH = 20;
+
+    /**
+     * 会话标题为空时，用第一条用户消息生成标题：合并空白、去首尾空格，超过 {@link #AUTO_TITLE_MAX_LENGTH} 个字截断。
+     *
+     * <p>只处理普通会话（项目会话标题由项目服务固定）；已有标题（含用户手动重命名）不覆盖。
+     */
+    private void titleFromFirstUserMessage(Conversation conversation, String role, String content) {
+        if (!"user".equals(role)
+                || PROJECT_SERVER_MANAGEMENT_MODE.equals(conversation.getManagementMode())
+                || (conversation.getTitle() != null && !conversation.getTitle().isBlank())
+                || content == null) {
+            return;
+        }
+        var text = content.replaceAll("\\s+", " ").strip();
+        if (text.isEmpty()) {
+            return;
+        }
+        if (text.codePointCount(0, text.length()) > AUTO_TITLE_MAX_LENGTH) {
+            text = text.substring(0, text.offsetByCodePoints(0, AUTO_TITLE_MAX_LENGTH)) + "…";
+        }
+        conversation.setTitle(text);
+        conversationRepository.save(conversation);
     }
 
     /**

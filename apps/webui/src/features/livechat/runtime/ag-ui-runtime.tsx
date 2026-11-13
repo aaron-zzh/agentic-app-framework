@@ -479,6 +479,8 @@ export function AgUiChatProvider({
       onRunStartedEvent: ({ event }) => {
         run.startRun()
         run.setRunId(event.runId)
+        // 后端保存首条用户消息时会为未命名会话生成标题，刷新会话列表让标题即时显示
+        void queryClient.invalidateQueries({ queryKey: chatKeys.sessions })
       },
       onRunFinishedEvent: () => {
         run.finishRun()
