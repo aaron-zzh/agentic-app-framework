@@ -1,6 +1,7 @@
 package com.xuejiai.aaf.module.ai.role;
 
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
@@ -12,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.xuejiai.aaf.common.constant.SysConfigKeys;
 import com.xuejiai.aaf.common.exception.BusinessException;
 import com.xuejiai.aaf.common.exception.GlobalErrorCode;
+import com.xuejiai.aaf.framework.intelligent.assistant.model.SkillBinding;
 import com.xuejiai.aaf.framework.intelligent.assistant.role.AiAssistantRole;
 import com.xuejiai.aaf.framework.intelligent.assistant.role.AiAssistantRoleRepository;
 import com.xuejiai.aaf.framework.intelligent.assistant.role.AiRoleRepository;
@@ -21,6 +23,7 @@ import com.xuejiai.aaf.framework.intelligent.infrastructure.assistant.persistenc
 import com.xuejiai.aaf.framework.intelligent.infrastructure.assistant.persistence.AssistantRepository;
 import com.xuejiai.aaf.framework.security.OperatorContext;
 import com.xuejiai.aaf.framework.system.config.service.SystemConfigService;
+import com.xuejiai.aaf.module.ai.skill.SkillAccessQuery;
 
 import lombok.RequiredArgsConstructor;
 
@@ -51,6 +54,7 @@ public class AssistantRoleBindingService {
     private final AssistantRepository assistantRepository;
     private final SystemConfigService configService;
     private final OperatorContext operatorContext;
+    private final SkillAccessQuery skillAccess;
 
     /**
      * 角色库：当前用户可绑定的角色，标注是否已绑定到指定助理。
@@ -75,8 +79,9 @@ public class AssistantRoleBindingService {
         var byRole =
                 bindings.stream()
                         .collect(Collectors.toMap(AiAssistantRole::getRoleId, Function.identity()));
+        var roles = roleRepository.findLibrary(userId);
         var items =
-                roleRepository.findLibrary(userId).stream()
+                roles.stream()
                         .map(
                                 role -> {
                                     var binding = byRole.get(role.getId());
@@ -89,11 +94,19 @@ public class AssistantRoleBindingService {
                                                     && Boolean.TRUE.equals(binding.getIsDefault()));
                                 })
                         .toList();
+        // 只取已绑定角色引用的技能，供协作画布展示名称与技能→工具连线
+        var boundSkillKeys =
+                roles.stream()
+                        .filter(role -> byRole.containsKey(role.getId()))
+                        .flatMap(role -> RoleSkillBindingJson.read(role.getSkillIds()).stream())
+                        .map(SkillBinding::skillKey)
+                        .collect(Collectors.toCollection(LinkedHashSet::new));
         return new RoleLibraryVO(
                 assistant.map(AssistantEntity::getId).orElse(null),
                 bindings.size(),
                 maxRoles(),
-                items);
+                items,
+                skillAccess.briefsByCodes(boundSkillKeys));
     }
 
     /** 助理当前的全部绑定，含已下架、已不可见的角色（此时 usable 为 false）。 */

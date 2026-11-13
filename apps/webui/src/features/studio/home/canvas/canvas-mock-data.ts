@@ -175,6 +175,17 @@ export const MOCK_COLLABORATION_TOPOLOGY: CollaborationTopology = {
     "mock-kb-ads": "投放数据",
     "mock-kb-agri-tech": "农技库",
     "mock-kb-agri-farm": "农场经营资料"
+  },
+  toolNames: {
+    agriBookableProducts: "可预约农产品",
+    agriConfirmBooking: "确认预约",
+    agriDraftBooking: "起草预约",
+    agriSalesSummary: "农产品销售汇总",
+    agriSensorAlerts: "大棚异常告警",
+    agriSensorTrend: "大棚环境趋势",
+    "content.draft.upsert": "保存草稿",
+    queryWeather: "天气查询",
+    webSearch: "联网搜索"
   }
 }
 

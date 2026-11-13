@@ -71,6 +71,16 @@ export interface AiRoleLibraryVO {
   boundCount: number
   maxRoles: number
   items: AiRoleLibraryItem[]
+  /** 已绑定角色所用技能的概要，不受技能目录可见性过滤（INTERNAL 技能同样返回） */
+  skills: AiRoleSkillBrief[]
+}
+
+export interface AiRoleSkillBrief {
+  code: string
+  name: string
+  builtIn: boolean
+  /** 当前已批准版本声明的工具名；INHERIT 或未发布时为空 */
+  tools: string[]
 }
 
 export interface AssistantRoleBindingVO {

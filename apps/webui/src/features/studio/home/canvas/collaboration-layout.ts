@@ -6,6 +6,7 @@
  * - 技能列：系统级技能（isSystemSkill）收拢为"系统技能"节点；其余内置技能在上、自建技能在下，右侧小标签区分"内置"与"我的"。
  * - 工具列：平台控制类工具（SYSTEM_TOOL_NAMES）收拢为"系统工具"节点；其余业务工具逐个显示；知识库排在最下方。
  * - 技能声明了所需工具（toolRequirements）时画"技能 → 工具"连线；角色工具清单里没有被其技能覆盖的工具，才从角色直连。
+ * - 通用工具（COMMON_TOOL_NAMES，如保存草稿）被大量技能共用，默认隐藏连线，悬停相关节点时显示。
  * - "系统技能""系统工具"与"+N"节点都可点击展开：展开后在原位置下方列出全部条目，再点收起。
  *   收起时被收拢的条目连线统一汇到该节点上。
  * - 同一个资源被多个角色或技能使用时只画一个节点，多条连线汇入；单列超过 12 个时按比例折叠为"+N"。
@@ -20,7 +21,7 @@
  */
 
 import type { Edge } from "@xyflow/react"
-import { SYSTEM_TOOL_NAMES } from "@/lib/constants/system-tools"
+import { SYSTEM_TOOL_LABELS, SYSTEM_TOOL_NAMES } from "@/lib/constants/system-tools"
 import { ASSISTANT_STROKE, RESOURCE_KIND_LABELS, RESOURCE_STROKE } from "./canvas-palette"
 import type {
   CollaborationFlowNode,
@@ -57,6 +58,9 @@ const KNOWLEDGE_HREF = "/studio/knowledge"
 
 const SYSTEM_SKILLS_NODE_ID = "system-skills"
 const SYSTEM_TOOLS_NODE_ID = "system-tools"
+
+/** 被大量技能共用的通用业务工具：保留节点，默认隐藏连线，悬停时再显示 */
+const COMMON_TOOL_NAMES: ReadonlySet<string> = new Set(["content.draft.upsert"])
 
 /**
  * 系统级技能：平台运行机制类（builtin-* 前缀，如任务分诊、步骤规划、委派执行）
@@ -471,6 +475,7 @@ export function buildCollaborationGraph(
       toolSkills.set(tool, set)
     }
   }
+  const toolLabel = (tool: string) => topology.toolNames[tool] ?? SYSTEM_TOOL_LABELS[tool] ?? tool
   const directTools = collect(
     roles,
     (role) => role.tools,
@@ -478,13 +483,13 @@ export function buildCollaborationGraph(
       const coveredBySkill = role.skills.some((skill) =>
         (topology.skillTools[skill.key] ?? []).includes(tool)
       )
-      return coveredBySkill ? null : { key: tool, label: tool, dashed: false }
+      return coveredBySkill ? null : { key: tool, label: toolLabel(tool), dashed: false }
     }
   )
   const tools: ResourceEntry[] = [...directTools]
   for (const tool of toolSkills.keys()) {
     if (!tools.some((entry) => entry.key === tool))
-      tools.push({ key: tool, label: tool, links: [] })
+      tools.push({ key: tool, label: toolLabel(tool), links: [] })
   }
   const knowledge = collect(
     roles,
@@ -581,11 +586,16 @@ export function buildCollaborationGraph(
     }
   }
 
+  // 通用工具（被大量技能共用）默认不画连线，避免满屏交叉；悬停相关节点时由 highlightCollaborationGraph 显示
+  const commonToolNodes = new Set(
+    [...COMMON_TOOL_NAMES].map((tool) => assetNodeOf.get(tool)).filter((id) => id !== undefined)
+  )
   for (const [id, edge] of pending) {
     edges.push({
       id,
       source: edge.source,
       target: edge.target,
+      hidden: commonToolNodes.has(edge.target),
       style: {
         stroke: RESOURCE_STROKE[edge.kind],
         strokeWidth: 1.25,
@@ -654,7 +664,7 @@ export function highlightCollaborationGraph(
     ),
     edges: graph.edges.map((edge) =>
       relatedEdges.has(edge.id)
-        ? { ...edge, animated: true, style: { ...edge.style, opacity: 1 } }
+        ? { ...edge, hidden: false, animated: true, style: { ...edge.style, opacity: 1 } }
         : { ...edge, style: { ...edge.style, opacity: DIMMED_EDGE_OPACITY } }
     )
   }

@@ -61,6 +61,8 @@ export interface CollaborationTopology {
   skillTools: Record<string, string[]>
   /** 知识库 stable_id → 名称 */
   knowledgeNames: Record<string, string>
+  /** 工具名 → 中文名；查不到时显示工具名 */
+  toolNames: Record<string, string>
 }
 
 export type AssistantNodeData = {

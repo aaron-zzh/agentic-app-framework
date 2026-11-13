@@ -2,7 +2,7 @@
 
 所有用户故事的唯一来源。条目由 product agent 细化后登记，协调者维护编号和状态。
 
-编号规则：`AAF-{三位序号}`，全局递增，不按版本重置。当前最大编号：**AAF-128**，新一级用户故事从 AAF-129 开始。添加新条目后必须同步更新此行。
+编号规则：`AAF-{三位序号}`，全局递增，不按版本重置。当前最大编号：**AAF-129**，新一级用户故事从 AAF-130 开始。添加新条目后必须同步更新此行。
 
 ## 当前迭代（v0.13）
 
@@ -15,6 +15,7 @@
 - [ ] AAF-126 (创建: 11-09) 角色分类（新增 `ai_role_category`：系统预置分类由管理员维护、所有用户可见，用户私有分类仅本人可见可改；`visibility` 取 SYSTEM/PRIVATE 加 `owner_id`，基于 BaseCrud 提供标准 CRUD，读取范围由记录规则声明并在列表追加业务条件兜底，写入由服务层校验所有权；`ai_role.category_id` 按角色所有者归类，内置与公开角色只能归入系统分类，发布时私有分类不随副本带出；管理后台 EntityDef 维护系统分类，用户端角色库按分类筛选并管理自己的分类；种子预置通用、内容创作、智慧养老、智慧农业并回填存量内置角色；不做用户把内置角色放进私有分类；🔴 高风险，设计已于 11-09 经人类确认，先做后端）任务: docs/task/v0.13/AAF-126/tasks.md
 - [ ] AAF-127 (创建: 11-11) 助理协调者自动切换角色与任务升级续流（删除 L0 角色选择，未锁定时从会话当前角色或默认角色起步；新增 `activate_role` 轻量态切换并在同一 Run 续接；`promote_to_task` 携带角色与形态，升级后同一条 SSE 继续接任务事件；TASK 允许自动路由；委派授权基线改为助理已发布角色目录、执行者技能可选；首页看板经公共 SSE 接收任务与节点状态；🔴 高风险，设计已于 11-11 经人类确认）设计: docs/design/adr/ADR-011-assistant-single-entry-and-on-demand-role.md 任务: docs/task/v0.13/AAF-127/tasks.md
 - [ ] AAF-128 (创建: 11-12) 轻量态遇授权工具自动升级并携带待执行调用（DIRECT 下 `DefaultToolGateway` 判定需授权时不再拒绝，由 harness 自动 promote 为 Task，并把待执行工具调用［工具名、参数、toolCallId、已解析资源］带入新任务，协调者节点首轮直接重放该调用发起 HITL，不再让模型重新查询；只在副作用发生前触发，保持 `sideEffectEpoch=0` 升级前提；同时修复授权等待后 `VALIDATION_FAILED`/`EXECUTION_PAUSED` 写入已关闭 Dispatch 导致 `StaleExecutionException`、审批卡片丢失；不做 DIRECT 原生 HITL；前端对自动升级显示审批提示；🔴 高风险，设计已于 11-12 经人类确认）设计: docs/task/v0.13/AAF-128/design.md 任务: docs/task/v0.13/AAF-128/tasks.md
+- [ ] AAF-129 (创建: 11-13) 角色绑定技能时工具授权一致性（角色保存时校验已绑定技能当前版本的 required 工具 ⊆ `tool_whitelist`，缺失即拒绝并列出缺失工具；用户端编辑器绑定技能时自动补全必需工具；不新增 SQL，运行时规则不变）任务: docs/task/v0.13/AAF-129/tasks.md
 
 ## 待排期
 

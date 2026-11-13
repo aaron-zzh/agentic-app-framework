@@ -1,8 +1,11 @@
 package com.xuejiai.aaf.module.ai.role;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
@@ -33,6 +36,7 @@ import lombok.RequiredArgsConstructor;
  *   <li>技能必须存在且有已批准的当前版本；SYSTEM / PUBLIC 角色只能引用全员可引用的技能（内置、PUBLIC、INTERNAL）， PRIVATE
  *       角色额外可引用所有者自己的私有技能；任何角色不得引用 WORKSPACE 技能
  *   <li>工具必须是已启用的内置工具或目录登记且启用的工具，不按风险等级限制；PRIVATE 角色要求所有者持有工具声明的已注册权限码
+ *   <li>已绑定技能当前已批准版本中 required=true 的工具（INHERIT 技能除外）必须都在工具授权池内；授权池为空按空集合处理
  * </ul>
  *
  * <p>校验失败整体拒绝，列出越权的 {@code skillKey} 与工具名，不做部分保存，不降级放行。
@@ -65,18 +69,52 @@ public class RoleReferenceValidator {
         Objects.requireNonNull(level, "level 不能为空");
         requireUsableCategory(level, ownerId, categoryId);
         var skillViolations = skillViolations(level, ownerId, skillBindings);
-        var toolViolations = toolViolations(level, ownerId, toolNames(toolWhitelistJson));
-        if (skillViolations.isEmpty() && toolViolations.isEmpty()) {
+        var toolNames = toolNames(toolWhitelistJson);
+        var toolViolations = toolViolations(level, ownerId, toolNames);
+        var requiredToolViolations =
+                requiredToolViolations(skillBindings, toolNames, skillViolations.keySet());
+        if (skillViolations.isEmpty()
+                && toolViolations.isEmpty()
+                && requiredToolViolations.isEmpty()) {
             return;
         }
         var message = new StringBuilder("角色引用校验未通过");
         if (!skillViolations.isEmpty()) {
-            message.append("；技能：").append(String.join("、", skillViolations));
+            message.append("；技能：").append(String.join("、", skillViolations.values()));
         }
         if (!toolViolations.isEmpty()) {
             message.append("；工具：").append(String.join("、", toolViolations));
         }
+        if (!requiredToolViolations.isEmpty()) {
+            message.append("；技能必需工具未授权：").append(String.join("、", requiredToolViolations));
+        }
         throw new BusinessException(GlobalErrorCode.BAD_REQUEST, message.toString());
+    }
+
+    /** 已绑定技能的必需工具不在白名单内的部分，形如"skillKey（缺少 a、b）"；skillViolations 已报错的技能跳过。 */
+    private List<String> requiredToolViolations(
+            List<SkillBinding> bindings, Set<String> toolNames, Set<String> rejectedSkills) {
+        if (bindings == null || bindings.isEmpty()) {
+            return List.of();
+        }
+        var keys =
+                bindings.stream()
+                        .map(SkillBinding::skillKey)
+                        .distinct()
+                        .filter(key -> !rejectedSkills.contains(key))
+                        .toList();
+        var requiredTools = skillAccess.requiredToolsByCodes(keys);
+        var violations = new ArrayList<String>();
+        for (var key : keys) {
+            var absent =
+                    requiredTools.getOrDefault(key, List.of()).stream()
+                            .filter(tool -> !toolNames.contains(tool))
+                            .toList();
+            if (!absent.isEmpty()) {
+                violations.add("%s（缺少 %s）".formatted(key, String.join("、", absent)));
+            }
+        }
+        return violations;
     }
 
     /**
@@ -115,33 +153,34 @@ public class RoleReferenceValidator {
         }
     }
 
-    private List<String> skillViolations(
+    /** 技能违规：skillKey → 带原因的违规描述，保持绑定顺序。 */
+    private Map<String, String> skillViolations(
             RoleVisibilityLevel level, Long ownerId, List<SkillBinding> bindings) {
         if (bindings == null || bindings.isEmpty()) {
-            return List.of();
+            return Map.of();
         }
         var keys = bindings.stream().map(SkillBinding::skillKey).distinct().toList();
         var found = skillAccess.findByCodes(keys);
-        var violations = new LinkedHashSet<String>();
+        var violations = new LinkedHashMap<String, String>();
         for (var key : keys) {
             var access = found.get(key);
             if (access == null) {
-                violations.add(key + "（不存在）");
+                violations.put(key, key + "（不存在）");
             } else if (!access.published()) {
-                violations.add(key + "（没有已批准的当前版本）");
+                violations.put(key, key + "（没有已批准的当前版本）");
             } else if ("WORKSPACE".equals(access.visibility())) {
-                violations.add(key + "（工作区技能不支持被角色引用）");
+                violations.put(key, key + "（工作区技能不支持被角色引用）");
             } else if (access.shared()) {
                 continue;
             } else if (level == RoleVisibilityLevel.PRIVATE && access.privateOf(ownerId)) {
                 continue;
             } else if (level == RoleVisibilityLevel.PRIVATE) {
-                violations.add(key + "（不是你可见的技能）");
+                violations.put(key, key + "（不是你可见的技能）");
             } else {
-                violations.add(key + "（私有技能不能被内置或公开角色引用）");
+                violations.put(key, key + "（私有技能不能被内置或公开角色引用）");
             }
         }
-        return List.copyOf(violations);
+        return violations;
     }
 
     private List<String> toolViolations(

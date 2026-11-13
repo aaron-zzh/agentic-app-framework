@@ -31,6 +31,7 @@ import type { AiRoleSkillBinding, AiRoleVO, MyAiRoleInput } from "@/lib/api/rest
 import { useAiRoleToolOptions, useCreateMyAiRole, useUpdateMyAiRole } from "@/lib/api/rest/ai/role"
 import { useAiSkills } from "@/lib/api/rest/ai/skill"
 import { useKnowledgeBases } from "@/lib/api/rest/knowledge/knowledge"
+import { SYSTEM_TOOL_LABELS } from "@/lib/constants/system-tools"
 
 interface MyRoleEditorDialogProps {
   open: boolean
@@ -101,6 +102,14 @@ function MyRoleEditorForm({ role, onDone }: { role: AiRoleVO | null; onDone: () 
         ? [...prev, { skillKey, activationMode: "ON_DEMAND" }]
         : prev.filter((item) => item.skillKey !== skillKey)
     )
+    if (!checked) return
+    // 绑定技能时把其当前版本的必需工具并入授权池（保存即授权）；解绑不移除，其他技能可能共用
+    const version = selectableSkills.find((skill) => skill.code === skillKey)?.currentVersion
+    if (!version || version.toolAccessMode === "INHERIT") return
+    const required = version.toolRequirements
+      .filter((item) => item.required)
+      .map((item) => item.toolName)
+    setTools((prev) => [...prev, ...required.filter((name) => !prev.includes(name))])
   }
 
   const setAlways = (skillKey: string, always: boolean) => {
@@ -233,11 +242,16 @@ function MyRoleEditorForm({ role, onDone }: { role: AiRoleVO | null; onDone: () 
                   <li key={tool.name} className="flex items-start gap-3 rounded-md border p-2">
                     <Checkbox
                       checked={tools.includes(tool.name)}
-                      aria-label={`选择工具 ${tool.name}`}
+                      aria-label={`选择工具 ${tool.displayName ?? tool.name}`}
                       onCheckedChange={(checked) => toggleTool(tool.name, checked === true)}
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm">{tool.name}</p>
+                      <p className="truncate text-sm">
+                        {tool.displayName ?? SYSTEM_TOOL_LABELS[tool.name] ?? tool.name}
+                      </p>
+                      <code className="block truncate font-mono text-muted-foreground text-xs">
+                        {tool.name}
+                      </code>
                       <div className="flex flex-wrap gap-1 pt-1">
                         {tool.riskLevel && <Badge variant="outline">{tool.riskLevel}</Badge>}
                         {tool.requireConfirm && <Badge variant="secondary">需确认</Badge>}
