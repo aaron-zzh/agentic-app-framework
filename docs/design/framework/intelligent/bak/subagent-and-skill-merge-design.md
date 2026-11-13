@@ -2,7 +2,7 @@
 level: Practice
 layer: Model
 purpose: 子智能体调用前解析 + 角色-内置两层技能合并 + 工具双层交集领域模型重设计
-status: active
+status: deprecated
 version: 0.3.0
 date: 2026-07-29
 author: Kiro
@@ -22,6 +22,8 @@ scope:
 ---
 
 # 子智能体调用前解析 + 两层技能合并 + 工具双层交集——技术方案
+
+> ⚠️ 已过时（历史方案存档）：文中"Role 白名单交集未落地"等现状描述已被实现推翻，`DefaultEffectiveToolResolver` 已按 Skill 声明 ∩ Role 白名单 ∩ Agent 工具解析；技能作用域也已扩展为 SYSTEM / ASSISTANT / ROLE 三层。现行设计以 [skill-tool-resolution.md](../skill/skill-tool-resolution.md) 与 [action-governance.md](../action-governance.md) 为准。
 
 > 🔴 高风险架构调整：2026-07-29 经 AgentScope 2.0 源码审查后采用方案 A。禁止共享 HarnessAgent 在请求期修改 `DefaultAgentManager`；请求级 Prompt 与工具授权必须在调用前解析并编译。
 
