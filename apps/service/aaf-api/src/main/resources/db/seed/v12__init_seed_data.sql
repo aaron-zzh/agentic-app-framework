@@ -21,7 +21,6 @@ INSERT INTO sys_config (category, config_key, value, default_value, value_type, 
 ('ai',       'ai.credit_overdraft_limit',    '0',           '0',           'integer', '积分透支上限',             'token计费场景允许欠费的积分数，0=不允许透支',          TRUE,  TRUE),
 ('ai',       'ai.free_assistant_credit_cap', '100',         '100',         'integer', '免费助理虚拟用户预算上限', '免费助理入口绑定的系统虚拟用户每月积分预算上限',       TRUE,  TRUE),
 ('ai',       'ai.token_markup_rate',         '2',           '2',           'integer', 'Token计费加价倍数',       '相对供应商成本的加价倍数，默认5倍（1元成本→500积分）', TRUE, TRUE),
-('ai',       'ai.assistant_max_roles',       '10',          '10',          'integer', '助理角色绑定上限',         '单个助理可绑定的角色总数上限，同时限制模型路由的候选规模', TRUE,  TRUE),
 ('brand',    'brand.company_name',           'XX智能',    'XX智能',    'string',  '公司名称',            '显示在邮件、页面标题等位置',           TRUE,  TRUE),
 ('brand',    'brand.logo_url',               NULL,          NULL,          'string',  'Logo URL',            '系统 Logo 图片地址',                   TRUE,  TRUE),
 ('contact',  'contact.wechat_qr_image',      NULL,          NULL,          'string',  '微信客服二维码',       '微信客服二维码图片 URL，公开接口可读取', TRUE,  TRUE),
@@ -544,7 +543,7 @@ VALUES
     ('storage',           '存储空间',       'COUNTABLE', 'GB', '平台通用存储空间，含知识库文件、上传素材等'),
     ('kb_count',          '知识库数量上限', 'COUNTABLE', '个', '最多可创建的知识库数量'),
     ('workflow_count',    '工作流数量上限', 'COUNTABLE', '个', '最多可创建的工作流数量'),
-    ('agent_count',       'Agent 数量上限', 'COUNTABLE', '个', '最多可创建的 Agent 数量'),
+    ('assistant_role_count', '助理角色数上限', 'COUNTABLE', '个', '单个助理最多可绑定的角色数'),
     ('member_count',      '团队成员数上限', 'COUNTABLE', '人', '团队最多可添加的成员数'),
     ('max_parallel_task', '最大并行任务数', 'COUNTABLE', '个', '同一时刻最多并行运行的任务数'),
     ('aigc_image_access',  '图像生成',       'BOOLEAN',   NULL, '允许使用图像生成能力，实际调用仍按积分结算'),
@@ -905,7 +904,7 @@ CROSS JOIN (VALUES
     ('storage',           1),
     ('kb_count',          1),
     ('workflow_count',    3),
-    ('agent_count',       2),
+    ('assistant_role_count', 12),
     ('member_count',      1),
     ('max_parallel_task', 2)
 ) AS v(code, quota)
@@ -921,7 +920,7 @@ CROSS JOIN (VALUES
     ('storage',           -1),
     ('kb_count',          3),
     ('workflow_count',    20),
-    ('agent_count',       5),
+    ('assistant_role_count', 18),
     ('member_count',      10),
     ('max_parallel_task', 6)
 ) AS v(code, quota)
@@ -937,7 +936,7 @@ CROSS JOIN (VALUES
     ('storage',           -1),
     ('kb_count',          10),
     ('workflow_count',    100),
-    ('agent_count',       20),
+    ('assistant_role_count', 26),
     ('member_count',      50),
     ('max_parallel_task', 20)
 ) AS v(code, quota)
@@ -953,7 +952,7 @@ CROSS JOIN (VALUES
     ('storage',           -1),
     ('kb_count',          50),
     ('workflow_count',    200),
-    ('agent_count',       30),
+    ('assistant_role_count', 36),
     ('member_count',      200),
     ('max_parallel_task', 50)
 ) AS v(code, quota)
@@ -980,6 +979,30 @@ JOIN (VALUES
 ) AS v(plan_code, entitlement_code) ON p.code = v.plan_code AND p.deleted = FALSE
 JOIN billing_entitlement_def e ON e.code = v.entitlement_code AND e.deleted = FALSE
 ON CONFLICT DO NOTHING;
+
+-- ==================== admin 企业订阅 ====================
+
+-- admin 由 seed 直接创建、不走注册，固定为 ENTERPRISE_Y1 永久订阅（end_at 为空不参与到期切换）；
+-- 额度按 ENTERPRISE 套餐规则实例化，与 EntitlementService.instantiateQuotas 口径一致。
+INSERT INTO billing_subscription (user_id, plan_id, sku_id, start_at, end_at, status, owner_id, remark)
+SELECT u.id, p.id, s.id, CURRENT_TIMESTAMP, NULL, 'ACTIVE', u.id, '平台管理员内置企业订阅'
+FROM sys_user u
+JOIN billing_subscription_plan p ON p.code = 'ENTERPRISE' AND p.deleted = FALSE
+JOIN billing_subscription_plan_sku s ON s.plan_id = p.id AND s.sku_code = 'ENTERPRISE_Y1' AND s.deleted = FALSE
+WHERE u.username = 'admin'
+  AND NOT EXISTS (
+      SELECT 1 FROM billing_subscription bs
+      WHERE bs.user_id = u.id AND bs.status = 'ACTIVE' AND bs.deleted = FALSE
+  );
+
+INSERT INTO billing_entitlement_quota (user_id, ent_id, total, used, remain, last_reset_at, next_reset_at, owner_id)
+SELECT u.id, pe.ent_id, pe.quota, 0, pe.quota, CURRENT_TIMESTAMP, NULL, u.id
+FROM sys_user u
+JOIN billing_subscription bs ON bs.user_id = u.id AND bs.status = 'ACTIVE' AND bs.deleted = FALSE
+JOIN billing_subscription_plan p ON p.id = bs.plan_id AND p.code = 'ENTERPRISE'
+JOIN billing_plan_entitlement pe ON pe.plan_id = p.id AND pe.deleted = FALSE
+WHERE u.username = 'admin'
+ON CONFLICT (user_id, ent_id) WHERE deleted = FALSE DO NOTHING;
 
 
 -- ==================== 内容创作助理 ====================
@@ -1009,7 +1032,8 @@ VALUES
     ('system.role-category.general',     '通用',     10, 'SYSTEM', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
     ('system.role-category.content',     '内容创作', 20, 'SYSTEM', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
     ('system.role-category.elder',       '智慧养老', 30, 'SYSTEM', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
-    ('system.role-category.agriculture', '智慧农业', 40, 'SYSTEM', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    ('system.role-category.agriculture', '智慧农业', 40, 'SYSTEM', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+    ('system.role-category.company',     '企业运营', 50, 'SYSTEM', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 ON CONFLICT (code) WHERE deleted = FALSE AND code IS NOT NULL DO NOTHING;
 
 -- ============================================================
@@ -1017,19 +1041,22 @@ ON CONFLICT (code) WHERE deleted = FALSE AND code IS NOT NULL DO NOTHING;
 -- ============================================================
 
 INSERT INTO ai_role (
-    id, code, name, description, skill_ids, tool_whitelist, status, visibility, category_id,
+    id, code, name, description, skill_ids, tool_whitelist, knowledge_base_ids, status, visibility, category_id,
     create_time, update_time
 ) VALUES (
     2, 'system.role.content-creator', '内容创作者',
     '内容拆解、思路澄清、结构构建、内容裂变和多平台草稿生成',
-    '[{"skillKey":"aigc-copywriting","activationMode":"ON_DEMAND"},{"skillKey":"content-schedule","activationMode":"ON_DEMAND"},{"skillKey":"content-judge","activationMode":"ON_DEMAND"},{"skillKey":"content-clarify","activationMode":"ON_DEMAND"},{"skillKey":"content-architect","activationMode":"ON_DEMAND"},{"skillKey":"content-build","activationMode":"ON_DEMAND"},{"skillKey":"voiceover","activationMode":"ON_DEMAND"},{"skillKey":"redbook","activationMode":"ON_DEMAND"},{"skillKey":"product-copy","activationMode":"ON_DEMAND"},{"skillKey":"ip-position","activationMode":"ON_DEMAND"},{"skillKey":"short-script","activationMode":"ON_DEMAND"},{"skillKey":"title-topic","activationMode":"ON_DEMAND"},{"skillKey":"biz-analysis","activationMode":"ON_DEMAND"},{"skillKey":"rich-text-write","activationMode":"ON_DEMAND"},{"skillKey":"system.skill.content-project-collaboration","activationMode":"ON_DEMAND"},{"skillKey":"system.skill.assistant-blueprint-planning","activationMode":"ON_DEMAND"}]',
-    '["content.draft.upsert","context.load","inspect_project_semantics","record_project_text_candidate","record_project_document_candidate","aigc.blueprint.proposal.submit","aigc.project.generation.action.submit"]',
+    '[{"skillKey":"aigc-copywriting","activationMode":"ON_DEMAND"},{"skillKey":"content-schedule","activationMode":"ON_DEMAND"},{"skillKey":"content-judge","activationMode":"ON_DEMAND"},{"skillKey":"content-clarify","activationMode":"ON_DEMAND"},{"skillKey":"content-architect","activationMode":"ON_DEMAND"},{"skillKey":"content-build","activationMode":"ON_DEMAND"},{"skillKey":"voiceover","activationMode":"ON_DEMAND"},{"skillKey":"redbook","activationMode":"ON_DEMAND"},{"skillKey":"product-copy","activationMode":"ON_DEMAND"},{"skillKey":"ip-position","activationMode":"ON_DEMAND"},{"skillKey":"short-script","activationMode":"ON_DEMAND"},{"skillKey":"title-topic","activationMode":"ON_DEMAND"},{"skillKey":"biz-analysis","activationMode":"ON_DEMAND"},{"skillKey":"rich-text-write","activationMode":"ON_DEMAND"},{"skillKey":"system.skill.content-project-collaboration","activationMode":"ON_DEMAND"},{"skillKey":"system.skill.assistant-blueprint-planning","activationMode":"ON_DEMAND"},{"skillKey":"system.skill.service-promo-pages","activationMode":"ON_DEMAND"},{"skillKey":"system.skill.brand-profile-drafting","activationMode":"ON_DEMAND"}]',
+    '["content.draft.upsert","context.load","inspect_project_semantics","read_content_materials","record_project_text_candidate","record_project_document_candidate","aigc.blueprint.proposal.submit","aigc.project.generation.action.submit"]',
+    -- 绑定平台向导知识库：宣传页等项目按需检索产品与服务资料（绑定后自动获得 knowledge_search）
+    '["00000000-0000-0000-0000-000000000301"]',
     'active', 'SYSTEM',
     (SELECT id FROM ai_role_category WHERE code = 'system.role-category.content' AND deleted = FALSE),
     CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
 ) ON CONFLICT (id) DO UPDATE SET
     skill_ids = EXCLUDED.skill_ids,
     tool_whitelist = EXCLUDED.tool_whitelist,
+    knowledge_base_ids = EXCLUDED.knowledge_base_ids,
     visibility = EXCLUDED.visibility,
     category_id = EXCLUDED.category_id,
     update_time = EXCLUDED.update_time;
@@ -1979,6 +2006,31 @@ SET name = EXCLUDED.name,
     category_id = EXCLUDED.category_id,
     update_time = CURRENT_TIMESTAMP;
 
+-- 企业运营助理内置角色：面向一人公司（OPC）与中小企业的运营总入口，第一期负责品牌/IP 资料管理。
+-- 技能来自 aaf/skills/system.skill.brand-profile-management.md；品牌工具为代码自声明的内置工具（module.ai.aigc.brand.tool），
+-- 写工具只建品牌身份与草稿版本，不发布。挂载到默认用户模板见下方「企业运营助理角色挂载」。
+-- 必须位于上方 sequence 同步之后：使用生成 ID，避免与显式 ID 的系统角色冲突。
+INSERT INTO ai_role (
+    code, name, description, skill_ids, tool_whitelist, status, visibility, owner_id,
+    category_id, create_time, update_time, deleted
+)
+SELECT 'system.role.company-ops-assistant', '企业运营助理',
+       '面向一人公司（OPC）与中小企业的运营总入口：当前负责品牌/IP 资料管理，后续承接运营任务、OKR 与规划等',
+       '[{"skillKey":"system.skill.brand-profile-management","activationMode":"ON_DEMAND"}]'::jsonb,
+       '["context.load","aigc.brand.profile.list","aigc.brand.profile.read","aigc.brand.profile.save","aigc.brand.version.draft","read_content_materials"]',
+       'active', 'SYSTEM', NULL, category.id, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE
+FROM ai_role_category category
+WHERE category.code = 'system.role-category.company' AND category.deleted = FALSE
+ON CONFLICT (code) WHERE deleted = FALSE DO UPDATE
+SET name = EXCLUDED.name,
+    description = EXCLUDED.description,
+    skill_ids = EXCLUDED.skill_ids,
+    tool_whitelist = EXCLUDED.tool_whitelist,
+    status = EXCLUDED.status,
+    visibility = EXCLUDED.visibility,
+    category_id = EXCLUDED.category_id,
+    update_time = CURRENT_TIMESTAMP;
+
 -- 系统用户模板只用于复制，登录用户不得直接作为默认 Assistant 执行。
 INSERT INTO ai_assistant (
     id, version, code, user_id, source_system_key, is_default, persona_id, knowledge_base_id,
@@ -2128,8 +2180,38 @@ WHERE admin_copy.code = 'user.assistant.default.' || admin_user.id
   AND admin_copy.deleted = FALSE
 ON CONFLICT (assistant_id, role_id) DO NOTHING;
 
+-- 企业运营助理角色挂载：挂到系统默认模板供后续用户复制，同时补齐已经存在的默认用户副本（含上方 admin 副本）。
+-- 必须位于 admin 副本创建与模板绑定复制之后，全新库按文件顺序执行也能挂到 admin。
+INSERT INTO ai_assistant_role (
+    assistant_id, role_id, is_default, sort_order, enabled, owner_id,
+    create_time, update_time, deleted
+)
+SELECT assistant.id,
+       role.id,
+       FALSE,
+       85,
+       TRUE,
+       CASE WHEN assistant.user_id = 0 THEN NULL ELSE assistant.user_id END,
+       CURRENT_TIMESTAMP,
+       CURRENT_TIMESTAMP,
+       FALSE
+FROM ai_assistant assistant
+JOIN ai_role role
+    ON role.code = 'system.role.company-ops-assistant'
+    AND role.deleted = FALSE
+WHERE assistant.deleted = FALSE
+  AND assistant.status = 'active'
+  AND (
+      assistant.code = 'system.assistant.default-user'
+      OR (
+          assistant.source_system_key = 'system.assistant.default-user'
+          AND assistant.is_default = TRUE
+      )
+  )
+ON CONFLICT (assistant_id, role_id) DO NOTHING;
+
 -- 开发演示：admin 默认 Assistant 额外绑定智慧农业 5 个内置角色（AAF-126，含农场设备管家），只作用于 admin，不进用户模板；
--- 连同模板复制的角色共 10 个，恰好等于 ai.assistant_max_roles 默认上限 10，再加角色需先调高上限。
+-- 连同模板复制的角色与企业运营助理共 11 个（含 v402 挂载的长者陪伴）；角色数上限由套餐权益 assistant_role_count 控制，admin 为 ENTERPRISE（36）。
 INSERT INTO ai_assistant_role (
     assistant_id, role_id, is_default, sort_order, enabled, owner_id,
     create_time, update_time, deleted

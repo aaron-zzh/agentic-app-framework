@@ -42,6 +42,15 @@ com.xuejiai.aaf.module.company/
 | company-culture-advisor | 企业文化顾问 | 价值观定义、团队文化、远程协作 | Scale |
 | company-decision-reviewer | 精益决策审查员 | 用精益原则审查任何商业决策 | 全阶段 |
 
+### 已落地：企业运营助理
+
+`system.role.company-ops-assistant`（企业运营助理）已作为内置角色落地，归入「企业运营」分类（`system.role-category.company`），挂载在默认用户模板 `system.assistant.default-user` 上（非默认角色），新用户随模板复制获得。它是面向一人公司（OPC）与中小企业的运营总入口，第一期只负责品牌/IP 资料管理：
+
+- 技能：`system.skill.brand-profile-management`（ON_DEMAND），引导用户通过对话新建或完善品牌资料，只建草稿版本，发布由用户在品牌页确认
+- 工具：`aigc.brand.profile.list`、`aigc.brand.profile.read`（只读），`aigc.brand.profile.save`、`aigc.brand.version.draft`（写，需确认），另用 `read_content_materials` 读取已发布版本的资料文档正文；实现见 `module/ai/aigc/brand/tool/`
+
+运营任务、OKR、规划等能力后续由该角色承接；上表其余 company-* 角色仍为规划，尚未落地。
+
 ## AI 技能体系
 
 ### Idea 阶段（验证优先）
