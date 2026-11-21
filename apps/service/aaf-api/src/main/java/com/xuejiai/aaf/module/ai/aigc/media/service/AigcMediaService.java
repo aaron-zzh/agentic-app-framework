@@ -128,6 +128,16 @@ public class AigcMediaService
     }
 
     @Override
+    public List<Long> findCurrentVersionIdsBySourceTask(Long sourceTaskId, Long userId) {
+        return mediaRepository
+                .findBySourceTaskIdAndUserIdOrderByIdAsc(sourceTaskId, userId)
+                .stream()
+                .map(AigcMedia::getCurrentVersionId)
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    @Override
     public void lockMediaForReference(Long mediaId, Long userId) {
         var versionIds =
                 mediaVersionRepository.findByMediaIdOrderByIdAsc(mediaId).stream()

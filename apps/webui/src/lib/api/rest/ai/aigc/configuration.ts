@@ -161,6 +161,8 @@ export interface AigcSnippetInput {
   category?: string
   coverUrl?: string | null
   content: string
+  /** 参考图的 MediaVersion ID，最多 3 张；选作宣传页风格时随生图请求发送 */
+  referenceMediaVersionIds?: number[]
   isPublic: boolean
 }
 
@@ -211,7 +213,7 @@ export const aigcConfigurationApi = {
   createSnippet: (input: AigcSnippetInput) =>
     backendApi.post<AigcSnippet>("/aigc/snippets", {
       ...input,
-      referenceMediaVersionIds: [],
+      referenceMediaVersionIds: input.referenceMediaVersionIds ?? [],
       useCount: 0
     }),
   updateSnippet: ({ id, version, ...input }: AigcSnippetInput & { id: number; version: number }) =>

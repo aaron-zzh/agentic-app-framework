@@ -24,4 +24,6 @@ public record AigcProjectObjectVO(
         Long entityId,
         Long adoptedVersionId,
         String summary,
-        Map<String, Object> payload) {}
+        Map<String, Object> payload,
+        /** 蓝图对象模板预留的默认生成指令（JSON，{@code instruction} 为指令正文），供生成入口预填。 */
+        String userInstructionJson) {}

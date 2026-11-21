@@ -72,7 +72,11 @@ public class AigcProfessionalToolExecutionAdapter implements AigcToolExecutionPo
             case IMAGE_EDIT -> executeImage(command, true);
             case VIDEO_GENERATE -> executeVideo(command);
             case AUDIO_GENERATE ->
-                    submit(command, "VOICE", allowedArguments(command, AUDIO_ARGUMENT_KEYS));
+                    submit(
+                            command,
+                            "VOICE",
+                            command.prompt(),
+                            allowedArguments(command, AUDIO_ARGUMENT_KEYS));
             default ->
                     throw new BusinessException(
                             GlobalErrorCode.BAD_REQUEST, "不支持的 Tool 动作目标: " + command.targetRef());
@@ -88,7 +92,13 @@ public class AigcProfessionalToolExecutionAdapter implements AigcToolExecutionPo
         if ("project.cover.generate".equals(command.actionKey())) {
             parameters.put("imageCount", 1);
         }
-        return submit(command, "IMAGE", parameters);
+        return submit(command, "IMAGE", promptWithAppendix(command), parameters);
+    }
+
+    /** 页面内容与风格已在动作冻结时解析进 effectiveInput，此处只做拼接，不再查询项目或片段。 */
+    private String promptWithAppendix(Command command) {
+        return AigcImageActionInputResolver.compose(
+                command.prompt(), text(command.input().get("promptAppendix")));
     }
 
     private ToolResult executeVideo(Command command) {
@@ -98,10 +108,11 @@ public class AigcProfessionalToolExecutionAdapter implements AigcToolExecutionPo
             parameters.put("imageFileId", fileIds.getFirst());
             parameters.put("referenceImageFileIds", fileIds);
         }
-        return submit(command, "VIDEO", parameters);
+        return submit(command, "VIDEO", command.prompt(), parameters);
     }
 
-    private ToolResult submit(Command command, String taskType, Map<String, Object> parameters) {
+    private ToolResult submit(
+            Command command, String taskType, String prompt, Map<String, Object> parameters) {
         var task =
                 taskApi.submit(
                         new AigcTaskSubmitCommand(
@@ -110,7 +121,7 @@ public class AigcProfessionalToolExecutionAdapter implements AigcToolExecutionPo
                                 command.projectObjectId(),
                                 taskType,
                                 text(command.input().get("requestedModelId")),
-                                command.prompt(),
+                                prompt,
                                 JsonUtils.toJsonString(parameters),
                                 command.idempotencyKey()));
         return new ToolResult("", List.of(task.id()));

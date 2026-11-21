@@ -18,4 +18,6 @@ public record AigcBrandProfileVersionCreateDTO(
         String forbiddenItems,
         Map<String, Object> rules,
         List<@Positive Long> mediaVersionIds,
-        List<@Positive Long> documentVersionIds) {}
+        List<@Positive Long> documentVersionIds,
+        /** 品牌 logo 媒体版本；生成时只留白，后续由 canvas 叠加。 */
+        @Positive Long logoMediaVersionId) {}

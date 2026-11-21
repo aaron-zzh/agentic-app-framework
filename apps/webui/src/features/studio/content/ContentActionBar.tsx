@@ -14,7 +14,8 @@ import {
   LoaderCircle,
   MessageSquare,
   Paperclip,
-  Sparkles
+  Sparkles,
+  WandSparkles
 } from "lucide-react"
 import { useId, useState } from "react"
 import { GlassCard, NeonChip } from "@/components/studio"
@@ -57,6 +58,12 @@ import {
 import { useMediaList } from "@/lib/api/rest/media"
 import { notify } from "@/lib/notification"
 import { useChatterStore } from "@/lib/store/chatter-store"
+import {
+  buildOneClickProposalPreset,
+  getObjectDefaultInstruction,
+  nextPrefilledInstruction,
+  type OneClickProposalPreset
+} from "./object-default-instruction"
 
 const CONTENT_CONFIRMATION_REQUIRED = 8_000_022
 
@@ -134,8 +141,10 @@ export interface ContentActionBarProps {
   /** 是否允许提议并批准项目级批量生成（项目更新权限 + 生命周期可写）。 */
   canPropose: boolean
   proposalDisabledReason?: string
-  /** 打开项目生成 Proposal Sheet；批量生成与查看提议共用同一入口。 */
-  onOpenProposals: () => void
+  /** 打开项目生成 Proposal Sheet；批量生成与查看提议共用同一入口，一键生成时携带预置草稿。 */
+  onOpenProposals: (preset?: OneClickProposalPreset) => void
+  /** 项目全部对象；用于推导一键生成方案 / 页面的预置。 */
+  objects?: AigcProjectObject[]
 }
 
 export function ContentActionBar({
@@ -147,7 +156,8 @@ export function ContentActionBar({
   progress,
   canPropose,
   proposalDisabledReason,
-  onOpenProposals
+  onOpenProposals,
+  objects = []
 }: ContentActionBarProps) {
   const promptId = useId()
   const disabledReasonId = useId()
@@ -156,6 +166,18 @@ export function ContentActionBar({
   const context = useBoolean(true)
   const confirmation = useBoolean(false)
   const [prompt, setPrompt] = useState("")
+  // 聚焦对象切换时用其模板默认指令预填；用户已改写的内容不覆盖（渲染期调整状态，避免 effect 二次渲染）
+  const focusedDefaultInstruction = getObjectDefaultInstruction(focusedObject)
+  const [prefillSource, setPrefillSource] = useState<{
+    objectId: number | undefined
+    instruction: string
+  }>({ objectId: undefined, instruction: "" })
+  if (prefillSource.objectId !== focusedObject?.id) {
+    setPrefillSource({ objectId: focusedObject?.id, instruction: focusedDefaultInstruction })
+    setPrompt((current) =>
+      nextPrefilledInstruction(current, prefillSource.instruction, focusedDefaultInstruction)
+    )
+  }
   const [selectedActionKey, setSelectedActionKey] = useState("")
   const [selectedSnippetIds, setSelectedSnippetIds] = useState<number[]>([])
   const [attachmentMediaVersionIds, setAttachmentMediaVersionIds] = useState<number[]>([])
@@ -205,6 +227,7 @@ export function ContentActionBar({
     ? (proposalDisabledReason ?? "无项目更新权限")
     : BATCH_HINT[taskUiState]
   const batchDisabled = !canPropose || taskUiState !== "IDLE"
+  const oneClickPreset = buildOneClickProposalPreset(objects)
   const allowedActionKeys = new Set(readiness?.allowedActions ?? [])
   const availableActions = focusedObject
     ? actions.filter(
@@ -447,6 +470,19 @@ export function ContentActionBar({
                 <p id={disabledReasonId} className="max-w-72 text-muted-foreground text-sm">
                   {unavailableMessage}
                 </p>
+              ) : null}
+              {oneClickPreset ? (
+                <Button
+                  type="button"
+                  disabled={batchDisabled}
+                  aria-describedby={batchHintId}
+                  onClick={() => {
+                    if (!batchDisabled) onOpenProposals(oneClickPreset)
+                  }}
+                >
+                  <WandSparkles />
+                  {oneClickPreset.stage === "plan" ? "生成方案" : "生成全部页面"}
+                </Button>
               ) : null}
               <Button
                 type="button"

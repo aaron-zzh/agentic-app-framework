@@ -22,6 +22,17 @@ export interface AigcBrandProfile {
   updateTime: string
 }
 
+/**
+ * 品牌版本 rules 约定键；其余键保留为扩展规则。
+ * - defaultStyleSnippetId：默认视觉风格片段 ID
+ * - defaultCta：默认行动号召文案
+ */
+export interface AigcBrandRules {
+  [key: string]: unknown
+  defaultStyleSnippetId?: number
+  defaultCta?: string
+}
+
 export interface AigcBrandProfileVersion {
   id: number
   version: number
@@ -33,11 +44,22 @@ export interface AigcBrandProfileVersion {
   visualStyle?: string
   disclaimer?: string
   forbiddenItems?: string
-  rules?: Record<string, unknown>
+  rules?: AigcBrandRules
   status: string
   mediaVersionIds: number[]
   documentVersionIds: number[]
+  /** 引用文档的标题与所属文档；无访问权或已删除时 documentId、title 为 null */
+  documents?: AigcBrandProfileDocumentRef[]
+  /** 品牌 Logo 图片的 MediaVersion ID */
+  logoMediaVersionId?: number | null
   createTime: string
+}
+
+export interface AigcBrandProfileDocumentRef {
+  documentId: number | null
+  documentVersionId: number
+  title: string | null
+  role: string
 }
 
 export interface AigcBrandProfileSelection {
@@ -102,9 +124,10 @@ export interface AigcBrandProfileVersionCreateInput {
   visualStyle?: string
   disclaimer?: string
   forbiddenItems?: string
-  rules?: Record<string, unknown>
+  rules?: AigcBrandRules
   mediaVersionIds?: number[]
   documentVersionIds?: number[]
+  logoMediaVersionId?: number | null
 }
 
 export interface AigcBrandProfileVersionPublishInput {
@@ -112,6 +135,62 @@ export interface AigcBrandProfileVersionPublishInput {
   versionId: number
   expectedProfileVersion: number
   expectedVersion: number
+}
+
+export interface AigcBrandDraftingInput {
+  /** 产品服务资料的文档版本 ID，1~10 个 */
+  documentVersionIds: number[]
+  /** 幂等请求 ID，每次点击生成一个，≤64 字符 */
+  requestId: string
+}
+
+export interface AigcBrandDraftingTask {
+  /** canonical Assistant Task ID，用 useTaskDetails 读取状态与结果 */
+  taskId: string
+}
+
+/** 资料起草任务结果中可回填到品牌版本表单的字段 */
+export interface AigcBrandDraft {
+  positioning?: string
+  audience?: string
+  toneOfVoice?: string
+  visualStyle?: string
+  disclaimer?: string
+  forbiddenItems?: string
+  defaultCta?: string
+}
+
+const BRAND_DRAFT_KEYS = [
+  "positioning",
+  "audience",
+  "toneOfVoice",
+  "visualStyle",
+  "disclaimer",
+  "forbiddenItems",
+  "defaultCta"
+] as const satisfies readonly (keyof AigcBrandDraft)[]
+
+/**
+ * 解析资料起草任务的 rootResult.result：期望单个 JSON 对象，容忍 ```json 代码围栏。
+ * 无法解析或不是对象时返回 null；只保留约定键中的非空字符串。
+ */
+export function parseAigcBrandDraft(result: string): AigcBrandDraft | null {
+  const fenced = result.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)
+  const text = fenced?.[1] ?? result.trim()
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null
+  const record = parsed as Record<string, unknown>
+  const draft: AigcBrandDraft = {}
+  for (const key of BRAND_DRAFT_KEYS) {
+    const value = record[key]
+    if (typeof value === "string" && value.trim()) draft[key] = value.trim()
+  }
+  return draft
 }
 
 export const aigcBrandApi = {
@@ -135,6 +214,11 @@ export const aigcBrandApi = {
         expectedProfileVersion: input.expectedProfileVersion,
         expectedVersion: input.expectedVersion
       }
+    ),
+  startDrafting: (profileId: number, data: AigcBrandDraftingInput) =>
+    backendApi.post<AigcBrandDraftingTask>(
+      `/aigc/brand-profiles/${profileId}/drafting-tasks`,
+      data
     ),
   delete: (id: number) => backendApi.delete<void>(`/aigc/brand-profiles/${id}`)
 }
@@ -210,5 +294,13 @@ export function usePublishAigcBrandVersion() {
       queryClient.invalidateQueries({ queryKey: aigcBrandKeys.versions(input.profileId) })
       queryClient.invalidateQueries({ queryKey: aigcBrandKeys.all })
     }
+  })
+}
+
+/** 发起"根据资料起草品牌版本"任务；结果通过 useTaskDetails(taskId) 读取，不写入品牌缓存。 */
+export function useStartAigcBrandDrafting() {
+  return useMutation({
+    mutationFn: ({ profileId, data }: { profileId: number; data: AigcBrandDraftingInput }) =>
+      aigcBrandApi.startDrafting(profileId, data)
   })
 }

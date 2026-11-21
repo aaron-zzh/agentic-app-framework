@@ -78,7 +78,8 @@ export interface SaveMediaAsAssetParams {
 export interface MaterializeUploadedImageInput {
   fileId: number
   name?: string
-  originalProjectId: number
+  /** 来源项目；品牌 Logo、片段参考图等无项目场景可省略 */
+  originalProjectId?: number
 }
 
 function normalizeAsset(asset: AigcAsset): AigcAsset {
@@ -318,6 +319,17 @@ export function useSaveMediaAsAsset() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: MEDIA_QUERY_KEY })
       queryClient.invalidateQueries({ queryKey: ASSET_QUERY_KEY })
+    }
+  })
+}
+
+/** 将已上传文件物化为持久图片媒体，并失效媒体查询使其出现在媒体库选择器中。 */
+export function useMaterializeUploadedImage() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: mediaApi.materializeUploadedImage,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: MEDIA_QUERY_KEY })
     }
   })
 }

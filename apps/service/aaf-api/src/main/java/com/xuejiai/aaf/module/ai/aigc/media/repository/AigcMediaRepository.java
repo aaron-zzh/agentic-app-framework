@@ -20,6 +20,8 @@ public interface AigcMediaRepository extends CrudEntityRepository<AigcMedia> {
     List<AigcMedia> findByOriginalProjectIdAndSourceTypeInOrderByIdAsc(
             Long originalProjectId, List<AigcMediaSourceType> sourceTypes);
 
+    List<AigcMedia> findBySourceTaskIdAndUserIdOrderByIdAsc(Long sourceTaskId, Long userId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select media from AigcMedia media where media.id = :id and media.userId = :userId")
     Optional<AigcMedia> findLockedByIdAndUserId(@Param("id") Long id, @Param("userId") Long userId);

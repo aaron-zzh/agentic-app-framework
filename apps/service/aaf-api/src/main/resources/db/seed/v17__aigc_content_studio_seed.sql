@@ -149,6 +149,7 @@ INSERT INTO sys_dict_data (dict_type, label, value, sort, color_type) VALUES
 ('aigc_channel', '线下海报', 'offline_poster', 5, 'warning'),
 ('aigc_channel', '哔哩哔哩', 'bilibili', 6, 'primary'),
 ('aigc_channel', '网站/博客', 'website', 7, 'info'),
+('aigc_channel', '淘宝', 'taobao', 8, 'warning'),
 ('aigc_profile_ref_scope', '主资料', 'primary', 1, 'primary'),
 ('aigc_profile_ref_scope', '辅助资料', 'auxiliary', 2, 'info')
 ON CONFLICT DO NOTHING;
@@ -223,7 +224,10 @@ VALUES
  'standard', TRUE, TRUE, 7, 'published'),
 ('narrative_series', '系列叙事内容', 'clapperboard', '按分集、场次与镜头组织系列叙事内容',
  '这个系列讲什么故事？共几集？每集时长和风格是什么？', '["douyin","bilibili"]'::jsonb,
- 'short_drama', FALSE, TRUE, 8, 'published')
+ 'short_drama', FALSE, TRUE, 8, 'published'),
+('service_promo', '产品服务宣传页', 'layout-template', '把产品或服务做成小红书或淘宝的宣传图组与发布文案',
+ '主推什么产品或服务？面向谁？核心卖点、价格和咨询方式是什么？', '["xiaohongshu"]'::jsonb,
+ 'standard', TRUE, TRUE, 9, 'published')
 ON CONFLICT DO NOTHING;
 
 -- ============================================================
@@ -335,6 +339,54 @@ VALUES
   ]}'::jsonb)
 ON CONFLICT DO NOTHING;
 
+-- 产品服务宣传页：页面规划文档是逐页文字的唯一真理源，宣传页图像按规划逐页生成，每次出 2 张候选供选择
+INSERT INTO aigc_project_blueprint
+    (code, name, project_type_code, blueprint_version, production_mode, description, status,
+     slot_template_spec, relation_spec, action_spec, deliverable_spec, process_policy, project_initialization)
+VALUES
+('service-promo-carousel', '产品服务宣传页蓝图', 'service_promo', '1.0.0', 'standard',
+ '页面规划、1~9 张宣传页与发布文案的图组骨架', 'published',
+ '{"slotTemplates":[
+    {"templateKey":"pagePlan","stableKeyPattern":"page_plan","objectType":"creative_concept","displayNamePattern":"页面规划","description":"整组视觉风格与逐页结构化内容（标题、副标题、内容块、CTA），宣传页文字以它为准","orderNo":20,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"WORKING_ARTIFACT","outputContract":"DOCUMENT_VERSION","userInstruction":{"instruction":"按项目的宣传场景与页面要求规划整组宣传页：先检索产品服务资料，再确定整组风格，逐页写出页面角色、标题、副标题、内容块与 CTA，页数与项目中的宣传页数量一致；缺少事实依据的页面标记 NEEDS_INPUT。"}},
+    {"templateKey":"package","stableKeyPattern":"package","objectType":"deliverable_set","displayNamePattern":"宣传页交付包","orderNo":30,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"DELIVERABLE","outputContract":"COMPOSITE_MANIFEST"},
+    {"templateKey":"page","stableKeyPattern":"deliverables.page.%02d","objectType":"image_deliverable","displayNamePattern":"宣传页 %02d","description":"按页面规划同序号页面生成，每次产出 2 张候选","parentTemplateKey":"package","orderNo":40,"defaultCount":5,"minCount":1,"maxCount":9,"userAddable":true,"userRemovable":true,"defaultContractRole":"REQUIRED","semanticRole":"DELIVERABLE","outputContract":"MEDIA_VERSION","userInstruction":{"instruction":"生成一张产品服务宣传页。版式按本页页面角色排布，与同组其他页保持一致的配色、字体层级与卡片样式。画面中的中文文字必须与下方页面内容逐字一致、清晰可读，不增删文字。左上角留出品牌 logo 区域、右上角留出页码区域，这两处不绘制任何文字或图形。"}},
+    {"templateKey":"copy","stableKeyPattern":"deliverables.copy","objectType":"copy_deliverable","displayNamePattern":"发布文案","description":"标题、正文、话题标签与 CTA","parentTemplateKey":"package","orderNo":50,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"DELIVERABLE","outputContract":"DOCUMENT_VERSION","userInstruction":{"instruction":"根据已采用的页面规划撰写发布文案，按投放渠道的格式输出标题、正文、话题标签与 CTA；价格与数字只引用页面规划中已有的内容。"}}
+  ]}'::jsonb,
+ '{"relations":[
+    {"sourceTemplateKey":"pagePlan","targetTemplateKey":"page","type":"derives"},
+    {"sourceTemplateKey":"pagePlan","targetTemplateKey":"copy","type":"derives"}
+  ]}'::jsonb,
+ '{"actions":[
+    {"actionKey":"concept.generate","targetTemplateKey":"pagePlan","isDefault":true},
+    {"actionKey":"image.generate","targetTemplateKey":"page","dependencyTemplateKeys":["pagePlan"],"isDefault":true,"inputPreset":{"imageCount":2,"useChannelSize":true}},
+    {"actionKey":"image.edit","targetTemplateKey":"page","inputPreset":{"useChannelSize":true}},
+    {"actionKey":"copy.generate","targetTemplateKey":"copy","dependencyTemplateKeys":["pagePlan"],"isDefault":true}
+  ]}'::jsonb,
+ '{"sets":[{"setTemplateKey":"package","allowedSlotTemplateKeys":["page","copy"],"allowedCustomObjectTypes":["image_deliverable","copy_deliverable"],"defaultUserAddedContractRole":"OPTIONAL","completionMode":"ALL_REQUIRED","reviewMode":"PROJECT","publicationPolicy":"OPTIONAL"}]}'::jsonb,
+ '{"reviewRequired":true,"publicationPolicy":"OPTIONAL","autoActionKeys":[],"confirmationGateKeys":["concept.adopt","project.archive"]}'::jsonb,
+ '{"fields":[
+    {"key":"description","label":"主推产品 / 服务","description":"本次宣传的产品或服务，可多项，每项一行：名称 + 一句话介绍","valueType":"TEXTAREA","required":true,"aiAssist":true,"orderNo":10},
+    {"key":"targetAudience","label":"目标客户","description":"谁会买、在什么场景下需要","valueType":"TEXTAREA","required":true,"aiAssist":true,"orderNo":20},
+    {"key":"keyMessages","label":"核心卖点","description":"每行一项，页面标题与要点从这里提炼","valueType":"STRING_LIST","required":true,"aiAssist":true,"orderNo":30},
+    {"key":"keyFacts","label":"价格与关键事实","description":"价格、周期、资质、案例数据等必须准确的事实，每行一项；AI 只从品牌资料中摘录，未提供的事实不会出现在页面中","valueType":"STRING_LIST","aiAssist":true,"orderNo":40},
+    {"key":"requirements","label":"页面要求","description":"每行一项，如：需要案例页、需要交易须知、不要价格","valueType":"STRING_LIST","aiAssist":true,"affectsStructure":true,"orderNo":50},
+    {"key":"additionalContext","label":"行动引导","description":"咨询方式与 CTA，如：私信咨询、预约演示、点击购买","valueType":"TEXTAREA","aiAssist":true,"orderNo":60},
+    {"key":"styleGuidance","label":"风格补充","description":"在所选风格之外的视觉要求","valueType":"TEXTAREA","aiAssist":true,"orderNo":70},
+    {"key":"deliveryRequirements","label":"宣传设置","description":"宣传场景与视觉风格；风格默认取品牌资料中的默认风格","valueType":"JSON","affectsStructure":true,"orderNo":80,"validation":{"selects":[
+      {"key":"scenario","label":"宣传场景","default":"xiaohongshu_lead","options":[
+        {"value":"xiaohongshu_lead","label":"小红书获客"},
+        {"value":"taobao_main","label":"淘宝主图"},
+        {"value":"case_collection","label":"案例合集"},
+        {"value":"full_intro","label":"完整介绍"}]},
+      {"key":"styleSnippetId","label":"视觉风格","source":"STYLE_SNIPPET","brandRuleKey":"defaultStyleSnippetId"}]}},
+    {"key":"constraints","label":"限制条件","valueType":"STRING_LIST","aiAssist":true,"orderNo":90},
+    {"key":"locale","label":"语言地区","valueType":"TEXT","orderNo":100}
+  ],"documents":[
+    {"key":"brief","role":"brief","label":"项目简报","referenceType":"PROJECT_DOCUMENT","aiAssist":true,"minCount":0,"maxCount":1,"orderNo":10},
+    {"key":"references","role":"reference","label":"产品服务资料","referenceType":"EXTERNAL_REFERENCE","minCount":0,"maxCount":10,"orderNo":20}
+  ]}'::jsonb)
+ON CONFLICT DO NOTHING;
+
 -- ============================================================
 -- 内置渠道规格
 -- ============================================================
@@ -356,7 +408,9 @@ VALUES
 ('bilibili', '哔哩哔哩', '1.0.0', '16:9', 1920, 1080, 7200,
  '{"parts":["title","description","chapters","tags"]}'::jsonb, NULL, 'mp4,png,txt', 6, 'published'),
 ('website', '网站/博客', '1.0.0', NULL, 1200, NULL, NULL,
- '{"parts":["title","summary","sections","citations","seo","cta"]}'::jsonb, NULL, 'html,md,json,png', 7, 'published')
+ '{"parts":["title","summary","sections","citations","seo","cta"]}'::jsonb, NULL, 'html,md,json,png', 7, 'published'),
+('taobao', '淘宝', '1.0.0', '1:1', 800, 800, NULL,
+ '{"parts":["title","selling_points","service_notice","cta"]}'::jsonb, NULL, 'png,jpg,txt', 8, 'published')
 ON CONFLICT DO NOTHING;
 
 -- ============================================================
@@ -426,7 +480,19 @@ CROSS JOIN (VALUES
      NULL::varchar),
     ('high-quality-details', '高质量细节增强', '画质',
      '高清细节，边缘干净，纹理真实，光照一致，色彩自然，避免过度锐化与塑料质感，专业级成片质量',
-     NULL::varchar)
+     NULL::varchar),
+    ('promo-dark-tech-purple', '暗黑科技紫', '风格',
+     '纯黑到深紫渐变背景，霓虹紫描边的半透明玻璃卡片，3D 紫色图标插画置于发光圆台上，白色粗体中文大标题配紫色渐变强调字，信息分区清晰，科技感强',
+     'service_promo'::varchar),
+    ('promo-deep-blue-tech', '深蓝科技光效', '风格',
+     '深蓝色背景配蓝色粒子光线与网络连线，发光芯片或立体字主视觉，白色粗体大标题，圆角半透明信息卡片，蓝紫光效点缀，商务科技氛围',
+     'service_promo'::varchar),
+    ('promo-light-clean-card', '浅色清爽卡片', '风格',
+     '浅灰蓝或淡蓝白背景，白色圆角卡片带柔和投影，彩色扁平小图标，深蓝色粗体标题，少量蓝色强调字，留白充足，亲和易读',
+     'service_promo'::varchar),
+    ('promo-minimal-business', '蓝白极简商务', '风格',
+     '浅灰白背景，细线分隔与小号英文章节标签，深色细体大标题，2×2 或列表式白色卡片，配色克制，杂志式极简排版',
+     'service_promo'::varchar)
 ) AS seed(builtin_code, name, category, content, project_type_code)
 WHERE organization.deleted = FALSE
 ON CONFLICT (org_id, builtin_code) WHERE deleted = FALSE AND builtin_code IS NOT NULL

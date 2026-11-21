@@ -2,6 +2,7 @@ package com.xuejiai.aaf.module.ai.aigc.project.api;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public interface AigcProjectApi {
@@ -46,6 +47,12 @@ public interface AigcProjectApi {
             Long executionRunId);
 
     AigcProjectGraphView getGraph(Long projectId);
+
+    /** 读取冻结快照中该对象所属模板上指定动作的默认输入参数；未声明时返回空。 */
+    Map<String, Object> actionInputPreset(Long projectId, Long objectId, String actionKey);
+
+    /** 以 derives 关系派生出该对象的上游文档对象中，已采用版本的正文；上游未采用时不返回。 */
+    List<String> adoptedSourceDocumentContents(Long projectId, Long objectId);
 
     AigcProjectObjectView appendObject(AigcProjectObjectCommand command);
 

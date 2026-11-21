@@ -21,6 +21,8 @@ import org.mockito.Mock;
 
 import com.xuejiai.aaf.common.exception.BusinessException;
 import com.xuejiai.aaf.framework.security.OperatorContext;
+import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcChannelSpecApi;
+import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcSnippetApi;
 import com.xuejiai.aaf.module.ai.aigc.execution.api.AigcActionCommand;
 import com.xuejiai.aaf.module.ai.aigc.execution.api.AigcChildActionCommand;
 import com.xuejiai.aaf.module.ai.aigc.execution.api.AigcExecutionRunStatus;
@@ -62,6 +64,8 @@ class AigcActionCommandServiceTest extends BaseMockitoUnitTest {
     @Mock private AigcActionExecutor executor;
     @Mock private AigcToolExecutionPort toolPort;
     @Mock private org.springframework.context.ApplicationEventPublisher eventPublisher;
+    @Mock private AigcChannelSpecApi channelSpecApi;
+    @Mock private AigcSnippetApi snippetApi;
 
     private AigcActionCommandService service;
 
@@ -82,7 +86,8 @@ class AigcActionCommandServiceTest extends BaseMockitoUnitTest {
                         operatorContext,
                         List.of(executor),
                         eventPublisher,
-                        List.of(toolPort));
+                        List.of(toolPort),
+                        new AigcImageActionInputResolver(projectApi, channelSpecApi, snippetApi));
         lenient().when(toolPort.supports(any())).thenReturn(true);
         lenient().when(operatorContext.currentOwnerId()).thenReturn(Optional.of(7L));
         lenient().when(projectApi.requireProject(1L)).thenReturn(project());

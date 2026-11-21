@@ -48,7 +48,31 @@ public class AigcSnippetProvisioningListener {
                             "高质量细节增强",
                             "画质",
                             "高清细节，边缘干净，纹理真实，光照一致，色彩自然，避免过度锐化与塑料质感，专业级成片质量",
-                            null));
+                            null),
+                    new BuiltinSnippet(
+                            "promo-dark-tech-purple",
+                            "暗黑科技紫",
+                            "风格",
+                            "纯黑到深紫渐变背景，霓虹紫描边的半透明玻璃卡片，3D 紫色图标插画置于发光圆台上，白色粗体中文大标题配紫色渐变强调字，信息分区清晰，科技感强",
+                            "service_promo"),
+                    new BuiltinSnippet(
+                            "promo-deep-blue-tech",
+                            "深蓝科技光效",
+                            "风格",
+                            "深蓝色背景配蓝色粒子光线与网络连线，发光芯片或立体字主视觉，白色粗体大标题，圆角半透明信息卡片，蓝紫光效点缀，商务科技氛围",
+                            "service_promo"),
+                    new BuiltinSnippet(
+                            "promo-light-clean-card",
+                            "浅色清爽卡片",
+                            "风格",
+                            "浅灰蓝或淡蓝白背景，白色圆角卡片带柔和投影，彩色扁平小图标，深蓝色粗体标题，少量蓝色强调字，留白充足，亲和易读",
+                            "service_promo"),
+                    new BuiltinSnippet(
+                            "promo-minimal-business",
+                            "蓝白极简商务",
+                            "风格",
+                            "浅灰白背景，细线分隔与小号英文章节标签，深色细体大标题，2×2 或列表式白色卡片，配色克制，杂志式极简排版",
+                            "service_promo"));
 
     private final AigcSnippetRepository repository;
 

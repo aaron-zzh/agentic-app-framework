@@ -7,4 +7,7 @@ public record AigcChannelSpecVersionView(
         String name,
         String specVersion,
         String exportFormat,
-        Integer maxDurationSeconds) {}
+        Integer maxDurationSeconds,
+        String aspectRatio,
+        Integer width,
+        Integer height) {}

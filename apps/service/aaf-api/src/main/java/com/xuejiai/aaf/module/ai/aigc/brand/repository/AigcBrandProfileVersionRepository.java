@@ -24,4 +24,11 @@ public interface AigcBrandProfileVersionRepository
     @Query(
             "select coalesce(max(v.versionNo), 0) from AigcBrandProfileVersion v where v.brandProfileId = :profileId and v.deleted = false")
     int findMaxVersionNo(@Param("profileId") Long profileId);
+
+    /** 内置品牌按版本 rules.bootstrapKey 幂等登记。 */
+    @Query(
+            value =
+                    "select exists(select 1 from aigc_brand_profile_version where deleted = false and rules ->> 'bootstrapKey' = :bootstrapKey)",
+            nativeQuery = true)
+    boolean existsByBootstrapKey(@Param("bootstrapKey") String bootstrapKey);
 }

@@ -260,6 +260,11 @@ public class AssistantExecutionService implements ProgrammaticAssistantTaskPort 
                                     AssistantExecutionRequest.ActionAuthorizationPolicy
                                             .PREAUTHORIZED_ONLY,
                                     AssistantExecutionRequest.ArtifactPersistence.RETURN_ONLY);
+                    case BRAND_PROFILE_DRAFTING ->
+                            new ProgrammaticPolicy(
+                                    AssistantExecutionRequest.ActionAuthorizationPolicy
+                                            .PREAUTHORIZED_ONLY,
+                                    AssistantExecutionRequest.ArtifactPersistence.RETURN_ONLY);
                 };
         return new AssistantExecutionRequest(
                 new AssistantExecutionRequest.AssistantTarget(request.assistantId()),
@@ -295,6 +300,8 @@ public class AssistantExecutionService implements ProgrammaticAssistantTaskPort 
         return switch (purpose) {
             case PROJECT_GENERATION -> Set.of(APPROVED_GENERATION_ACTION_TOOL);
             case BLUEPRINT_PLANNING -> Set.of(BLUEPRINT_PROPOSAL_SUBMIT_TOOL);
+            // 品牌资料起草只读冻结事实并返回 JSON，不授予任何副作用动作
+            case BRAND_PROFILE_DRAFTING -> Set.of();
         };
     }
 

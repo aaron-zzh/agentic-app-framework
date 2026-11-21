@@ -96,6 +96,12 @@ export const PROJECT_TYPE_CONFIG: Record<string, ProjectTypeDisplayConfig> = {
     icon: Clapperboard,
     tone: "rose",
     placeholder: "这个系列讲什么故事？共几集？每集时长和风格是什么？"
+  },
+  service_promo: {
+    label: "产品服务宣传页",
+    icon: LayoutTemplate,
+    tone: "violet",
+    placeholder: "主推什么产品或服务？面向谁？核心卖点、价格和咨询方式是什么？"
   }
 }
 
@@ -132,7 +138,8 @@ export const CHANNEL_LABELS: Record<string, string> = {
   wechat_mp: "公众号",
   offline_poster: "线下海报",
   bilibili: "哔哩哔哩",
-  website: "网站/博客"
+  website: "网站/博客",
+  taobao: "淘宝"
 }
 
 export function getChannelLabel(channel: AigcChannelCode): string {

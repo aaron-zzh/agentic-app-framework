@@ -73,10 +73,15 @@ public class AigcTaskTerminalListener {
         }
         if ("SUCCESS".equals(event.status()) && event.outputMediaVersionId() != null) {
             mediaApi.getByVersionId(event.outputMediaVersionId(), currentProject.userId());
+            // 多图生成时每张图都是独立 Media，全部作为并列候选交给项目选择
+            var mediaVersionIds =
+                    mediaApi.findCurrentVersionIdsBySourceTask(
+                            event.taskId(), currentProject.userId());
+            if (!mediaVersionIds.contains(event.outputMediaVersionId())) {
+                throw new IllegalStateException("子任务主输出不在其产出媒体中: taskId=" + event.taskId());
+            }
             run.setOutputPayload(
-                    Map.of(
-                            "taskIds", List.of(event.taskId()),
-                            "mediaVersionIds", List.of(event.outputMediaVersionId())));
+                    Map.of("taskIds", List.of(event.taskId()), "mediaVersionIds", mediaVersionIds));
             run.setVersion(run.getVersion() + 1);
             runRepository.save(run);
             eventPublisher.publishEvent(
@@ -89,7 +94,7 @@ public class AigcTaskTerminalListener {
                             run.getProjectId(),
                             run.getObjectId(),
                             List.of(),
-                            List.of(event.outputMediaVersionId()),
+                            mediaVersionIds,
                             Instant.now()));
             return;
         }

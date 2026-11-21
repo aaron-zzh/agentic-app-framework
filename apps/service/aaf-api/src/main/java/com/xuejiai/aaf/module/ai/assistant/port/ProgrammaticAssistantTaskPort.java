@@ -53,7 +53,9 @@ public interface ProgrammaticAssistantTaskPort {
         PROJECT_GENERATION(
                 "system.role.content-creator", "system.skill.content-project-collaboration", true),
         BLUEPRINT_PLANNING(
-                "system.role.content-creator", "system.skill.assistant-blueprint-planning", false);
+                "system.role.content-creator", "system.skill.assistant-blueprint-planning", false),
+        BRAND_PROFILE_DRAFTING(
+                "system.role.content-creator", "system.skill.brand-profile-drafting", false);
 
         private final String roleKey;
         private final String skillKey;

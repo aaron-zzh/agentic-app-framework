@@ -142,7 +142,10 @@ public class AigcChannelSpecService
                 entity.getName(),
                 entity.getSpecVersion(),
                 entity.getExportFormat(),
-                entity.getMaxDurationSeconds());
+                entity.getMaxDurationSeconds(),
+                entity.getAspectRatio(),
+                entity.getWidth(),
+                entity.getHeight());
     }
 
     @Override

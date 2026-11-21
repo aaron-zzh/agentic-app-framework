@@ -5,6 +5,7 @@
 
 "use client"
 
+import { useBoolean } from "@aaf/hooks"
 import { zodResolver } from "@hookform/resolvers/zod"
 import {
   Check,
@@ -65,10 +66,12 @@ import {
   type AssistantBlueprintProposalView,
   assistantBlueprintCreationContextFingerprint,
   useAigcBrandProfiles,
+  useAigcBrandVersions,
   useAigcChannelSpecs,
   useAigcProjectBlueprints,
   useAigcProjectCreationDraftProposals,
   useAigcProjectTypes,
+  useAigcSnippets,
   useApproveAndStartAigcProjectCreationDraftGeneration,
   useMaterializeAigcProject,
   useProposeAigcProjectCreationDraftGeneration,
@@ -88,6 +91,10 @@ import {
   newProjectSchema,
   parseAigcInitializationResults
 } from "./new-project-schema"
+import {
+  type InitializationSelectSpec,
+  parseInitializationSelects
+} from "./project-initialization-fields"
 import { getChannelLabel, getObjectTypeConfig, getProjectTypeConfig } from "./project-type-config"
 
 const PRODUCTION_MODE_LABELS: Record<NewProjectFormValues["productionMode"], string> = {
@@ -110,6 +117,27 @@ const CREATION_DRAFT_FIELD_KEYS = new Set<AigcProjectInitializationFieldKey>([
   "locale",
   "additionalContext"
 ])
+
+/** 风格片段分类值，与片段库约定一致。 */
+const STYLE_SNIPPET_CATEGORY = "风格"
+/** 风格下拉“不使用风格”的占位值；写入表单时存为 null。 */
+const NO_STYLE_SNIPPET = "__no_style__"
+
+/** 将 JSON 字段的表单值规整为对象，非对象时返回空对象。 */
+function toRecordValue(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}
+}
+
+/** 下拉项的字符串取值；风格片段未选时为占位值。 */
+function selectValueOf(select: InitializationSelectSpec, record: Record<string, unknown>): string {
+  const raw = record[select.key]
+  if (raw === undefined || raw === null) {
+    return select.source === "STYLE_SNIPPET" ? NO_STYLE_SNIPPET : ""
+  }
+  return String(raw)
+}
 
 const ASSISTANT_INITIALIZATION_FIELDS: AigcProjectInitializationField[] = [
   {
@@ -507,7 +535,13 @@ interface CreationDraftSuggestionPanelProps {
   onApply: (values: AigcInitializationResultEntry[], proposal: AppliedCreationProposal) => void
   /** 退出本批 AI 补全；不影响已经启动的生成任务。 */
   onCancel: () => void
+  /** 自动模式：挂载即按默认指令提议并确认生成，完成后自动填入，只渲染紧凑状态行。 */
+  autoRun?: boolean
+  /** 自动模式结束时回调：done 为已填入，failed 为提议、执行或解析失败。 */
+  onAutoSettled?: (status: "done" | "failed") => void
 }
+
+type AutoFillOutcome = "done" | "failed"
 
 function CreationDraftSuggestionPanel({
   blueprintVersionId,
@@ -515,7 +549,9 @@ function CreationDraftSuggestionPanel({
   targetKeys,
   defaultInstruction,
   onApply,
-  onCancel
+  onCancel,
+  autoRun = false,
+  onAutoSettled
 }: CreationDraftSuggestionPanelProps) {
   const instructionId = useId()
   const [draftId, setDraftId] = useState<string | null>(null)
@@ -680,7 +716,7 @@ function CreationDraftSuggestionPanel({
     )
   }
 
-  function applyResult() {
+  function applyResult(): boolean {
     if (
       !activeProposal ||
       activeProposal.scopeKind !== "CREATION_DRAFT" ||
@@ -689,7 +725,7 @@ function CreationDraftSuggestionPanel({
       !task?.rootResult
     ) {
       setError("生成结果尚未完成，请稍后再填入表单。")
-      return
+      return false
     }
     // 只接受本次已确认、且当前 Blueprint 真实启用 AI 辅助的初始化字段；其余键一律忽略。
     const confirmedFields = activeProposal.items
@@ -705,7 +741,7 @@ function CreationDraftSuggestionPanel({
       .filter((field): field is AigcProjectInitializationField => field !== undefined)
     if (confirmedFields.length === 0) {
       setError("本次确认的字段未启用 AI 辅助，无法填入。")
-      return
+      return false
     }
     try {
       const { applied, rejected } = parseAigcInitializationResults(
@@ -722,9 +758,87 @@ function CreationDraftSuggestionPanel({
       setError(
         rejected.length > 0 ? `${rejected.join("、")} 的值类型不符合字段要求，未填入。` : null
       )
+      return true
     } catch (failure) {
       setError(proposalErrorMessage(failure))
+      return false
     }
+  }
+
+  // 自动模式：挂载后只发起一次生成；提议 → 确认启动沿用手动入口的同一组 API。
+  const autoStartedRef = useRef(false)
+  const autoAppliedRef = useRef(false)
+  const [autoOutcome, setAutoOutcome] = useState<AutoFillOutcome | null>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 仅在进入自动模式时触发一次，confirmGeneration 读取当期状态
+  useEffect(() => {
+    if (!autoRun || autoStartedRef.current) return
+    autoStartedRef.current = true
+    confirmGeneration()
+  }, [autoRun])
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: applyResult 读取当期提议与任务结果，仅随任务状态推进
+  useEffect(() => {
+    if (!autoRun || autoAppliedRef.current) return
+    if (task?.status === "COMPLETED" && task.rootResult) {
+      autoAppliedRef.current = true
+      setAutoOutcome(applyResult() ? "done" : "failed")
+    }
+  }, [autoRun, task?.status, task?.rootResult])
+
+  const autoTaskFailed = task?.status === "FAILED" || task?.status === "CANCELED"
+  const autoStatus: AutoFillOutcome | "running" =
+    autoOutcome ?? (autoTaskFailed || (error !== null && !generationPending) ? "failed" : "running")
+
+  useEffect(() => {
+    if (autoRun && autoStatus !== "running") onAutoSettled?.(autoStatus)
+  }, [autoRun, autoStatus, onAutoSettled])
+
+  function retryAutoFill() {
+    autoAppliedRef.current = false
+    setAutoOutcome(null)
+    setError(null)
+    confirmGeneration()
+  }
+
+  if (autoRun) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-sm"
+      >
+        {autoStatus === "running" ? (
+          <>
+            <LoaderCircle className="size-4 animate-spin text-primary" />
+            <span>正在根据品牌资料填写…</span>
+            {task ? (
+              <span className="text-muted-foreground text-xs">{taskStatusLabel(task.status)}</span>
+            ) : null}
+          </>
+        ) : autoStatus === "done" ? (
+          <>
+            <Check className="size-4 text-emerald-600" />
+            <span>已根据品牌资料填写空白设置，可继续修改。</span>
+            {error ? <span className="text-muted-foreground text-xs">{error}</span> : null}
+          </>
+        ) : (
+          <>
+            <CircleAlert className="size-4 text-destructive" />
+            <span>根据品牌资料填写失败{error ? `：${error}` : "。"}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="ml-auto"
+              disabled={generationPending}
+              onClick={retryAutoFill}
+            >
+              重试
+            </Button>
+          </>
+        )}
+      </div>
+    )
   }
 
   return (
@@ -898,7 +1012,7 @@ export function NewProjectLauncher({
       additionalContext: ""
     }
   })
-  const { control, watch, setValue, handleSubmit, formState } = methods
+  const { control, watch, setValue, getValues, handleSubmit, formState } = methods
   const nameEditedRef = useRef(false)
   const sourceResolvedTypeRef = useRef<string | null>(null)
   const [coverIdempotencyKey] = useState(createCoverIdempotencyKey)
@@ -1133,6 +1247,108 @@ export function NewProjectLauncher({
   }
 
   const selectedProfile = profiles.find((profile) => profile.id === brandProfileId)
+  const brandVersionId = selectedProfile?.currentVersionId
+  const { data: brandVersions } = useAigcBrandVersions(selectedProfile?.id ?? null)
+  const brandRules = brandVersions?.find((version) => version.id === brandVersionId)?.rules
+  const { data: styleSnippetPage } = useAigcSnippets({
+    category: STYLE_SNIPPET_CATEGORY,
+    projectTypeCode: projectTypeCode || undefined
+  })
+  const styleSnippets = styleSnippetPage?.list ?? []
+  /** 用户手动改过的下拉项（`字段键.下拉键`）；品牌默认值不再覆盖这些项。 */
+  const touchedSelectKeysRef = useRef(new Set<string>())
+  /** 声明了 validation.selects 的字段由下拉默认值与品牌规则填写，不交给 AI 自动补全。 */
+  const selectFieldKeys = new Set(
+    initializationFields
+      .filter((field) => parseInitializationSelects(field).length > 0)
+      .map((field) => field.key)
+  )
+  const deliverySelects = parseInitializationSelects(
+    initializationFields.find((field) => field.key === "deliveryRequirements") ?? {}
+  )
+
+  // 下拉默认值：空值用模板 default，品牌 rules[brandRuleKey] 优先；用户改过的项保持不变。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: deliverySelects 每次渲染重建，以蓝图 id 作为其变化信号
+  useEffect(() => {
+    if (structureSource !== "CATALOG" || deliverySelects.length === 0) return
+    const current = toRecordValue(getValues("deliveryRequirements"))
+    const next: Record<string, unknown> = { ...current }
+    let changed = false
+    for (const select of deliverySelects) {
+      if (touchedSelectKeysRef.current.has(`deliveryRequirements.${select.key}`)) continue
+      const brandValue = select.brandRuleKey ? brandRules?.[select.brandRuleKey] : undefined
+      const value =
+        typeof brandValue === "number" || typeof brandValue === "string"
+          ? brandValue
+          : next[select.key] === undefined
+            ? select.default
+            : undefined
+      if (value !== undefined && next[select.key] !== value) {
+        next[select.key] = value
+        changed = true
+      }
+    }
+    if (changed) setValue("deliveryRequirements", next, { shouldValidate: true })
+  }, [selectedBlueprint?.id, brandRules, structureSource, getValues, setValue])
+
+  // 选择模板与已发布品牌后自动按品牌资料补全空白 AI 字段；同一（模板, 品牌版本）只触发一次，品牌变化后重新触发。
+  const briefOpen = useBoolean(false)
+  const [autoFill, setAutoFill] = useState<{
+    triggerKey: string
+    targetKeys: AigcProjectInitializationFieldKey[]
+    instruction: string
+  } | null>(null)
+  const [autoFillStatus, setAutoFillStatus] = useState<"running" | "done" | "failed" | null>(null)
+  const lastAutoFillKeyRef = useRef<string | null>(null)
+  const autoFillTriggerKey =
+    canCreate && structureSource === "CATALOG" && selectedBlueprint && brandVersionId
+      ? `${selectedBlueprint.id}:${brandVersionId}`
+      : null
+  const autoFillCandidateKeys = emptyAiAssistedFieldKeys.filter((key) => !selectFieldKeys.has(key))
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 仅随（模板, 品牌版本）组合变化触发，候选字段与指令取触发时刻的值
+  useEffect(() => {
+    if (autoFillTriggerKey === null) {
+      setAutoFill(null)
+      setAutoFillStatus(null)
+      return
+    }
+    if (lastAutoFillKeyRef.current === autoFillTriggerKey) return
+    lastAutoFillKeyRef.current = autoFillTriggerKey
+    if (autoFillCandidateKeys.length === 0) {
+      setAutoFill(null)
+      setAutoFillStatus(null)
+      return
+    }
+    setAutoFill({
+      triggerKey: autoFillTriggerKey,
+      targetKeys: autoFillCandidateKeys,
+      instruction: buildCreationDraftInstruction(autoFillCandidateKeys)
+    })
+    setAutoFillStatus("running")
+  }, [autoFillTriggerKey])
+
+  const handleAutoFillSettled = useCallback(
+    (status: "done" | "failed") => {
+      setAutoFillStatus(status)
+      if (status === "done") briefOpen.onTrue()
+    },
+    [briefOpen.onTrue]
+  )
+
+  /** 自动补全只写入仍为空的字段，绝不覆盖用户在生成期间的编辑。 */
+  function applyAutoFillSuggestion(
+    values: AigcInitializationResultEntry[],
+    proposal: AppliedCreationProposal
+  ) {
+    const current = getValues()
+    const freshValues = values.filter((entry) => !hasAigcInitializationValue(current[entry.key]))
+    if (freshValues.length === 0) return
+    applyCreationDraftSuggestion(freshValues, {
+      ...proposal,
+      targetKeys: freshValues.map((entry) => entry.key)
+    })
+  }
 
   function buildCreationDraftInstruction(targetKeys: AigcProjectInitializationFieldKey[]): string {
     const targetLabels = targetKeys.map(
@@ -1147,6 +1363,9 @@ export function NewProjectLauncher({
       selectedType ? `项目类型：${getProjectTypeConfig(selectedType).label}` : null,
       selectedBlueprint ? `项目模板：${selectedBlueprint.name}` : null,
       selectedProfile ? `品牌 / IP：${selectedProfile.name}` : null,
+      selectedProfile?.currentVersionId
+        ? `品牌资料版本：brandProfileVersionId=${selectedProfile.currentVersionId}，先调用 read_content_materials 读取品牌资料与文档后再填写；价格、数字、案例等事实只能摘录，读不到的字段省略。`
+        : null,
       channelCodes.length > 0 ? `投放渠道：${channelCodes.map(getChannelLabel).join("、")}` : null,
       currentDescription ? `项目简介：${currentDescription}` : null
     ].filter((line): line is string => line !== null)
@@ -1352,6 +1571,9 @@ export function NewProjectLauncher({
   function renderInitializationField(initializationField: AigcProjectInitializationField) {
     const fieldId = `${descriptionId}-${initializationField.key}`
     const hasValue = hasAigcInitializationValue(formValues[initializationField.key])
+    const selects = parseInitializationSelects(initializationField)
+    const missingAfterAutoFill =
+      autoFillStatus === "done" && initializationField.required === true && !hasValue
     return (
       <div key={initializationField.key} className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1377,6 +1599,68 @@ export function NewProjectLauncher({
           control={control}
           render={({ field }) => {
             const rawValue: unknown = field.value
+            if (selects.length > 0) {
+              const record = toRecordValue(rawValue)
+              return (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {selects.map((select, index) => {
+                    const options =
+                      select.source === "STYLE_SNIPPET"
+                        ? [
+                            { value: NO_STYLE_SNIPPET, label: "不使用风格" },
+                            ...styleSnippets.map((snippet) => ({
+                              value: String(snippet.id),
+                              label: snippet.name
+                            }))
+                          ]
+                        : select.options
+                    const value = selectValueOf(select, record)
+                    const selectedLabel =
+                      options.find((option) => option.value === value)?.label ??
+                      (value && select.source === "STYLE_SNIPPET" ? `风格 #${value}` : "请选择")
+                    return (
+                      <div key={select.key} className="flex flex-col gap-1">
+                        <span className="text-muted-foreground text-xs">{select.label}</span>
+                        <Select
+                          value={value}
+                          onValueChange={(next) => {
+                            if (next === null) return
+                            touchedSelectKeysRef.current.add(
+                              `${initializationField.key}.${select.key}`
+                            )
+                            const nextRecord: Record<string, unknown> = { ...record }
+                            if (select.source === "STYLE_SNIPPET") {
+                              nextRecord[select.key] =
+                                next === NO_STYLE_SNIPPET ? null : Number(next)
+                            } else {
+                              nextRecord[select.key] = next
+                            }
+                            field.onChange(nextRecord)
+                          }}
+                        >
+                          <SelectTrigger
+                            id={index === 0 ? fieldId : `${fieldId}-${select.key}`}
+                            className="w-full"
+                            onBlur={field.onBlur}
+                          >
+                            <SelectValue>{selectedLabel}</SelectValue>
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectGroup>
+                              {options.map((option) => (
+                                <SelectItem key={option.value} value={option.value}>
+                                  {option.label}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )
+                  })}
+                </div>
+              )
+            }
             const displayValue = Array.isArray(rawValue)
               ? rawValue.join("\n")
               : initializationField.key === "deliveryRequirements"
@@ -1388,6 +1672,7 @@ export function NewProjectLauncher({
               <Textarea
                 id={fieldId}
                 required={initializationField.required}
+                aria-invalid={missingAfterAutoFill || undefined}
                 placeholder={initializationField.description}
                 className="min-h-24 resize-y"
                 name={field.name}
@@ -1422,6 +1707,9 @@ export function NewProjectLauncher({
             )
           }}
         />
+        {missingAfterAutoFill ? (
+          <p className="text-destructive text-xs">品牌资料中未找到，请补填</p>
+        ) : null}
       </div>
     )
   }
@@ -1795,12 +2083,30 @@ export function NewProjectLauncher({
             </div>
           ) : null}
 
+          {structureSource === "CATALOG" && selectedBlueprint && autoFill ? (
+            <CreationDraftSuggestionPanel
+              key={autoFill.triggerKey}
+              blueprintVersionId={selectedBlueprint.id}
+              fields={aiAssistedInitializationFields}
+              targetKeys={autoFill.targetKeys}
+              defaultInstruction={autoFill.instruction}
+              onApply={applyAutoFillSuggestion}
+              onCancel={() => setAutoFill(null)}
+              autoRun
+              onAutoSettled={handleAutoFillSettled}
+            />
+          ) : null}
+
           {descriptionInitializationField
             ? renderInitializationField(descriptionInitializationField)
             : null}
 
           {advancedInitializationFields.length > 0 ? (
-            <Collapsible defaultOpen={false} className="rounded-xl border bg-muted/10 p-4">
+            <Collapsible
+              open={briefOpen.value}
+              onOpenChange={briefOpen.setValue}
+              className="rounded-xl border bg-muted/10 p-4"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <CollapsibleTrigger className="flex min-w-0 items-center gap-2 text-left [&[data-panel-open]_svg[data-brief-caret]]:rotate-90">
                   <ChevronRight

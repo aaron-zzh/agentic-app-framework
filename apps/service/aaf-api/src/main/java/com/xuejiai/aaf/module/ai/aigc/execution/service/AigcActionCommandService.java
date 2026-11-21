@@ -29,6 +29,7 @@ import com.xuejiai.aaf.module.ai.aigc.execution.repository.AigcExecutionRunRepos
 import com.xuejiai.aaf.module.ai.aigc.execution.repository.AigcExecutionSubmissionRepository;
 import com.xuejiai.aaf.module.ai.aigc.execution.repository.AigcExecutionTaskRefRepository;
 import com.xuejiai.aaf.module.ai.aigc.execution.vo.AigcActionOptionVO;
+import com.xuejiai.aaf.module.ai.aigc.execution.vo.AigcActionPreviewVO;
 import com.xuejiai.aaf.module.ai.aigc.media.api.AigcMediaApi;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcApprovedGenerationTarget;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcGenerationScope;
@@ -86,6 +87,7 @@ public class AigcActionCommandService implements AigcExecutionApi {
     private final List<AigcActionExecutor> executors;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
     private final List<AigcToolExecutionPort> toolExecutionPorts;
+    private final AigcImageActionInputResolver imageInputResolver;
 
     /** 绑定的 Tool 目标必须有端口声明支持，避免提交后才发现无人执行。 */
     private boolean supportsToolTarget(String targetRef) {
@@ -101,6 +103,49 @@ public class AigcActionCommandService implements AigcExecutionApi {
                 .map(actionKey -> toOption(project, actionKey))
                 .flatMap(Optional::stream)
                 .toList();
+    }
+
+    /** 按真正冻结 Run 时的同一套解析预览最终输入，不产生任何副作用。 */
+    @Transactional(readOnly = true)
+    public AigcActionPreviewVO preview(
+            Long projectId,
+            Long objectId,
+            String actionKey,
+            String prompt,
+            Map<String, Object> actionArguments,
+            List<Long> attachmentMediaVersionIds) {
+        var project = projectApi.requireProject(projectId);
+        var object =
+                projectApi.getGraph(projectId).objects().stream()
+                        .filter(candidate -> objectId.equals(candidate.id()))
+                        .findFirst()
+                        .orElseThrow(
+                                () -> new BusinessException(GlobalErrorCode.NOT_FOUND, "项目对象不存在"));
+        var resolved =
+                imageInputResolver.resolve(
+                        project,
+                        object,
+                        new AigcActionCommand(
+                                projectId,
+                                objectId,
+                                actionKey,
+                                prompt,
+                                null,
+                                actionArguments,
+                                attachmentMediaVersionIds,
+                                List.of(),
+                                project.version(),
+                                null,
+                                false,
+                                "preview",
+                                null));
+        var basePrompt = prompt == null ? "" : prompt;
+        return new AigcActionPreviewVO(
+                basePrompt,
+                resolved.promptAppendix(),
+                AigcImageActionInputResolver.compose(basePrompt, resolved.promptAppendix()),
+                resolved.actionArguments(),
+                resolved.attachmentMediaVersionIds());
     }
 
     @Override
@@ -1089,6 +1134,7 @@ public class AigcActionCommandService implements AigcExecutionApi {
 
     private Map<String, Object> effectiveInput(
             AigcProjectView project, AigcProjectObjectView object, AigcActionCommand command) {
+        var resolvedImageInput = imageInputResolver.resolve(project, object, command);
         var input = new LinkedHashMap<String, Object>();
         input.put("actionKey", command.actionKey());
         input.put("projectVersion", project.version());
@@ -1123,12 +1169,15 @@ public class AigcActionCommandService implements AigcExecutionApi {
         if (command.requestedModelId() != null) {
             input.put("requestedModelId", command.requestedModelId());
         }
-        input.put("actionArguments", command.actionArguments());
+        input.put("actionArguments", resolvedImageInput.actionArguments());
         if ("project.cover.generate".equals(command.actionKey())
                 && project.coverMediaVersionId() != null) {
             input.put("expectedCoverMediaVersionId", project.coverMediaVersionId());
         }
-        input.put("attachmentMediaVersionIds", command.attachmentMediaVersionIds());
+        input.put("attachmentMediaVersionIds", resolvedImageInput.attachmentMediaVersionIds());
+        if (resolvedImageInput.promptAppendix() != null) {
+            input.put("promptAppendix", resolvedImageInput.promptAppendix());
+        }
         input.put("selectedProjectObjectIds", command.selectedProjectObjectIds());
         if (command.expectedGraphRevision() != null) {
             input.put("expectedGraphRevision", command.expectedGraphRevision());

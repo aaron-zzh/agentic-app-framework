@@ -42,6 +42,24 @@ export interface AigcActionCommand {
   idempotencyKey: string
 }
 
+/** 动作最终提示词预览请求：只组装不执行，不产生 Run 与扣费。 */
+export interface AigcActionPreviewInput {
+  objectId: number
+  actionKey: string
+  prompt?: string
+  actionArguments?: Record<string, unknown>
+  attachmentMediaVersionIds?: number[]
+}
+
+/** 动作最终提示词预览结果；finalPrompt 为实际提交给模型的提示词。 */
+export interface AigcActionPreview {
+  prompt: string
+  promptAppendix: string | null
+  finalPrompt: string
+  actionArguments: Record<string, unknown>
+  attachmentMediaVersionIds: number[]
+}
+
 export interface AigcExecutionRun {
   id: number
   projectId: number
@@ -123,6 +141,11 @@ export const aigcExecutionApi = {
     backendApi.post<AigcExecutionRunView>(`/aigc/projects/${projectId}/actions`, data, {
       showError: false
     }),
+  /** 业务错误（如页面规划缺资料、规划未采用）由调用方内联展示，不弹全局提示。 */
+  preview: (projectId: number, data: AigcActionPreviewInput) =>
+    backendApi.post<AigcActionPreview>(`/aigc/projects/${projectId}/actions/_preview`, data, {
+      showError: false
+    }),
   runs: (params: AigcExecutionRunParams = {}) =>
     backendApi.get<PageResult<AigcExecutionRun>>("/aigc/execution-runs", {
       params: { pageNo: 1, pageSize: 20, ...params }
@@ -141,6 +164,8 @@ export const aigcExecutionApi = {
 export const aigcExecutionKeys = {
   all: ["aigc.execution"] as const,
   actions: (projectId: number) => ["aigc.execution", "actions", projectId] as const,
+  preview: (projectId: number, input: AigcActionPreviewInput) =>
+    ["aigc.execution", "preview", projectId, input] as const,
   runs: (params: AigcExecutionRunParams) => ["aigc.execution", "runs", params] as const,
   tree: (rootRunId: number) => ["aigc.execution", "tree", rootRunId] as const
 }
@@ -150,6 +175,19 @@ export function useAigcProjectActions(projectId: number | null) {
     queryKey: aigcExecutionKeys.actions(projectId ?? 0),
     queryFn: () => aigcExecutionApi.actions(projectId as number),
     enabled: projectId !== null
+  })
+}
+
+/** 预览动作最终提示词；input 为 null 时不请求。业务错误不重试，直接交给调用方展示。 */
+export function useAigcActionPreview(
+  projectId: number | null,
+  input: AigcActionPreviewInput | null
+) {
+  return useQuery({
+    queryKey: aigcExecutionKeys.preview(projectId ?? 0, input ?? { objectId: 0, actionKey: "" }),
+    queryFn: () => aigcExecutionApi.preview(projectId as number, input as AigcActionPreviewInput),
+    enabled: projectId !== null && input !== null,
+    retry: false
   })
 }
 

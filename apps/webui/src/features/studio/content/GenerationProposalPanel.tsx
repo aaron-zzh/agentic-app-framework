@@ -6,6 +6,7 @@
 "use client"
 
 import {
+  ChevronDown,
   CircleAlert,
   FileText,
   LoaderCircle,
@@ -16,7 +17,7 @@ import {
   Trash2
 } from "lucide-react"
 import type { FormEvent } from "react"
-import { useId, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useRef, useState } from "react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -30,6 +31,7 @@ import {
   CardTitle
 } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import {
@@ -62,6 +64,7 @@ import type {
   AigcProjectObject
 } from "@/lib/api/rest/ai/aigc"
 import {
+  useAigcActionPreview,
   useAigcProjectGenerationProposals,
   useApproveAndStartAigcProjectGeneration,
   useProposeAigcProjectGeneration,
@@ -69,6 +72,12 @@ import {
 } from "@/lib/api/rest/ai/aigc"
 import { notify } from "@/lib/notification"
 import { useChatterStore } from "@/lib/store/chatter-store"
+import {
+  getObjectDefaultInstruction,
+  nextPrefilledInstruction,
+  type OneClickProposalPreset,
+  type OneClickProposalStage
+} from "./object-default-instruction"
 import { PROJECT_INITIALIZATION_FIELD_OPTIONS } from "./project-initialization-fields"
 
 const NO_ACTION = "__no_action__"
@@ -112,6 +121,123 @@ export interface GenerationProposalPanelProps {
   /** 受控开关：唯一入口是 ContentActionBar 的批量生成与查看提议。 */
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** 一键生成方案 / 页面的预置草稿；每次携带预置打开面板时载入编辑器。 */
+  preset?: OneClickProposalPreset | null
+}
+
+/** 图片动作的最终提示词预览动作键。 */
+const IMAGE_PREVIEW_ACTION_KEY = "image.generate"
+/** 编辑指令后的预览防抖时长（毫秒）。 */
+const PREVIEW_DEBOUNCE_MS = 600
+
+function presetEditor(preset: OneClickProposalPreset): ProposalEditorState {
+  return {
+    source: null,
+    confirmationPolicy: "REQUIRED",
+    expiresAt: "",
+    items: preset.items.map((item, index) => ({
+      ...item,
+      clientKey: `preset-${index}`,
+      dependencyKeys: item.dependencyKeys ?? [],
+      requiredContextKeys: item.requiredContextKeys ?? []
+    }))
+  }
+}
+
+function previewNumber(argumentsRecord: Record<string, unknown>, key: string): string | null {
+  const value = argumentsRecord[key]
+  return typeof value === "number" || typeof value === "string" ? String(value) : null
+}
+
+interface ImagePromptPreviewProps {
+  projectId: number
+  objectId: number
+  clientKey: string
+  prompt: string
+  onErrorChange: (clientKey: string, message: string | null) => void
+}
+
+/** 单个图片目标的最终提示词预览：指令变化后防抖请求，业务错误内联展示并上报给面板。 */
+function ImagePromptPreview({
+  projectId,
+  objectId,
+  clientKey,
+  prompt,
+  onErrorChange
+}: ImagePromptPreviewProps) {
+  const [debouncedPrompt, setDebouncedPrompt] = useState(prompt)
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedPrompt(prompt), PREVIEW_DEBOUNCE_MS)
+    return () => clearTimeout(timer)
+  }, [prompt])
+  const trimmedPrompt = debouncedPrompt.trim()
+  const previewQuery = useAigcActionPreview(
+    projectId,
+    trimmedPrompt ? { objectId, actionKey: IMAGE_PREVIEW_ACTION_KEY, prompt: trimmedPrompt } : null
+  )
+  const errorText = previewQuery.error
+    ? previewQuery.error instanceof Error
+      ? previewQuery.error.message
+      : "提示词预览失败"
+    : null
+  useEffect(() => {
+    onErrorChange(clientKey, errorText)
+  }, [clientKey, errorText, onErrorChange])
+  // 卸载（移除目标）时清除该项错误，避免残留阻断
+  useEffect(() => () => onErrorChange(clientKey, null), [clientKey, onErrorChange])
+
+  const preview = previewQuery.data
+  const width = preview ? previewNumber(preview.actionArguments, "width") : null
+  const height = preview ? previewNumber(preview.actionArguments, "height") : null
+  const imageCount = preview ? previewNumber(preview.actionArguments, "imageCount") : null
+
+  return (
+    <div className="flex flex-col gap-2">
+      {errorText ? (
+        <Alert variant="destructive">
+          <CircleAlert />
+          <AlertTitle>该页暂不能生成</AlertTitle>
+          <AlertDescription>{errorText}</AlertDescription>
+        </Alert>
+      ) : null}
+      <Collapsible>
+        <CollapsibleTrigger
+          render={<Button type="button" variant="ghost" size="xs" />}
+          className="[&[data-panel-open]_svg]:rotate-180"
+        >
+          <ChevronDown className="transition-transform" />
+          最终提示词预览
+          {previewQuery.isFetching ? <LoaderCircle className="animate-spin" /> : null}
+        </CollapsibleTrigger>
+        <CollapsibleContent className="flex flex-col gap-2 pt-2">
+          {!trimmedPrompt ? (
+            <p className="text-muted-foreground text-xs">填写生成指令后显示预览。</p>
+          ) : preview ? (
+            <>
+              <div className="flex flex-wrap gap-1">
+                {width && height ? (
+                  <Badge variant="outline">
+                    {width}×{height}
+                  </Badge>
+                ) : null}
+                {imageCount ? <Badge variant="outline">{imageCount} 张</Badge> : null}
+                <Badge variant="outline">
+                  参考图 {preview.attachmentMediaVersionIds.length} 张
+                </Badge>
+              </div>
+              <p className="whitespace-pre-wrap rounded-md bg-muted/40 p-2 font-normal text-xs">
+                {preview.finalPrompt}
+              </p>
+            </>
+          ) : previewQuery.isLoading ? (
+            <p className="text-muted-foreground text-xs">正在生成预览…</p>
+          ) : errorText ? null : (
+            <p className="text-muted-foreground text-xs">暂无预览。</p>
+          )}
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
+  )
 }
 
 function emptyDraftItem(clientKey: string): ProposalDraftItem {
@@ -247,7 +373,8 @@ export function GenerationProposalPanel({
   canMutate,
   currentTask,
   open,
-  onOpenChange
+  onOpenChange,
+  preset = null
 }: GenerationProposalPanelProps) {
   const expiresAtId = useId()
   const startBlockedId = useId()
@@ -275,6 +402,33 @@ export function GenerationProposalPanel({
     (proposal) => proposal.scopeKind === "PROJECT" && proposal.projectId === project.id
   )
   const editorPending = propose.isPending || revise.isPending
+  /** 当前编辑器是否来自一键生成预置；决定预览、自动勾选与模式提示。 */
+  const [presetStage, setPresetStage] = useState<OneClickProposalStage | null>(null)
+  const [previewErrors, setPreviewErrors] = useState<Record<string, string | null>>({})
+  // 每次携带预置打开面板时载入预置草稿（渲染期调整状态，避免 effect 二次渲染）
+  const presetKey = preset?.key ?? null
+  const [presetSource, setPresetSource] = useState<{ open: boolean; key: string | null }>({
+    open: false,
+    key: null
+  })
+  if (presetSource.open !== open || presetSource.key !== presetKey) {
+    setPresetSource({ open, key: presetKey })
+    if (open && preset && canMutate) {
+      setEditor(presetEditor(preset))
+      setPresetStage(preset.stage)
+      setPreviewErrors({})
+      setFormError(null)
+    }
+  }
+  const setPreviewError = useCallback((clientKey: string, message: string | null) => {
+    setPreviewErrors((current) =>
+      (current[clientKey] ?? null) === message ? current : { ...current, [clientKey]: message }
+    )
+  }, [])
+  const showImagePreview = presetStage === "deliverables"
+  const previewBlocked =
+    showImagePreview &&
+    editor?.items.some((item) => Boolean(previewErrors[item.clientKey])) === true
 
   function proposalRef(proposal: AigcProjectGenerationProposal): string {
     return `${proposal.proposalId}:${proposal.proposalVersion}`
@@ -338,6 +492,10 @@ export function GenerationProposalPanel({
   function submitEditor(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!editor || !canMutate || editorPending) return
+    if (previewBlocked) {
+      setFormError("有页面的提示词预览失败，请修正指令或移除该页后再创建提议。")
+      return
+    }
     const validationError = validateEditor(editor)
     if (validationError) {
       setFormError(validationError)
@@ -352,8 +510,16 @@ export function GenerationProposalPanel({
       items: normalizedItems(editor)
     }
     const callbacks = {
-      onSuccess: () => {
+      onSuccess: (proposal: AigcProjectGenerationProposal) => {
         setEditor(null)
+        // 一键生成：提议创建后默认勾选全部目标，用户只需确认启动
+        if (presetStage !== null && proposal.status === "AWAITING_CONFIRMATION") {
+          setSelectedApproval({
+            proposalRef: proposalRef(proposal),
+            itemKeys: proposal.items.map((item) => item.itemKey)
+          })
+          setApprovalIntent(null)
+        }
         notify.success(editor.source ? "生成提议已修订" : "生成提议已创建")
       },
       onError: (error: unknown) => setFormError(errorMessage(error))
@@ -450,6 +616,7 @@ export function GenerationProposalPanel({
               size="sm"
               onClick={() => {
                 setEditor(createEditor())
+                setPresetStage(null)
                 setFormError(null)
               }}
               disabled={!canMutate || editorPending}
@@ -487,7 +654,11 @@ export function GenerationProposalPanel({
                   {editor.source ? `修订 v${editor.source.proposalVersion}` : "新建生成提议"}
                 </CardTitle>
                 <CardDescription>
-                  修订会产生新版本，并使旧版本的 hash 与已有确认失效。
+                  {presetStage === "plan"
+                    ? "已按项目模板预填方案规划指令，确认无误后创建提议并启动；方案采用后可一键生成全部页面。"
+                    : presetStage === "deliverables"
+                      ? "已预填全部页面与文案的指令，可展开查看每页最终提示词；预览报错的页面需修正或移除。"
+                      : "修订会产生新版本，并使旧版本的 hash 与已有确认失效。"}
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -534,9 +705,28 @@ export function GenerationProposalPanel({
                     </label>
                   </div>
 
+                  {presetStage === "deliverables" && project.generationMode !== "auto" ? (
+                    <p className="rounded-md bg-muted/40 p-2 text-muted-foreground text-xs">
+                      提示：在创作上下文中把模式切换为“自动”，确认一次后全部页面会依次生成，无需逐页确认。
+                    </p>
+                  ) : null}
+                  {previewBlocked ? (
+                    <p className="text-destructive text-xs">
+                      有页面的提示词预览失败，请修正指令或移除该页后再创建提议。
+                    </p>
+                  ) : null}
+
                   {editor.items.map((item, index) => {
                     const options = targetOptions(item.targetType, objects, documentRefs)
                     const itemActions = applicableActions(item, objects, actions)
+                    const previewObject =
+                      showImagePreview && item.targetType === "PROJECT_OBJECT"
+                        ? objects.find(
+                            (object) =>
+                              object.stableKey === item.targetKey &&
+                              object.objectType === "image_deliverable"
+                          )
+                        : undefined
                     return (
                       <Card key={item.clientKey} size="sm">
                         <CardHeader>
@@ -591,12 +781,24 @@ export function GenerationProposalPanel({
                               <span>目标</span>
                               <Select
                                 value={item.targetKey}
-                                onValueChange={(value) =>
+                                onValueChange={(value) => {
+                                  const nextKey = value ?? ""
+                                  const defaultOf = (key: string) =>
+                                    item.targetType === "PROJECT_OBJECT"
+                                      ? getObjectDefaultInstruction(
+                                          objects.find((object) => object.stableKey === key)
+                                        )
+                                      : ""
                                   updateDraftItem(item.clientKey, {
-                                    targetKey: value ?? "",
-                                    actionKey: undefined
+                                    targetKey: nextKey,
+                                    actionKey: undefined,
+                                    generationInstruction: nextPrefilledInstruction(
+                                      item.generationInstruction,
+                                      defaultOf(item.targetKey),
+                                      defaultOf(nextKey)
+                                    )
                                   })
-                                }
+                                }}
                                 disabled={options.length === 0}
                               >
                                 <SelectTrigger className="w-full" aria-label={`目标 ${index + 1}`}>
@@ -669,6 +871,15 @@ export function GenerationProposalPanel({
                               className="min-h-24 font-normal"
                             />
                           </label>
+                          {previewObject ? (
+                            <ImagePromptPreview
+                              projectId={project.id}
+                              objectId={previewObject.id}
+                              clientKey={item.clientKey}
+                              prompt={item.generationInstruction}
+                              onErrorChange={setPreviewError}
+                            />
+                          ) : null}
                         </CardContent>
                       </Card>
                     )
@@ -685,12 +896,16 @@ export function GenerationProposalPanel({
                         variant="ghost"
                         onClick={() => {
                           setEditor(null)
+                          setPresetStage(null)
                           setFormError(null)
                         }}
                       >
                         取消
                       </Button>
-                      <Button type="submit" disabled={!canMutate || editorPending}>
+                      <Button
+                        type="submit"
+                        disabled={!canMutate || editorPending || previewBlocked}
+                      >
                         {editorPending ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
                         {editor.source ? "提交修订" : "创建提议"}
                       </Button>
@@ -806,6 +1021,11 @@ export function GenerationProposalPanel({
                           勾选的目标在同一个 canonical Task 内由服务端逐个提交动作；Assistant
                           只决定推进顺序，不能超出这里的批准范围。
                         </p>
+                        {project.generationMode !== "auto" && proposal.items.length > 1 ? (
+                          <p className="text-muted-foreground text-xs">
+                            提示：在创作上下文中把模式切换为“自动”，确认一次后全部目标会依次执行，无需逐个确认。
+                          </p>
+                        ) : null}
                         {proposal.items.map((item) => (
                           <label
                             key={item.itemKey}
@@ -835,6 +1055,7 @@ export function GenerationProposalPanel({
                         variant="outline"
                         onClick={() => {
                           setEditor(reviseEditor(proposal))
+                          setPresetStage(null)
                           setFormError(null)
                         }}
                         disabled={!canMutate || editorPending || approveAndStart.isPending}

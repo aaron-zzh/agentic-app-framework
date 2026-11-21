@@ -5,6 +5,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import com.xuejiai.aaf.module.ai.aigc.brand.api.AigcBrandProfileVersionView;
+
 /** 为统一 Assistant 装配当前 Content Studio 项目的紧凑权威上下文。 */
 public interface ContentStudioProjectContextProvider {
 
@@ -34,13 +36,15 @@ public interface ContentStudioProjectContextProvider {
             List<AigcObjectReadiness> readiness,
             AigcProjectProgressSnapshot progress,
             Map<String, AigcProjectSemanticCatalog.SemanticDefinition> semanticSubset,
-            Set<String> allowedActions) {
+            Set<String> allowedActions,
+            List<AigcBrandProfileVersionView> brandProfiles) {
         public ProjectContextSnapshot {
             projectSpecification =
                     Objects.requireNonNull(projectSpecification, "projectSpecification 不能为空");
             readiness = List.copyOf(readiness);
             semanticSubset = Map.copyOf(semanticSubset);
             allowedActions = Set.copyOf(allowedActions);
+            brandProfiles = brandProfiles == null ? List.of() : List.copyOf(brandProfiles);
         }
     }
 }

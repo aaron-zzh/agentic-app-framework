@@ -104,6 +104,7 @@ public final class InspectProjectSemanticsToolHandler implements ContextAwareToo
         result.put("semanticSubset", snapshot.semanticSubset());
         result.put("readiness", snapshot.readiness());
         result.put("allowedActions", snapshot.allowedActions());
+        result.put("brandProfiles", snapshot.brandProfiles());
         return new ToolInvocationResult(
                 JsonUtils.toJsonString(result),
                 Map.of(

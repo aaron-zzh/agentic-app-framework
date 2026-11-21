@@ -20,4 +20,6 @@ public record AigcBrandProfileVersionVO(
         String status,
         List<Long> mediaVersionIds,
         List<Long> documentVersionIds,
+        List<AigcBrandProfileDocumentRefVO> documents,
+        Long logoMediaVersionId,
         LocalDateTime createTime) {}

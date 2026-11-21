@@ -925,8 +925,57 @@ public class AigcProjectService
                 project.getGraphRevision().longValue());
     }
 
+    @Override
+    public Map<String, Object> actionInputPreset(Long projectId, Long objectId, String actionKey) {
+        var project = requireEntity(projectId);
+        var object = requireObject(projectId, objectId, false);
+        var snapshot =
+                snapshotRepository
+                        .findById(project.getConfigSnapshotId())
+                        .filter(value -> projectId.equals(value.getProjectId()))
+                        .orElseThrow(() -> notFound("项目配置快照不存在"));
+        return snapshot.getSnapshot().actions().stream()
+                .filter(action -> actionKey.equals(action.actionKey()))
+                .filter(
+                        action ->
+                                Objects.equals(
+                                        object.getBlueprintTemplateKey(),
+                                        action.targetTemplateKey()))
+                .findFirst()
+                .map(action -> parseMap(action.inputPresetJson()))
+                .orElse(Map.of());
+    }
+
+    @Override
+    public List<String> adoptedSourceDocumentContents(Long projectId, Long objectId) {
+        var project = requireEntity(projectId);
+        requireObject(projectId, objectId, false);
+        return relationRepository.findByProjectIdOrderByIdAsc(projectId).stream()
+                .filter(relation -> "derives".equals(relation.getRelationType()))
+                .filter(relation -> objectId.equals(relation.getTargetObjectId()))
+                .map(relation -> requireObject(projectId, relation.getSourceObjectId(), false))
+                .filter(source -> "DOCUMENT_VERSION".equals(source.getOutputContract()))
+                .filter(source -> source.getAdoptedVersionId() != null)
+                .map(
+                        source ->
+                                requireVersion(
+                                        projectId, source.getId(), source.getAdoptedVersionId()))
+                .filter(version -> version.getDocumentVersionId() != null)
+                .map(
+                        version ->
+                                documentVersionApi
+                                        .requireAccessible(
+                                                version.getDocumentVersionId(),
+                                                project.getUserId(),
+                                                project.getOrgId(),
+                                                project.getWorkspaceId())
+                                        .content())
+                .toList();
+    }
+
     public AigcProjectGraphVO graph(Long projectId) {
         var project = requireEntity(projectId);
+        var instructions = templateInstructions(project);
         var objects = objectRepository.findByProjectIdOrderBySortOrderAscIdAsc(projectId);
         var objectsById =
                 objects.stream()
@@ -937,7 +986,7 @@ public class AigcProjectService
         return new AigcProjectGraphVO(
                 toVO(project),
                 project.getGraphRevision(),
-                objects.stream().map(this::toObjectVO).toList(),
+                objects.stream().map(object -> toObjectVO(object, instructions)).toList(),
                 graphRelations(projectId).stream()
                         .map(relation -> toRelationVO(relation, objectsById))
                         .toList());
@@ -2100,9 +2149,10 @@ public class AigcProjectService
     }
 
     public List<AigcProjectObjectVO> objects(Long projectId) {
-        requireEntity(projectId);
+        var project = requireEntity(projectId);
+        var instructions = templateInstructions(project);
         return objectRepository.findByProjectIdOrderBySortOrderAscIdAsc(projectId).stream()
-                .map(this::toObjectVO)
+                .map(object -> toObjectVO(object, instructions))
                 .toList();
     }
 
@@ -3308,7 +3358,8 @@ public class AigcProjectService
                 version.getExecutionRunId());
     }
 
-    private AigcProjectObjectVO toObjectVO(AigcProjectObject object) {
+    private AigcProjectObjectVO toObjectVO(
+            AigcProjectObject object, Map<String, String> templateInstructions) {
         return new AigcProjectObjectVO(
                 object.getId(),
                 object.getVersion(),
@@ -3331,7 +3382,30 @@ public class AigcProjectService
                 object.getEntityId(),
                 object.getAdoptedVersionId(),
                 object.getSummary(),
-                object.getPayload());
+                object.getPayload(),
+                object.getBlueprintTemplateKey() == null
+                        ? null
+                        : templateInstructions.get(object.getBlueprintTemplateKey()));
+    }
+
+    /** 当前不可变配置快照中对象模板预留的默认生成指令，按 templateKey 索引；用户新增对象同样按其模板取值。 */
+    private Map<String, String> templateInstructions(AigcProject project) {
+        if (project.getConfigSnapshotId() == null) {
+            return Map.of();
+        }
+        return snapshotRepository
+                .findById(project.getConfigSnapshotId())
+                .map(
+                        snapshot ->
+                                snapshot.getSnapshot().slotTemplates().stream()
+                                        .filter(template -> template.userInstructionJson() != null)
+                                        .collect(
+                                                java.util.stream.Collectors.toMap(
+                                                        AigcBlueprintSlotTemplateSpec::templateKey,
+                                                        AigcBlueprintSlotTemplateSpec
+                                                                ::userInstructionJson,
+                                                        (first, ignored) -> first)))
+                .orElse(Map.of());
     }
 
     private AigcProjectRelationVO toRelationVO(

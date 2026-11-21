@@ -2,6 +2,7 @@ package com.xuejiai.aaf.module.ai.aigc.configuration.service;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -12,6 +13,7 @@ import com.xuejiai.aaf.common.exception.GlobalErrorCode;
 import com.xuejiai.aaf.common.model.SpecificationBuilder;
 import com.xuejiai.aaf.framework.crud.BaseCrudService;
 import com.xuejiai.aaf.framework.security.OperatorContext;
+import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcSnippetApi;
 import com.xuejiai.aaf.module.ai.aigc.configuration.domain.AigcSnippet;
 import com.xuejiai.aaf.module.ai.aigc.configuration.repository.AigcSnippetRepository;
 import com.xuejiai.aaf.module.ai.aigc.configuration.vo.AigcSnippetCreateDTO;
@@ -32,11 +34,38 @@ public class AigcSnippetService
                 AigcSnippetVO,
                 AigcSnippetCreateDTO,
                 AigcSnippetUpdateDTO,
-                AigcSnippetPageDTO> {
+                AigcSnippetPageDTO>
+        implements AigcSnippetApi {
 
     private final AigcSnippetRepository repository;
     private final AigcMediaApi mediaApi;
     private final OperatorContext operatorContext;
+
+    @Override
+    public SnippetView requireUsable(Long snippetId, Long userId) {
+        return repository
+                .findById(snippetId)
+                .filter(
+                        snippet ->
+                                Boolean.TRUE.equals(snippet.getIsPublic())
+                                        || Objects.equals(snippet.getOwnerId(), userId))
+                .map(
+                        snippet ->
+                                new SnippetView(
+                                        snippet.getId(),
+                                        snippet.getName(),
+                                        snippet.getContent(),
+                                        snippet.getReferenceMediaVersionIds()))
+                .orElseThrow(
+                        () -> new BusinessException(GlobalErrorCode.NOT_FOUND, "创作片段不存在或无权使用"));
+    }
+
+    @Override
+    public Optional<Long> findBuiltinId(Long orgId, String builtinCode) {
+        return repository
+                .findFirstByOrgIdAndBuiltinCodeAndDeletedFalse(orgId, builtinCode)
+                .map(AigcSnippet::getId);
+    }
 
     @Override
     protected AigcSnippetRepository getRepository() {

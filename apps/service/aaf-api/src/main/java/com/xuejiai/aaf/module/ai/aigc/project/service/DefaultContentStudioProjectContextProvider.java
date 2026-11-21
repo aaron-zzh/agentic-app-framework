@@ -6,10 +6,13 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.xuejiai.aaf.module.ai.aigc.brand.api.AigcBrandApi;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcGenerationScope;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcProjectApi;
 import com.xuejiai.aaf.module.ai.aigc.project.api.ContentStudioProjectContextProvider;
+import com.xuejiai.aaf.module.ai.aigc.project.domain.AigcProjectProfileRef;
 import com.xuejiai.aaf.module.ai.aigc.project.repository.AigcProjectConfigSnapshotRepository;
+import com.xuejiai.aaf.module.ai.aigc.project.repository.AigcProjectProfileRefRepository;
 
 import lombok.RequiredArgsConstructor;
 
@@ -21,6 +24,8 @@ public class DefaultContentStudioProjectContextProvider
     private final AigcProjectApi projectApi;
     private final AigcProjectSemanticCatalogCompiler semanticCatalogCompiler;
     private final AigcProjectConfigSnapshotRepository snapshotRepository;
+    private final AigcProjectProfileRefRepository profileRefRepository;
+    private final AigcBrandApi brandApi;
 
     @Override
     @Transactional(readOnly = true)
@@ -81,6 +86,13 @@ public class DefaultContentStudioProjectContextProvider
                         .orElseThrow(() -> new IllegalArgumentException("项目配置快照不存在"));
         // ProjectSpecification 直接来自不可变结构快照，不从项目实体拼凑第二份配置事实。
         var specification = configSnapshot.getSnapshot().projectSpecification();
+        // 品牌资料取项目创建时冻结的已发布版本，主品牌在前
+        var brandProfiles =
+                brandApi.requireVersions(
+                        profileRefRepository.findByProjectIdOrderByIdAsc(projectId).stream()
+                                .map(AigcProjectProfileRef::getBrandProfileVersionId)
+                                .toList(),
+                        project.workspaceId());
         return new ProjectContextSnapshot(
                 projectId,
                 project.version(),
@@ -93,6 +105,7 @@ public class DefaultContentStudioProjectContextProvider
                 readiness,
                 progress,
                 semanticSubset,
-                allowedActions);
+                allowedActions,
+                brandProfiles);
     }
 }

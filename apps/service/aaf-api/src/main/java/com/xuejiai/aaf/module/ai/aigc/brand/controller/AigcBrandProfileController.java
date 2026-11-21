@@ -15,6 +15,7 @@ import com.xuejiai.aaf.framework.crud.BaseCrudController;
 import com.xuejiai.aaf.framework.security.license.FeatureRequired;
 import com.xuejiai.aaf.framework.security.license.LicenseFeature;
 import com.xuejiai.aaf.module.ai.aigc.brand.domain.AigcBrandProfile;
+import com.xuejiai.aaf.module.ai.aigc.brand.service.AigcBrandProfileDraftingService;
 import com.xuejiai.aaf.module.ai.aigc.brand.service.AigcBrandProfileService;
 import com.xuejiai.aaf.module.ai.aigc.brand.vo.AigcBrandProfileCreateDTO;
 import com.xuejiai.aaf.module.ai.aigc.brand.vo.AigcBrandProfilePageDTO;
@@ -27,6 +28,10 @@ import com.xuejiai.aaf.module.ai.aigc.brand.vo.AigcBrandProfileVersionVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 
 /** AIGC 品牌/IP 资料接口。 */
@@ -45,6 +50,7 @@ public class AigcBrandProfileController
                 AigcBrandProfilePageDTO> {
 
     private final AigcBrandProfileService service;
+    private final AigcBrandProfileDraftingService draftingService;
 
     @Override
     protected AigcBrandProfileService getService() {
@@ -72,4 +78,21 @@ public class AigcBrandProfileController
             @Valid @RequestBody AigcBrandProfileVersionPublishDTO command) {
         return Result.success(service.publishVersion(id, versionId, command));
     }
+
+    @Operation(summary = "根据资料文档起草品牌资料字段", description = "返回 canonical Task ID，结果通过任务详情读取")
+    @PostMapping("/{id}/drafting-tasks")
+    public Result<DraftingTaskVO> startDrafting(
+            @PathVariable Long id, @Valid @RequestBody DraftingTaskDTO request) {
+        return Result.success(
+                new DraftingTaskVO(
+                        draftingService.start(
+                                id, request.documentVersionIds(), request.requestId())));
+    }
+
+    /** 起草请求：requestId 由客户端每次点击生成，用于幂等重放。 */
+    public record DraftingTaskDTO(
+            @NotEmpty List<@NotNull @Positive Long> documentVersionIds,
+            @NotBlank String requestId) {}
+
+    public record DraftingTaskVO(String taskId) {}
 }

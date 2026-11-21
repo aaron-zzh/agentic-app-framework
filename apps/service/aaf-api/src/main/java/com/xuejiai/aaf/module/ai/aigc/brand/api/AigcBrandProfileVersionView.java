@@ -10,4 +10,11 @@ public record AigcBrandProfileVersionView(
         String profileType,
         String rulesJson,
         List<Long> mediaVersionIds,
-        List<Long> documentVersionIds) {}
+        List<Long> documentVersionIds,
+        String name,
+        String positioning,
+        String audience,
+        String toneOfVoice,
+        String visualStyle,
+        String disclaimer,
+        String forbiddenItems) {}

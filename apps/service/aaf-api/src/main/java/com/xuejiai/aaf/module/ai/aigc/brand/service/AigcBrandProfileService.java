@@ -33,6 +33,7 @@ import com.xuejiai.aaf.module.ai.aigc.brand.repository.AigcBrandProfileMediaRefR
 import com.xuejiai.aaf.module.ai.aigc.brand.repository.AigcBrandProfileRepository;
 import com.xuejiai.aaf.module.ai.aigc.brand.repository.AigcBrandProfileVersionRepository;
 import com.xuejiai.aaf.module.ai.aigc.brand.vo.AigcBrandProfileCreateDTO;
+import com.xuejiai.aaf.module.ai.aigc.brand.vo.AigcBrandProfileDocumentRefVO;
 import com.xuejiai.aaf.module.ai.aigc.brand.vo.AigcBrandProfilePageDTO;
 import com.xuejiai.aaf.module.ai.aigc.brand.vo.AigcBrandProfileUpdateDTO;
 import com.xuejiai.aaf.module.ai.aigc.brand.vo.AigcBrandProfileVO;
@@ -58,6 +59,7 @@ public class AigcBrandProfileService
         implements AigcBrandApi {
 
     private static final String DEFAULT_REFERENCE_ROLE = "REFERENCE";
+    private static final String LOGO_ROLE = "logo";
 
     private final AigcBrandProfileRepository profileRepository;
     private final AigcBrandProfileVersionRepository versionRepository;
@@ -205,7 +207,14 @@ public class AigcBrandProfileService
                 profile.getKind(),
                 JsonUtils.toJsonString(version.getRules()),
                 mediaVersionIds(version.getId()),
-                documentVersionIds(version.getId()));
+                documentVersionIds(version.getId()),
+                profile.getName(),
+                version.getPositioning(),
+                version.getAudience(),
+                version.getToneOfVoice(),
+                version.getVisualStyle(),
+                version.getDisclaimer(),
+                version.getForbiddenItems());
     }
 
     @Override
@@ -247,7 +256,19 @@ public class AigcBrandProfileService
         var saved = versionRepository.saveAndFlush(version);
         saveMediaRefs(saved.getId(), command.mediaVersionIds());
         saveDocumentRefs(saved.getId(), command.documentVersionIds());
+        saveLogoRef(saved.getId(), command.logoMediaVersionId());
         return saved;
+    }
+
+    private void saveLogoRef(Long versionId, Long logoMediaVersionId) {
+        if (logoMediaVersionId == null) return;
+        mediaApi.getByVersionId(logoMediaVersionId, operatorContext.currentOwnerId().orElseThrow());
+        var ref = new AigcBrandProfileMediaRef();
+        ref.setBrandProfileVersionId(versionId);
+        ref.setMediaVersionId(logoMediaVersionId);
+        ref.setRole(LOGO_ROLE);
+        ref.setSortOrder(0);
+        mediaRefRepository.save(ref);
     }
 
     private AigcBrandProfileVersion publishDraftVersion(
@@ -324,15 +345,65 @@ public class AigcBrandProfileService
                 version.getStatus(),
                 mediaVersionIds(version.getId()),
                 documentVersionIds(version.getId()),
+                documentRefs(version),
+                logoMediaVersionId(version.getId()),
                 version.getCreateTime());
     }
 
+    /** 引用文档按品牌归属范围读取标题与所属文档，供版本展示与新版本预填。 */
+    private List<AigcBrandProfileDocumentRefVO> documentRefs(AigcBrandProfileVersion version) {
+        var refs =
+                documentRefRepository.findByBrandProfileVersionIdAndDeletedFalseOrderBySortOrder(
+                        version.getId());
+        if (refs.isEmpty()) {
+            return List.of();
+        }
+        var views =
+                documentVersionApi
+                        .requireAccessible(
+                                refs.stream()
+                                        .map(AigcBrandProfileDocumentRef::getDocumentVersionId)
+                                        .toList(),
+                                version.getOwnerId(),
+                                version.getOrgId(),
+                                version.getWorkspaceId())
+                        .stream()
+                        .collect(
+                                java.util.stream.Collectors.toMap(
+                                        DocumentVersionApi.DocumentVersionView::id,
+                                        view -> view,
+                                        (first, ignored) -> first));
+        return refs.stream()
+                .map(
+                        ref -> {
+                            var view = views.get(ref.getDocumentVersionId());
+                            return new AigcBrandProfileDocumentRefVO(
+                                    view == null ? null : view.documentId(),
+                                    ref.getDocumentVersionId(),
+                                    view == null ? null : view.title(),
+                                    ref.getRole());
+                        })
+                .toList();
+    }
+
+    /** 参考媒体，不含 logo。 */
     private List<Long> mediaVersionIds(Long versionId) {
         return mediaRefRepository
                 .findByBrandProfileVersionIdAndDeletedFalseOrderBySortOrder(versionId)
                 .stream()
+                .filter(ref -> !LOGO_ROLE.equals(ref.getRole()))
                 .map(AigcBrandProfileMediaRef::getMediaVersionId)
                 .toList();
+    }
+
+    private Long logoMediaVersionId(Long versionId) {
+        return mediaRefRepository
+                .findByBrandProfileVersionIdAndDeletedFalseOrderBySortOrder(versionId)
+                .stream()
+                .filter(ref -> LOGO_ROLE.equals(ref.getRole()))
+                .map(AigcBrandProfileMediaRef::getMediaVersionId)
+                .findFirst()
+                .orElse(null);
     }
 
     private List<Long> documentVersionIds(Long versionId) {

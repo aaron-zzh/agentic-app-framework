@@ -208,6 +208,8 @@ export interface AigcProjectObject {
   adoptedVersionId: number | null
   summary: string | null
   payload: Record<string, unknown> | null
+  /** 蓝图对象模板预留的默认生成指令 JSON，`instruction` 为指令正文 */
+  userInstructionJson?: string | null
 }
 
 export interface AigcProjectRelation {

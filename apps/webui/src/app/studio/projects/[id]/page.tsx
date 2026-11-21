@@ -40,6 +40,7 @@ import {
   useProjectGraphViewState
 } from "@/features/studio/content"
 import { GenerationProposalPanel } from "@/features/studio/content/GenerationProposalPanel"
+import type { OneClickProposalPreset } from "@/features/studio/content/object-default-instruction"
 import {
   useAigcProject,
   useAigcProjectActions,
@@ -90,6 +91,7 @@ export default function StudioProjectDetailPage() {
   const requestedStage = searchParams.get("stage")
   const [generationObjectId, setGenerationObjectId] = useState<number | null>(null)
   const [structureAction, setStructureAction] = useState<ProjectObjectStructureAction | null>(null)
+  const [proposalPreset, setProposalPreset] = useState<OneClickProposalPreset | null>(null)
   const detailPanel = useBoolean(false)
   const documentPanel = useBoolean(false)
   const basicInfoDialog = useBoolean(false)
@@ -299,7 +301,11 @@ export default function StudioProjectDetailPage() {
         progress={progress}
         canPropose={canEditProject}
         proposalDisabledReason={proposalDisabledReason}
-        onOpenProposals={proposalSheet.onTrue}
+        objects={graph.objects}
+        onOpenProposals={(preset) => {
+          setProposalPreset(preset ?? null)
+          proposalSheet.onTrue()
+        }}
       />
 
       <main className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
@@ -428,6 +434,7 @@ export default function StudioProjectDetailPage() {
         actions={actions}
         canMutate={canEditProject}
         currentTask={progress?.currentTask ?? null}
+        preset={proposalPreset}
       />
       <ObjectDetailPanel
         open={detailPanel.value}
