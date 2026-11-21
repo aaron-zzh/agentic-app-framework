@@ -69,6 +69,7 @@ export interface AiRoleLibraryVO {
   /** 绑定关系所对应的助理；用户没有默认助理时为空 */
   assistantId: number | null
   boundCount: number
+  /** 绑定上限，来自套餐权益 assistant_role_count；-1 表示不限制 */
   maxRoles: number
   items: AiRoleLibraryItem[]
   /** 已绑定角色所用技能的概要，不受技能目录可见性过滤（INTERNAL 技能同样返回） */

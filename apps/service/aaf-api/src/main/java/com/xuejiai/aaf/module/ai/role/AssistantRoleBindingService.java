@@ -10,7 +10,6 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.xuejiai.aaf.common.constant.SysConfigKeys;
 import com.xuejiai.aaf.common.exception.BusinessException;
 import com.xuejiai.aaf.common.exception.GlobalErrorCode;
 import com.xuejiai.aaf.framework.intelligent.assistant.model.SkillBinding;
@@ -22,8 +21,9 @@ import com.xuejiai.aaf.framework.intelligent.assistant.role.RoleVisibility;
 import com.xuejiai.aaf.framework.intelligent.infrastructure.assistant.persistence.AssistantEntity;
 import com.xuejiai.aaf.framework.intelligent.infrastructure.assistant.persistence.AssistantRepository;
 import com.xuejiai.aaf.framework.security.OperatorContext;
-import com.xuejiai.aaf.framework.system.config.service.SystemConfigService;
 import com.xuejiai.aaf.module.ai.skill.SkillAccessQuery;
+import com.xuejiai.aaf.module.billing.api.AssistantRoleQuotaApi;
+import com.xuejiai.aaf.module.billing.api.MembershipProvisioningApi;
 
 import lombok.RequiredArgsConstructor;
 
@@ -35,7 +35,7 @@ import lombok.RequiredArgsConstructor;
  * <ul>
  *   <li>只能维护自己的助理；系统受管助理（{@code user_id=0}，如客服）一律拒绝
  *   <li>只能绑定对自己可见且处于可用状态的角色；他人私有角色返回"不存在"，不泄露存在性
- *   <li>绑定总数不超过系统参数 {@code ai.assistant_max_roles}
+ *   <li>绑定总数不超过用户当前套餐的权益 {@code assistant_role_count}
  *   <li>助理始终有且仅有一个默认角色：默认角色不可解绑、不可停用，切换默认在一个事务内完成
  * </ul>
  */
@@ -44,15 +44,16 @@ import lombok.RequiredArgsConstructor;
 @Transactional(readOnly = true)
 public class AssistantRoleBindingService {
 
-    private static final int DEFAULT_MAX_ROLES = 10;
     private static final int SORT_STEP = 10;
+    private static final int UNLIMITED = -1;
     private static final String ACTIVE = "active";
     private static final String ROLE_NOT_FOUND = "Role 不存在";
 
     private final AiRoleRepository roleRepository;
     private final AiAssistantRoleRepository bindingRepository;
     private final AssistantRepository assistantRepository;
-    private final SystemConfigService configService;
+    private final AssistantRoleQuotaApi roleQuota;
+    private final MembershipProvisioningApi membershipProvisioning;
     private final OperatorContext operatorContext;
     private final SkillAccessQuery skillAccess;
 
@@ -104,7 +105,7 @@ public class AssistantRoleBindingService {
         return new RoleLibraryVO(
                 assistant.map(AssistantEntity::getId).orElse(null),
                 bindings.size(),
-                maxRoles(),
+                maxRoles(userId),
                 items,
                 skillAccess.briefsByCodes(boundSkillKeys));
     }
@@ -135,8 +136,10 @@ public class AssistantRoleBindingService {
         if (bindings.stream().anyMatch(item -> item.getRoleId().equals(role.getId()))) {
             throw new BusinessException(409, "该角色已绑定到当前助理");
         }
-        var maxRoles = maxRoles();
-        if (bindings.size() >= maxRoles) {
+        // 尚无订阅的用户先补 FREE_DEFAULT，保证能读到套餐授予的角色数上限
+        membershipProvisioning.ensureFreeSubscription(userId);
+        var maxRoles = maxRoles(userId);
+        if (maxRoles != UNLIMITED && bindings.size() >= maxRoles) {
             throw new BusinessException(409, "助理最多绑定 %d 个角色，请先解绑不需要的角色".formatted(maxRoles));
         }
         var binding = new AiAssistantRole();
@@ -259,10 +262,10 @@ public class AssistantRoleBindingService {
         return assistant;
     }
 
-    private int maxRoles() {
-        return Math.max(
-                1,
-                configService.getInteger(SysConfigKeys.Ai.ASSISTANT_MAX_ROLES, DEFAULT_MAX_ROLES));
+    /** 当前套餐授予的角色数上限；{@value #UNLIMITED} 表示不限制。 */
+    private int maxRoles(Long userId) {
+        var limit = roleQuota.assistantRoleLimit(userId);
+        return limit < 0 ? UNLIMITED : (int) Math.min(limit, Integer.MAX_VALUE);
     }
 
     private Long currentUserId() {

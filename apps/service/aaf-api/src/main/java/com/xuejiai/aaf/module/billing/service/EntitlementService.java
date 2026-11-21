@@ -11,6 +11,7 @@ import com.xuejiai.aaf.common.enums.billing.EntitlementTypeEnum;
 import com.xuejiai.aaf.common.enums.billing.SubscriptionStatusEnum;
 import com.xuejiai.aaf.common.exception.QuotaExceededException;
 import com.xuejiai.aaf.framework.engine.entitlement.EntitlementChecker;
+import com.xuejiai.aaf.module.billing.api.AssistantRoleQuotaApi;
 import com.xuejiai.aaf.module.billing.api.ParallelTaskQuotaApi;
 import com.xuejiai.aaf.module.billing.domain.EntitlementLedger;
 import com.xuejiai.aaf.module.billing.domain.EntitlementQuota;
@@ -29,10 +30,14 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class EntitlementService implements EntitlementChecker, ParallelTaskQuotaApi {
+public class EntitlementService
+        implements EntitlementChecker, ParallelTaskQuotaApi, AssistantRoleQuotaApi {
 
     /** 并行任务数权益编码，与 seed 中 {@code billing_entitlement_def.code} 一致。 */
     private static final String MAX_PARALLEL_TASK_CODE = "max_parallel_task";
+
+    /** 助理角色数上限权益编码，与 seed 中 {@code billing_entitlement_def.code} 一致。 */
+    private static final String ASSISTANT_ROLE_COUNT_CODE = "assistant_role_count";
 
     private final EntitlementDefRepository defRepository;
     private final EntitlementQuotaRepository quotaRepository;
@@ -56,6 +61,26 @@ public class EntitlementService implements EntitlementChecker, ParallelTaskQuota
             return -1L;
         }
         return quota.getTotal() > 0 ? quota.getTotal() : 1L;
+    }
+
+    /** 角色数上限只读口径：取当前周期 {@code total}，不读 {@code remain}、不扣减、不写 ledger。 */
+    @Override
+    @Transactional(readOnly = true)
+    public long assistantRoleLimit(Long userId) {
+        if (userId == null) {
+            throw new IllegalArgumentException("userId 不能为空");
+        }
+        var quota =
+                quotaRepository
+                        .findByUserIdAndEntCode(userId, ASSISTANT_ROLE_COUNT_CODE)
+                        .orElse(null);
+        if (quota == null || quota.getTotal() == null) {
+            return 0L;
+        }
+        if (quota.getTotal() == -1L) {
+            return -1L;
+        }
+        return Math.max(quota.getTotal(), 0L);
     }
 
     /** 执行前检查额度是否足够。 */

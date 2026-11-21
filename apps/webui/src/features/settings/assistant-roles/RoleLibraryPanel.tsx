@@ -54,7 +54,9 @@ export function RoleLibraryPanel() {
     )
   }
 
-  const atLimit = library.boundCount >= library.maxRoles
+  // maxRoles 为 -1 表示套餐不限制角色数
+  const unlimited = library.maxRoles === -1
+  const atLimit = !unlimited && library.boundCount >= library.maxRoles
   const busy = bindRole.isPending || unbindRole.isPending || updateBinding.isPending
 
   const renderActions = (item: AiRoleLibraryItem) => {
@@ -110,7 +112,7 @@ export function RoleLibraryPanel() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
         <Badge variant={atLimit ? "destructive" : "secondary"}>
-          已绑定 {library.boundCount} / {library.maxRoles}
+          已绑定 {library.boundCount} / {unlimited ? "不限" : library.maxRoles}
         </Badge>
         {atLimit && (
           <p className="text-muted-foreground text-sm">已达绑定上限，请先解绑不需要的角色。</p>

@@ -97,7 +97,7 @@ public interface AiCreditGuard {
 |-------------|------|---------|---------|
 | `kb_storage` | 知识库存储 | GB | 上传前检查剩余容量 |
 | `image_storage` | 图像存储 | 张/GB | 上传前检查 |
-| `agent_count` | Agent 数量 | 个 | 创建前检查 |
+| `assistant_role_count` | 助理角色数上限 | 个 | 绑定角色前检查 |
 | `workflow_count` | 工作流数量 | 个 | 创建前检查 |
 
 - 直接复用 `@Entitlement` 注解或 `EntitlementChecker.checkAndConsume()` 即可，无需新建门控组件。

@@ -11,7 +11,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public record RoleLibraryVO(
         @Schema(description = "标注绑定关系所对应的助理 ID；用户没有默认助理时为空") Long assistantId,
         @Schema(description = "该助理已绑定的角色总数") int boundCount,
-        @Schema(description = "绑定上限，来自系统参数 ai.assistant_max_roles") int maxRoles,
+        @Schema(description = "绑定上限，来自当前套餐权益 assistant_role_count；-1 表示不限制") int maxRoles,
         @Schema(description = "SYSTEM、PUBLIC 与自己的 PRIVATE 角色（仅 active）") List<Item> items,
         @Schema(description = "已绑定角色所用技能的概要（名称、是否内置、声明工具），不受技能目录可见性过滤")
                 List<SkillAccessQuery.SkillBrief> skills) {
