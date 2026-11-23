@@ -99,6 +99,15 @@ public class SecurityConfig {
         "/api/channel/wx/mp/callback"
     };
 
+    /** 登出需要从 token 取当前用户清理设备会话，不能忽略 token。 */
+    static final String LOGOUT_PATH = "/api/auth/logout";
+
+    @Bean
+    public PublicEndpointBearerTokenResolver bearerTokenResolver() {
+        return new PublicEndpointBearerTokenResolver(
+                PUBLIC_POST_PATHS, PUBLIC_GET_PATHS, LOGOUT_PATH);
+    }
+
     @Bean
     public SecretKey jwtSecretKey(JwtProperties properties) {
         var secret = properties.secret().getBytes(StandardCharsets.UTF_8);
@@ -198,6 +207,7 @@ public class SecurityConfig {
             SseTokenFilter sseTokenFilter,
             Converter<Jwt, ? extends AbstractAuthenticationToken> jwtAuthenticationConverter,
             LoggingAccessDeniedHandler accessDeniedHandler,
+            PublicEndpointBearerTokenResolver bearerTokenResolver,
             org.springframework.web.cors.CorsConfigurationSource corsConfigurationSource)
             throws Exception {
         http.csrf(csrf -> csrf.disable())
@@ -224,7 +234,8 @@ public class SecurityConfig {
                 .exceptionHandling(ex -> ex.accessDeniedHandler(accessDeniedHandler))
                 .oauth2ResourceServer(
                         oauth2 ->
-                                oauth2.jwt(
+                                oauth2.bearerTokenResolver(bearerTokenResolver)
+                                        .jwt(
                                         jwt ->
                                                 jwt.jwtAuthenticationConverter(
                                                         jwtAuthenticationConverter)))
