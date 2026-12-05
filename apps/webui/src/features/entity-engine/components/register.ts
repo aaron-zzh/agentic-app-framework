@@ -29,6 +29,7 @@ import {
   CascaderInput,
   CheckboxInput,
   DateInput,
+  JsonInput,
   MoneyInput,
   NumberInput,
   QuantityInput,
@@ -63,6 +64,7 @@ export function registerDefaultComponents(): void {
   registerFieldType("signature", SignatureInput)
   registerFieldType("cascader", CascaderInput)
   registerFieldType("subtable", SubtableInput)
+  registerFieldType("json", JsonInput)
 
   // 列表单元格组件
   registerCellType("text", TextCell)

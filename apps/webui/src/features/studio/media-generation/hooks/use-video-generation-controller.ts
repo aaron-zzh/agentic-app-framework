@@ -29,7 +29,8 @@ import { useFileUpload } from "@/lib/hooks/use-file-upload"
 import { useGenerationParams } from "@/lib/hooks/use-generation-params"
 import { useModelSelector } from "@/lib/hooks/use-model-selector"
 
-const MAX_REFERENCE_IMAGES = 9
+/** 模型未声明 maxReferenceImages 时的默认参考图上限。 */
+const DEFAULT_MAX_REFERENCE_IMAGES = 9
 
 const MODEL_SUFFIX_BY_MODE: Record<VideoInputMode, string> = {
   T2V: "t2v",
@@ -153,6 +154,10 @@ export function useVideoGenerationController({
       )?.value ?? modelId
     )
   }, [currentModel?.provider, imageMode, modelId, modelOptions, selectedBrand])
+  // 参考图上限取实际提交模型（如 r2v）的能力配置
+  const maxReferenceImages =
+    (modelOptions.find((option) => option.value === resolvedModelId)?.meta ?? currentModel)
+      ?.videoConfig?.maxReferenceImages ?? DEFAULT_MAX_REFERENCE_IMAGES
   const estimateParams = useMemo(
     () => ({
       duration: Number(params.videoDuration?.replace("s", "")) || undefined,
@@ -237,14 +242,14 @@ export function useVideoGenerationController({
 
   const uploadReferenceImages = useCallback(
     async (files: File[]) => {
-      const remaining = MAX_REFERENCE_IMAGES - referenceImages.length
+      const remaining = maxReferenceImages - referenceImages.length
       if (remaining <= 0) {
-        toast.info(`参考图最多上传 ${MAX_REFERENCE_IMAGES} 张`)
+        toast.info(`参考图最多上传 ${maxReferenceImages} 张`)
         return
       }
       const selectedFiles = files.slice(0, remaining)
       if (files.length > remaining) {
-        toast.info(`参考图最多上传 ${MAX_REFERENCE_IMAGES} 张`)
+        toast.info(`参考图最多上传 ${maxReferenceImages} 张`)
       }
 
       for (const file of selectedFiles) {
@@ -261,7 +266,7 @@ export function useVideoGenerationController({
         }
       }
     },
-    [referenceImages.length, resolveUploadedAttachment]
+    [maxReferenceImages, referenceImages.length, resolveUploadedAttachment]
   )
 
   const uploadFirstFrameImage = useCallback(
@@ -309,13 +314,13 @@ export function useVideoGenerationController({
         toast.info("该项目素材已添加")
         return current
       }
-      if (current.length >= MAX_REFERENCE_IMAGES) {
-        toast.info(`参考图最多上传 ${MAX_REFERENCE_IMAGES} 张`)
+      if (current.length >= maxReferenceImages) {
+        toast.info(`参考图最多上传 ${maxReferenceImages} 张`)
         return current
       }
       return [...current, attachment]
     })
-  }, [])
+  }, [maxReferenceImages])
 
   const selectProjectFirstFrameImage = useCallback((attachment: MediaImageAttachment) => {
     setPendingImage(null)
@@ -335,6 +340,10 @@ export function useVideoGenerationController({
     }
     if (imageMode === "REFERENCE" && !referenceImages.some((image) => image.fileId !== undefined)) {
       toast.error("请至少上传一张参考图")
+      return
+    }
+    if (imageMode === "REFERENCE" && referenceImages.length > maxReferenceImages) {
+      toast.error(`当前模型最多支持 ${maxReferenceImages} 张参考图，请移除多余图片`)
       return
     }
     if (imageMode === "FIRST_LAST_FRAME" && !firstFrameImage?.fileId) {
@@ -446,6 +455,7 @@ export function useVideoGenerationController({
     generateVideo,
     imageMode,
     lastFrameImage,
+    maxReferenceImages,
     onTaskSubmitted,
     params,
     projectTarget,
@@ -474,7 +484,7 @@ export function useVideoGenerationController({
     lastFrameImage,
     pendingImage,
     pendingLastFrameImage,
-    maxReferenceImages: MAX_REFERENCE_IMAGES,
+    maxReferenceImages,
     uploadReferenceImages,
     uploadFirstFrameImage,
     uploadLastFrameImage,

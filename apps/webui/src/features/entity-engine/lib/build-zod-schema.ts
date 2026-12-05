@@ -12,6 +12,7 @@
 import { z } from "zod"
 
 import type { DataFieldDef, FieldDef } from "../types"
+import { isValidJsonText } from "./json-field-value"
 
 /** 根据字段定义数组生成 Zod object schema */
 export function buildZodSchema(fields: FieldDef[]): z.ZodObject<Record<string, z.ZodTypeAny>> {
@@ -67,9 +68,15 @@ function buildBaseSchema(field: DataFieldDef): z.ZodTypeAny {
       return field.maxLength ? z.string().max(field.maxLength) : z.string()
     case "richText":
     case "code":
-    case "json":
     case "date":
       return z.string()
+    case "json":
+      // 字符串契约须为合法 JSON；对象/数组契约由编辑器解析后回写
+      return z
+        .unknown()
+        .refine((value) => typeof value !== "string" || isValidJsonText(value), {
+          message: "JSON 格式无效"
+        })
     case "number": {
       let s = z.number()
       if (field.min !== undefined) s = s.min(field.min)

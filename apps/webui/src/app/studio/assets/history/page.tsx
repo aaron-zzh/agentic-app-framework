@@ -10,6 +10,7 @@ import {
   Image as ImageIcon,
   Loader2,
   MoreHorizontal,
+  PencilLine,
   RefreshCw,
   Trash2,
   Video,
@@ -27,8 +28,14 @@ import {
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
+import { PromptDetailPopover } from "@/features/aigc/generation/PromptDetailPopover"
+import {
+  getMediaGenerationPath,
+  isMediaTaskType,
+  MODE_BY_TASK_TYPE
+} from "@/features/studio/media-generation/types"
 import { useCancelAigcTask } from "@/lib/api/rest/ai"
-import type { AigcTaskEvent } from "@/lib/api/rest/ai/aigc-task"
+import { type AigcTaskEvent, useResubmitAigcTask } from "@/lib/api/rest/ai/aigc-task"
 import { type PageResult, request } from "@/lib/api/rest/crud"
 
 // ─── 类型 ───────────────────────────────────────────────────────────────────
@@ -44,34 +51,14 @@ function useAigcTaskHistory(page = 1, size = 40) {
   })
 }
 
-// ─── 任务类型→创作页路由 ──────────────────────────────────────────────────────
+// ─── 复用提示词→创作页路由 ────────────────────────────────────────────────────
 
-function getCreatePath(type: string): string {
-  if (type.includes("VIDEO")) return "/studio/create?mode=video"
-  if (type === "MUSIC") return "/studio/create?mode=music"
-  if (type === "VOICE") return "/studio/create?mode=voice"
-  if (type === "MODEL_3D") return "/studio/create?mode=model-3d"
-  return "/studio/create?mode=image"
-}
-
-function writeRegenerateSession(task: AigcTaskVO) {
-  const p = task.params
-    ? (() => {
-        try {
-          return JSON.parse(task.params)
-        } catch {
-          return {}
-        }
-      })()
-    : {}
-  sessionStorage.setItem(
-    "aaf:regenerate",
-    JSON.stringify({
-      prompt: task.prompt,
-      model: task.model,
-      ...p
-    })
-  )
+function getReusePromptPath(task: AigcTaskVO): string {
+  const mode = isMediaTaskType(task.type) ? MODE_BY_TASK_TYPE[task.type] : "image"
+  return getMediaGenerationPath(mode, {
+    prompt: task.prompt ?? undefined,
+    model: task.model ?? undefined
+  })
 }
 
 // ─── 任务卡片 ────────────────────────────────────────────────────────────────
@@ -79,6 +66,14 @@ function writeRegenerateSession(task: AigcTaskVO) {
 function TaskCard({ task, onPreview }: { task: AigcTaskVO; onPreview: (url: string) => void }) {
   const router = useRouter()
   const cancelTask = useCancelAigcTask()
+  const resubmitTask = useResubmitAigcTask()
+
+  const handleResubmit = () => {
+    resubmitTask.mutate(task, {
+      onSuccess: (taskId) => toast.success(`再次生成任务已提交（#${taskId}）`)
+    })
+  }
+  const handleReusePrompt = () => router.push(getReusePromptPath(task))
 
   const handleDelete = () => {
     cancelTask.mutate(task.id, {
@@ -151,13 +146,15 @@ function TaskCard({ task, onPreview }: { task: AigcTaskVO; onPreview: (url: stri
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem
-                  onClick={() => {
-                    writeRegenerateSession(task)
-                    router.push(getCreatePath(task.type))
-                  }}
+                  onClick={handleResubmit}
+                  disabled={!task.prompt || resubmitTask.isPending}
                 >
                   <RefreshCw className="mr-2 size-3.5" />
-                  重新生成
+                  再次生成
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={handleReusePrompt} disabled={!task.prompt}>
+                  <PencilLine className="mr-2 size-3.5" />
+                  复用提示词
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   className="text-destructive focus:text-destructive"
@@ -178,7 +175,17 @@ function TaskCard({ task, onPreview }: { task: AigcTaskVO; onPreview: (url: stri
 
       {/* 信息 */}
       <div className="space-y-1 p-2">
-        <p className="line-clamp-2 text-xs leading-tight">{task.prompt || "—"}</p>
+        <div className="flex items-start gap-1">
+          <p className="line-clamp-2 flex-1 text-xs leading-tight">{task.prompt || "—"}</p>
+          {task.prompt ? (
+            <PromptDetailPopover
+              prompt={task.prompt}
+              model={task.model}
+              onReuse={handleReusePrompt}
+              triggerClassName="-mt-1 -mr-1"
+            />
+          ) : null}
+        </div>
         {isFail && task.errorMsg && (
           <p className="line-clamp-1 text-[10px] text-rose-400">{task.errorMsg}</p>
         )}
@@ -207,7 +214,7 @@ export default function StudioAssetsHistoryPage() {
     <div className="mx-auto max-w-5xl space-y-4 p-6">
       <header>
         <h1 className="font-semibold text-xl">生成历史</h1>
-        <p className="mt-1 text-muted-foreground text-sm">所有生成任务，失败任务可直接重试</p>
+        <p className="mt-1 text-muted-foreground text-sm">所有生成任务，可查看提示词、再次生成或复用提示词</p>
       </header>
 
       {isLoading ? (

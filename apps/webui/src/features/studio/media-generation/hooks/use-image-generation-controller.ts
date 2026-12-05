@@ -1,7 +1,8 @@
 /**
  * 图像生成 controller。
  *
- * 管理模型、参数、技能、参考图上传和任务提交，不依赖页面路由与结果展示。
+ * 管理模型、参数、技能、多参考图上传和任务提交，不依赖页面路由与结果展示。
+ * 参考图上限取模型 imageConfig.edit.maxInputImages。
  *
  * @author AaronZZH & Kiro
  */
@@ -16,7 +17,7 @@ import type {
   MediaImageAttachment,
   PendingMediaImageAttachment
 } from "@/features/studio/media-generation/types"
-import { useAiSkills, useGenerateImage } from "@/lib/api/rest/ai"
+import { type AiModelVO, useAiSkills, useGenerateImage } from "@/lib/api/rest/ai"
 import {
   type AigcBrandProfileSelection,
   mergeAigcSystemPrompts,
@@ -28,6 +29,17 @@ import { useFileUpload } from "@/lib/hooks/use-file-upload"
 import { useGenerationParams } from "@/lib/hooks/use-generation-params"
 import { useModelSelector } from "@/lib/hooks/use-model-selector"
 
+/**
+ * 解析模型可接受的参考图张数：未声明 imageConfig 时按单张处理；
+ * 声明了 imageConfig 但无 edit 能力时不支持参考图。
+ */
+export function resolveMaxImageReferenceCount(model: AiModelVO | undefined): number {
+  const imageConfig = model?.imageConfig
+  if (!imageConfig) return 1
+  if (!imageConfig.edit) return 0
+  return imageConfig.edit.maxInputImages ?? 1
+}
+
 export function useImageGenerationController({
   projectTarget,
   initialDraft,
@@ -36,16 +48,18 @@ export function useImageGenerationController({
   const [prompt, setPrompt] = useState(initialDraft?.prompt ?? "")
   const [selectedBrandProfile, setSelectedBrandProfile] =
     useState<AigcBrandProfileSelection | null>(null)
-  const [referenceImage, setReferenceImage] = useState<MediaImageAttachment | null>(() =>
+  const [referenceImages, setReferenceImages] = useState<MediaImageAttachment[]>(() =>
     initialDraft?.referenceImageFileId
-      ? {
-          fileId: initialDraft.referenceImageFileId,
-          url: initialDraft.referenceImagePreviewUrl ?? "",
-          previewSrc: initialDraft.referenceImagePreviewUrl ?? "",
-          name: "参考图",
-          source: "UPLOAD"
-        }
-      : null
+      ? [
+          {
+            fileId: initialDraft.referenceImageFileId,
+            url: initialDraft.referenceImagePreviewUrl ?? "",
+            previewSrc: initialDraft.referenceImagePreviewUrl ?? "",
+            name: "参考图",
+            source: "UPLOAD"
+          }
+        ]
+      : []
   )
   const [pendingImage, setPendingImage] = useState<PendingMediaImageAttachment | null>(null)
 
@@ -64,6 +78,7 @@ export function useImageGenerationController({
   const { params, onChangeParams, resolvedSize } = useGenerationParams(currentModel)
   const generateImage = useGenerateImage()
   const runAction = useRunAigcAction()
+  const maxReferenceImages = resolveMaxImageReferenceCount(currentModel)
   const estimateParams = useMemo(
     () => ({
       imageCount: params.imageCount ?? 1,
@@ -81,61 +96,106 @@ export function useImageGenerationController({
     enabled: Boolean(modelId)
   })
 
-  const uploadReferenceImage = useCallback(
-    async (file: File) => {
-      const previewSrc = URL.createObjectURL(file)
-      setPendingImage({ name: file.name, previewSrc })
-      setReferenceImage(null)
-      try {
-        const result = await upload(file)
-        if (projectTarget) {
-          const media = await mediaApi.materializeUploadedImage({
-            fileId: result.fileId,
-            name: file.name,
-            originalProjectId: projectTarget.projectId
-          })
-          setReferenceImage({
-            fileId: media.currentVersion.fileId,
-            url: media.currentVersion.url,
-            previewSrc: media.currentVersion.thumbnailUrl ?? media.currentVersion.url,
-            name: media.name,
-            source: "UPLOAD",
-            mediaVersionId: media.currentVersion.id
-          })
-          URL.revokeObjectURL(previewSrc)
-        } else {
-          setReferenceImage({
-            fileId: result.fileId,
-            url: result.url,
-            previewSrc,
-            name: file.name,
-            source: "UPLOAD"
-          })
+  const resolveUploadedAttachment = useCallback(
+    async (file: File, previewSrc: string): Promise<MediaImageAttachment> => {
+      const result = await upload(file)
+      if (!projectTarget) {
+        return {
+          fileId: result.fileId,
+          url: result.url,
+          previewSrc,
+          name: file.name,
+          source: "UPLOAD"
         }
-        setPendingImage(null)
-      } catch {
-        URL.revokeObjectURL(previewSrc)
-        setPendingImage(null)
-        toast.error("参考图上传失败")
+      }
+      const media = await mediaApi.materializeUploadedImage({
+        fileId: result.fileId,
+        name: file.name,
+        originalProjectId: projectTarget.projectId
+      })
+      URL.revokeObjectURL(previewSrc)
+      return {
+        fileId: media.currentVersion.fileId,
+        url: media.currentVersion.url,
+        previewSrc: media.currentVersion.thumbnailUrl ?? media.currentVersion.url,
+        name: media.name,
+        source: "UPLOAD",
+        mediaVersionId: media.currentVersion.id
       }
     },
     [projectTarget, upload]
   )
 
-  const selectReferenceImage = useCallback((attachment: MediaImageAttachment) => {
-    setPendingImage(null)
-    setReferenceImage(attachment)
+  const uploadReferenceImages = useCallback(
+    async (files: File[]) => {
+      const remaining = maxReferenceImages - referenceImages.length
+      if (remaining <= 0) {
+        toast.info(`当前模型最多支持 ${maxReferenceImages} 张参考图`)
+        return
+      }
+      if (files.length > remaining) {
+        toast.info(`当前模型最多支持 ${maxReferenceImages} 张参考图`)
+      }
+
+      for (const file of files.slice(0, remaining)) {
+        const previewSrc = URL.createObjectURL(file)
+        setPendingImage({ name: file.name, previewSrc })
+        try {
+          const attachment = await resolveUploadedAttachment(file, previewSrc)
+          setReferenceImages((current) => [...current, attachment])
+        } catch {
+          URL.revokeObjectURL(previewSrc)
+          toast.error(`参考图「${file.name}」上传失败`)
+        } finally {
+          setPendingImage(null)
+        }
+      }
+    },
+    [maxReferenceImages, referenceImages.length, resolveUploadedAttachment]
+  )
+
+  const addReferenceImage = useCallback(
+    (attachment: MediaImageAttachment) => {
+      setReferenceImages((current) => {
+        if (
+          attachment.mediaVersionId !== undefined &&
+          current.some((image) => image.mediaVersionId === attachment.mediaVersionId)
+        ) {
+          toast.info("该项目素材已添加")
+          return current
+        }
+        if (current.length >= maxReferenceImages) {
+          toast.info(`当前模型最多支持 ${maxReferenceImages} 张参考图`)
+          return current
+        }
+        return [...current, attachment]
+      })
+    },
+    [maxReferenceImages]
+  )
+
+  const removeReferenceImage = useCallback((index: number) => {
+    setReferenceImages((current) => current.filter((_, itemIndex) => itemIndex !== index))
   }, [])
 
-  const removeReferenceImage = useCallback(() => {
-    setReferenceImage(null)
+  const resetInputs = useCallback(() => {
+    setPrompt("")
+    setReferenceImages([])
     setPendingImage(null)
   }, [])
 
   const submit = useCallback(async () => {
     const normalizedPrompt = prompt.trim()
-    if (!normalizedPrompt && !referenceImage?.fileId) {
+    if (!normalizedPrompt && referenceImages.length === 0) {
       toast.error("请输入创作描述")
+      return
+    }
+    if (referenceImages.length > maxReferenceImages) {
+      toast.error(
+        maxReferenceImages === 0
+          ? "当前模型不支持参考图，请移除参考图或切换模型"
+          : `当前模型最多支持 ${maxReferenceImages} 张参考图，请移除多余图片`
+      )
       return
     }
 
@@ -161,9 +221,9 @@ export function useImageGenerationController({
               contentModeration: params.contentModeration,
               seed: params.seed && params.seed > 0 ? params.seed : undefined
             },
-            attachmentMediaVersionIds: referenceImage?.mediaVersionId
-              ? [referenceImage.mediaVersionId]
-              : [],
+            attachmentMediaVersionIds: referenceImages
+              .map((image) => image.mediaVersionId)
+              .filter((id): id is number => id !== undefined),
             expectedProjectVersion: projectTarget.projectVersion,
             expectedGraphRevision: projectTarget.graphRevision,
             confirmed: true,
@@ -171,13 +231,14 @@ export function useImageGenerationController({
           }
         })
         toast.success(`项目图像执行已提交（#${run.id}）`)
-        setPrompt("")
-        setReferenceImage(null)
-        setPendingImage(null)
+        resetInputs()
         onTaskSubmitted?.({ mode: "image", executionRunId: run.id })
         return
       }
 
+      const imageFileIds = referenceImages
+        .map((image) => image.fileId)
+        .filter((fileId): fileId is number => fileId !== undefined)
       const taskId = await generateImage.mutateAsync({
         prompt: normalizedPrompt || "参考图生成",
         model: modelId ?? undefined,
@@ -192,16 +253,14 @@ export function useImageGenerationController({
         background: params.background,
         contentModeration: params.contentModeration,
         seed: params.seed && params.seed > 0 ? params.seed : undefined,
-        imageFileIds: referenceImage?.fileId ? [referenceImage.fileId] : undefined,
+        imageFileIds: imageFileIds.length > 0 ? imageFileIds : undefined,
         systemPrompt: mergeAigcSystemPrompts(
           selectedSkill?.currentVersion?.content,
           selectedBrandProfile?.systemPrompt
         )
       })
       toast.success(`图像任务已提交（#${taskId}）`)
-      setPrompt("")
-      setReferenceImage(null)
-      setPendingImage(null)
+      resetInputs()
       onTaskSubmitted?.({ mode: "image", taskId })
     } catch (error) {
       if (projectTarget) {
@@ -211,25 +270,32 @@ export function useImageGenerationController({
   }, [
     currentModel,
     generateImage,
+    maxReferenceImages,
     modelId,
     onTaskSubmitted,
     params,
     projectTarget,
     prompt,
-    referenceImage,
+    referenceImages,
+    resetInputs,
     resolvedSize,
     runAction,
     selectedBrandProfile,
     selectedSkill
   ])
 
+  const hasReferenceInput = projectTarget
+    ? referenceImages.some((image) => image.mediaVersionId !== undefined)
+    : referenceImages.some((image) => image.fileId !== undefined)
+
   return {
     prompt,
     setPrompt,
-    referenceImage,
+    referenceImages,
     pendingImage,
-    uploadReferenceImage,
-    selectReferenceImage,
+    maxReferenceImages,
+    uploadReferenceImages,
+    addReferenceImage,
     removeReferenceImage,
     uploadProgress: progress,
     modelOptions,
@@ -249,7 +315,6 @@ export function useImageGenerationController({
       !generateImage.isPending &&
       !runAction.isPending &&
       !uploading &&
-      (prompt.trim().length > 0 ||
-        Boolean(projectTarget ? referenceImage?.mediaVersionId : referenceImage?.fileId))
+      (prompt.trim().length > 0 || hasReferenceInput)
   }
 }

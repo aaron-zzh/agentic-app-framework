@@ -65,10 +65,12 @@ export default async function StudioCreatePage({ searchParams }: StudioCreatePag
 
   const mode: MediaGenerationMode = isMediaGenerationMode(rawMode) ? rawMode : "image"
   const prompt = firstParam(params.prompt) ?? ""
+  const model = firstParam(params.model)
   const initialDraft: MediaGenerationDraft | undefined = prompt
     ? {
         revision: 0,
-        prompt
+        prompt,
+        model
       }
     : undefined
 

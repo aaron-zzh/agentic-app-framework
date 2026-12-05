@@ -25,12 +25,20 @@ import {
   Trash2,
   Video
 } from "lucide-react"
+import { useRouter } from "next/navigation"
 import { useId, useMemo, useState } from "react"
 import VideoPlugin from "yet-another-react-lightbox/plugins/video"
 import { Lightbox, useLightbox } from "@/components/lightbox"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle
+} from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import {
@@ -53,6 +61,8 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { buildReusePromptPath, readGenerationPrompt } from "@/features/aigc/generation-info"
+import { PromptDetailPopover } from "@/features/aigc/generation/PromptDetailPopover"
 import type { AigcAsset, AigcAssetTag, AigcMedia, AigcMediaType } from "@/features/aigc/types"
 import {
   type AssetCategoryOption,
@@ -1016,12 +1026,23 @@ function MediaCard({
   const isAudio = media.mediaType === "AUDIO" || media.mediaType === "MUSIC"
   const saveAsAsset = useSaveMediaAsAsset()
   const isSaved = asset !== undefined || media.assetId != null
+  const router = useRouter()
+  const promptInfo = readGenerationPrompt(version.generationInfo)
 
   return (
     <Card className="gap-3">
       <CardHeader>
         <CardTitle className="truncate text-sm">{media.name}</CardTitle>
         <CardDescription>{media.mediaType}</CardDescription>
+        {promptInfo ? (
+          <CardAction>
+            <PromptDetailPopover
+              prompt={promptInfo.prompt}
+              model={promptInfo.model}
+              onReuse={() => router.push(buildReusePromptPath(media.mediaType, promptInfo))}
+            />
+          </CardAction>
+        ) : null}
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {media.mediaType === "IMAGE" ? (

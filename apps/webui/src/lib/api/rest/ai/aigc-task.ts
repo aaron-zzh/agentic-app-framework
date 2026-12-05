@@ -196,7 +196,33 @@ export const aigcTaskApi = {
         }
       }),
       headers: { "Content-Type": "application/json" }
+    }),
+  /** 按原任务的类型、提示词、模型与参数再次提交。 */
+  resubmit: (task: AigcTaskEvent): Promise<number> =>
+    request("/aigc/tasks/submit", {
+      method: "POST",
+      body: JSON.stringify({
+        type: task.type,
+        prompt: task.prompt,
+        displayPrompt: task.prompt,
+        model: task.model,
+        params: parseAigcTaskParams(task.params)
+      }),
+      headers: { "Content-Type": "application/json" }
     })
+}
+
+/** 解析任务 params JSON；非对象或解析失败时返回空对象。 */
+export function parseAigcTaskParams(params: string | null): Record<string, unknown> {
+  if (!params) return {}
+  try {
+    const parsed: unknown = JSON.parse(params)
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {}
+  } catch {
+    return {}
+  }
 }
 
 /**
@@ -242,6 +268,15 @@ export function useGenerateModel3d() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: aigcTaskApi.generateModel3d,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["aigc.task"] })
+  })
+}
+
+/** 按原任务再次生成（直接提交）。 */
+export function useResubmitAigcTask() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: aigcTaskApi.resubmit,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["aigc.task"] })
   })
 }

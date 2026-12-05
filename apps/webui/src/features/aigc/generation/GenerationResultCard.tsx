@@ -14,9 +14,10 @@ import {
   Loader2,
   Music,
   PanelTopOpen,
+  PencilLine,
+  RefreshCw,
   Save,
   Video,
-  Wand2,
   XCircle
 } from "lucide-react"
 import { useRouter } from "next/navigation"
@@ -27,13 +28,18 @@ import { PendingOverlay } from "@/components/animate/PendingOverlay"
 import { Lightbox, useLightbox } from "@/components/lightbox"
 import { GlassCard } from "@/components/studio/GlassCard"
 import { GlowButton } from "@/components/studio/GlowButton"
+import { Button } from "@/components/ui/button"
+import { PromptDetailPopover } from "@/features/aigc/generation/PromptDetailPopover"
 import type { AigcTaskEvent } from "@/lib/api/rest/ai/aigc-task"
 import { useSaveMediaAsAsset } from "@/lib/api/rest/media"
 
 interface GenerationResultCardProps {
   tasks: AigcTaskEvent[]
   mediaType: "IMAGE" | "VIDEO" | "AUDIO" | "MUSIC" | "MODEL_3D"
+  /** 再次生成：按原任务直接提交 */
   onRegenerate?: (task: AigcTaskEvent) => void
+  /** 复用提示词：填入输入框，不自动提交 */
+  onReusePrompt?: (task: AigcTaskEvent) => void
   regeneratingTaskId?: number | null
 }
 
@@ -41,6 +47,7 @@ export function GenerationResultCard({
   tasks,
   mediaType,
   onRegenerate,
+  onReusePrompt,
   regeneratingTaskId = null
 }: GenerationResultCardProps) {
   const [savedMediaIds, setSavedMediaIds] = useState<Set<number>>(() => new Set())
@@ -154,17 +161,41 @@ export function GenerationResultCard({
                   </GlowButton>
                 )}
 
+                {task.prompt ? (
+                  <PromptDetailPopover
+                    prompt={task.prompt}
+                    model={task.model}
+                    onReuse={onReusePrompt ? () => onReusePrompt(task) : undefined}
+                  />
+                ) : null}
+
+                {task.prompt && onReusePrompt && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="复用提示词"
+                    title="复用提示词（填入输入框，不自动生成）"
+                    onClick={() => onReusePrompt(task)}
+                    className="shrink-0"
+                  >
+                    <PencilLine />
+                  </Button>
+                )}
+
                 {(task.status === "SUCCESS" || task.status === "FAIL") && onRegenerate && (
-                  <GlowButton
-                    tone="ghost"
-                    size="sm"
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="再次生成"
+                    title="再次生成（直接提交）"
                     onClick={() => onRegenerate(task)}
                     disabled={regeneratingTaskId !== null}
-                    className="shrink-0 text-xs"
+                    className="shrink-0"
                   >
-                    {isRegenerating ? <Loader2 className="animate-spin" /> : <Wand2 />}
-                    {isRegenerating ? "提交中..." : "重新生成"}
-                  </GlowButton>
+                    {isRegenerating ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+                  </Button>
                 )}
               </div>
             )

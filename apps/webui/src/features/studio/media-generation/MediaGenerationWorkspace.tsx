@@ -32,12 +32,16 @@ import type {
 import {
   getMediaGenerationPath,
   isMediaTaskType,
+  MODE_BY_TASK_TYPE,
   RESULT_TYPE_BY_MODE,
   TASK_TYPE_BY_MODE
 } from "@/features/studio/media-generation/types"
 import { useSlotStore } from "@/features/studio/slots/store"
-import { type AigcTaskEvent, useRecentAigcTasks } from "@/lib/api/rest/ai/aigc-task"
-import { request } from "@/lib/api/rest/crud"
+import {
+  type AigcTaskEvent,
+  useRecentAigcTasks,
+  useResubmitAigcTask
+} from "@/lib/api/rest/ai/aigc-task"
 
 interface Feature {
   key: MediaGenerationMode
@@ -51,8 +55,6 @@ const FEATURES: Feature[] = [
   { key: "music", label: "音乐" },
   { key: "model-3d", label: "3D" }
 ]
-
-type ParsedTaskParams = Record<string, unknown>
 
 interface WorkspaceDraft {
   mode: MediaGenerationMode
@@ -69,18 +71,6 @@ interface MediaGenerationWorkspaceProps {
    * 结果由宿主页面自行展示。
    */
   embedded?: boolean
-}
-
-function parseTaskParams(params: string | null): ParsedTaskParams {
-  if (!params) return {}
-  try {
-    const parsed: unknown = JSON.parse(params)
-    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as ParsedTaskParams)
-      : {}
-  } catch {
-    return {}
-  }
 }
 
 /** 项目 Action 模式不读取也不复制独立 AIGC Task 服务端状态。 */
@@ -134,6 +124,7 @@ export function MediaGenerationWorkspace({
     return next
   }, [recentTasks])
   const [regeneratingTaskId, setRegeneratingTaskId] = useState<number | null>(null)
+  const resubmitTask = useResubmitAigcTask()
 
   const router = useRouter()
   const openSlot = useSlotStore((state) => state.openSlot)
@@ -168,25 +159,15 @@ export function MediaGenerationWorkspace({
   const handleRegenerate = useCallback(
     async (task: AigcTaskEvent) => {
       if (!isMediaTaskType(task.type)) return
-      const prompt = task.prompt?.trim()
-      if (!prompt) {
+      if (!task.prompt?.trim()) {
         toast.error("原任务缺少生成提示词")
         return
       }
 
       setRegeneratingTaskId(task.id)
       try {
-        const taskId = await request<number>("/aigc/tasks/submit", {
-          method: "POST",
-          body: JSON.stringify({
-            type: task.type,
-            prompt,
-            displayPrompt: prompt,
-            model: task.model,
-            params: parseTaskParams(task.params)
-          })
-        })
-        toast.success(`重新生成任务已提交（#${taskId}）`)
+        const taskId = await resubmitTask.mutateAsync(task)
+        toast.success(`再次生成任务已提交（#${taskId}）`)
         openSlot({ panelType: "recent-tasks" })
       } catch {
         // API 客户端已统一提示请求错误
@@ -194,9 +175,19 @@ export function MediaGenerationWorkspace({
         setRegeneratingTaskId(null)
       }
     },
-    [openSlot]
+    [openSlot, resubmitTask]
   )
 
+  const handleReusePrompt = useCallback((task: AigcTaskEvent) => {
+    if (!isMediaTaskType(task.type) || !task.prompt) return
+    const mode = MODE_BY_TASK_TYPE[task.type]
+    setActiveMode(mode)
+    setWorkspaceDraft({
+      mode,
+      value: { revision: Date.now(), prompt: task.prompt, model: task.model ?? undefined }
+    })
+    toast.success("提示词已填入输入框")
+  }, [])
   const activeTaskType = TASK_TYPE_BY_MODE[activeMode]
   const activeDraft = workspaceDraft?.mode === activeMode ? workspaceDraft.value : undefined
   const activeProjectTarget = projectTargets?.[activeMode]
@@ -253,6 +244,7 @@ export function MediaGenerationWorkspace({
           tasks={tasksByType[activeTaskType]}
           mediaType={RESULT_TYPE_BY_MODE[activeMode]}
           onRegenerate={handleRegenerate}
+          onReusePrompt={handleReusePrompt}
           regeneratingTaskId={regeneratingTaskId}
         />
       ) : null}

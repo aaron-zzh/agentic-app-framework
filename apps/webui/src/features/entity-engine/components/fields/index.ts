@@ -12,6 +12,7 @@ export {
 } from "./adapters"
 export { CheckboxInput } from "./CheckboxInput"
 export { DateInput } from "./DateInput"
+export { JsonInput } from "./JsonInput"
 export { NumberInput } from "./NumberInput"
 export { SelectInput } from "./SelectInput"
 export { TextareaInput } from "./TextareaInput"

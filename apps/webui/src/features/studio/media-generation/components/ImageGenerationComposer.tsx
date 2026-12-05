@@ -71,7 +71,9 @@ export function ImageGenerationComposer(props: MediaGenerationComposerProps) {
     [handleSelectedSnippetsChange, selectedSnippets]
   )
 
-  const attachment = controller.pendingImage ?? controller.referenceImage
+  const hasReferenceImages = controller.referenceImages.length > 0
+  const referenceCount = controller.referenceImages.length + (controller.pendingImage ? 1 : 0)
+  const canAddReference = referenceCount < controller.maxReferenceImages
 
   return (
     <MediaComposerShell
@@ -89,7 +91,7 @@ export function ImageGenerationComposer(props: MediaGenerationComposerProps) {
         <div className="flex items-center gap-1.5">
           <PromptTemplateDialog
             type="IMAGE_GEN"
-            hasReferenceImages={Boolean(controller.referenceImage)}
+            hasReferenceImages={hasReferenceImages}
             onSelect={handlePromptChange}
             triggerClassName="flex h-8 shrink-0 items-center gap-1 rounded-lg border border-foreground/8 px-2.5 text-muted-foreground text-xs transition-colors hover:bg-foreground/[0.06]"
           />
@@ -108,26 +110,41 @@ export function ImageGenerationComposer(props: MediaGenerationComposerProps) {
       appearance={props.appearance}
       className={props.className}
       attachments={
-        attachment ? (
-          <ImageUploadChip
-            name={attachment.name}
-            progress={controller.referenceImage ? 100 : controller.uploadProgress}
-            previewSrc={attachment.previewSrc}
-            onRemove={controller.removeReferenceImage}
-          />
+        referenceCount > 0 ? (
+          <>
+            {controller.referenceImages.map((image, index) => (
+              <ImageUploadChip
+                key={`${image.url}-${index}`}
+                name={image.name}
+                progress={100}
+                previewSrc={image.previewSrc}
+                onRemove={() => controller.removeReferenceImage(index)}
+              />
+            ))}
+            {controller.pendingImage ? (
+              <ImageUploadChip
+                name={controller.pendingImage.name}
+                progress={controller.uploadProgress}
+                previewSrc={controller.pendingImage.previewSrc}
+              />
+            ) : null}
+          </>
         ) : null
       }
       tools={
         <>
           <MediaImageSourceMenu
-            label="添加参考图"
+            label={
+              controller.maxReferenceImages === 0
+                ? "当前模型不支持参考图"
+                : `添加参考图（${controller.referenceImages.length}/${controller.maxReferenceImages}）`
+            }
             compact
-            disabled={controller.isSubmitting}
+            multiple={controller.maxReferenceImages > 1}
+            disabled={controller.isSubmitting || !canAddReference}
             projectTarget={props.projectTarget}
-            onSelectFiles={([file]) => {
-              if (file) void controller.uploadReferenceImage(file)
-            }}
-            onSelectProject={controller.selectReferenceImage}
+            onSelectFiles={(files) => void controller.uploadReferenceImages(files)}
+            onSelectProject={controller.addReferenceImage}
           />
 
           <ModelSelector
@@ -164,9 +181,7 @@ export function ImageGenerationComposer(props: MediaGenerationComposerProps) {
             model={controller.currentModel}
             params={controller.params}
             onChangeParams={controller.onChangeParams}
-            isEditMode={Boolean(
-              controller.referenceImage && controller.currentModel?.imageConfig?.edit
-            )}
+            isEditMode={Boolean(hasReferenceImages && controller.currentModel?.imageConfig?.edit)}
           />
         </>
       }

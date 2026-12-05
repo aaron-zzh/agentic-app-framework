@@ -20,8 +20,8 @@ interface ImageUploadChipProps {
   progress: number
   /** 预览 URL（blob URL 或 OSS URL） */
   previewSrc?: string
-  /** 点击删除 */
-  onRemove: () => void
+  /** 点击删除；未提供时不显示删除按钮（如上传中） */
+  onRemove?: () => void
 }
 
 export function ImageUploadChip({ name, progress, previewSrc, onRemove }: ImageUploadChipProps) {
@@ -58,14 +58,16 @@ export function ImageUploadChip({ name, progress, previewSrc, onRemove }: ImageU
           </div>
         ) : null}
 
-        <button
-          type="button"
-          onClick={onRemove}
-          className="absolute top-1 right-1 flex size-4 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-destructive"
-          aria-label={`移除附件 ${name}`}
-        >
-          <X className="size-3" />
-        </button>
+        {onRemove ? (
+          <button
+            type="button"
+            onClick={onRemove}
+            className="absolute top-1 right-1 flex size-4 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-destructive"
+            aria-label={`移除附件 ${name}`}
+          >
+            <X className="size-3" />
+          </button>
+        ) : null}
       </div>
 
       <Lightbox
