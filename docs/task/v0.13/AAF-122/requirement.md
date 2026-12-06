@@ -476,6 +476,36 @@ Feature: 检索与后台
     Then 可查看本体版本、类型、关系类型、候选、提案与回填状态
     And 提案的通过与驳回是 EntityDef 声明的动作
     And 无知识库管理权限的用户看不到审核动作
+
+  Scenario: AC-26 系统本体片段登记
+    Given 知识库没有 PART 类型与 PART_OF 关系
+    When 系统登记含二者的片段
+    Then 二者生效且本体版本号加 1
+    When 再次登记同一片段
+    Then 本体版本号不变
+
+  Scenario: AC-27 片段登记冲突
+    Given PART_OF 已生效且约束为 PART → MODEL
+    When 登记约束为 PART → PART 的同编码片段
+    Then 登记失败、本体不变、文档入库失败且不重试
+    And 同编码项为 MERGED 或 DELETED 时同样失败
+
+  Scenario: AC-28 片段登记容量
+    Given 生效实体类型已达上限
+    When 登记含新实体类型的片段
+    Then 登记失败且没有任何项被部分登记
+
+  Scenario: AC-29 候选让位于系统登记
+    Given 存在编码建议为 PART 的 OBSERVING 候选
+    When 系统登记 PART
+    Then 候选变为 MAPPED
+    And 之后的演进任务正常完成
+
+  Scenario: AC-30 确定性消歧
+    Given 确定性来源的实体提及
+    When 入库
+    Then 只按同类型同名精确匹配复用或新建实体，不调用实体消歧模型
+    And 同名不同类型的提及得到不同实体
 ```
 
 ## 测试要点
@@ -501,10 +531,11 @@ Feature: 检索与后台
 
 - 产品设计：[NexusKB 可信知识](../../../design/framework/engine/data-knowledge/nexus-knowledge.md)
 - 技术设计：[NexusKB 技术方案](../../../design/framework/engine/data-knowledge/nexus-knowledge-tech.md)
-- 本故事技术设计：[AAF-122 设计](design.md)（待人类审核），任务：[tasks.md](tasks.md)
+- 本故事技术设计：[AAF-122 设计](design.md)（12-05 人类已审核通过），任务：[tasks.md](tasks.md)
 
 ## 变更记录
 
 | 日期 | 变更内容 | 原因 | 影响评估 |
 |------|---------|------|---------|
 | 11-07 | 初稿 | 新建用户故事 | — |
+| 12-05 | 新增 AC-26 至 AC-30 | 纳入 #12222 系统本体片段登记与确定性消歧（来源 AAF-131） | 新增 #12222 任务与验收场景，不改原有 AC |

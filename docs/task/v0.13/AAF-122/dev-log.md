@@ -63,3 +63,129 @@
 ## 注意事项
 
 - 抽取契约升级后，已入库文档的 fingerprint 变化，重新入库会走新 run。
+
+## #12203 预研：百炼 strict JSON Schema 大枚举
+
+✅ 12-06 — 协调者
+
+- qwen3.8-flash 原生接口 strict schema，枚举 100～1600 均接受
+- 延迟 4～8 秒，与枚举规模无明显关系
+- 1600 枚举输入约 2 万 token，成本随枚举线性增长
+- 容量默认 64/96 维持，瓶颈在 token 不在平台
+- 样本 3 篇：类型全部复用，0 候选，存在硬套关系
+
+> **观察**：模型强烈倾向复用已有关系，语义不符时也硬套（如"有助于降低"归为 PROVIDES、"预防"归为 CAUSES 且方向反了）；ENTITY 宾语出现空 objectType。建议 #12206 提示词明确"语义不符用 `__CANDIDATE__`，不得套用相近关系"，服务端复核丢弃 ENTITY 空类型。探针脚本未入库（系统临时目录）。
+
+## #12204 v20 本体表、实例表改列、默认本体触发器；v12 归一提示词种子
+
+✅ 12-06 — developer-service
+
+- v20 增本体 11 表，实例 4 表改列与约束
+- 触发器写 12 默认类型与 v1 快照，无关系与向量
+- 决策：symmetric 为 PG 保留字，列名改 is_symmetric
+- 补枚举 CHECK、编码正则与版本复合外键
+- v12 抽取模板加 {ontology}，新增归一模板两条
+
+> **问题**：TrustedKnowledgeStore 仍写 `entity_type`、`predicate`，`beginRun` 未写 run 新增的 NOT NULL 列 → 本任务后真实入库在写 run/实体/事实时失败，直到 #12207（run 列）、#12209（实体与事实列）、#12213（投影查询）完成。同步需要类型 ID，无法按最小改动先做，未改。单测 mock JDBC，不受影响。`{ontology}` 在 #12206 前会原样发给模型。
+
+> **沉淀**：快照摘要的规范形式为"键字典序、无空白、数组按 code 排序、null 照常输出"的 JSON 的 UTF-8 sha256；触发器用 `to_json` 拼接同一文本，`ORDER BY code COLLATE "C"` 与 Java `String` 排序一致。本地 PG 回滚事务实测：v20 全量执行通过，3 个知识库各得 12 类型（OTHER 受保护）、版本 1 ACTIVE、0 关系、0 向量。
+
+## #12205 本体快照、存储与层级校验
+
+✅ 12-06 — developer-service
+
+- 新增 ontology 包 6 类，配置写入 application.yaml
+- 快照规范化不依赖全局 JsonMapper，解析即校验摘要
+- Store 写操作要求事务（MANDATORY），先锁本体行
+- 层级：成环、超 3 层、OTHER 作父或删除移动均拒
+- 单测 16 条，含 SQL 触发器样本逐字比对
+
+> **注意**（留给后续任务）：
+> - 归一模板约定输出字段 `key`、`action`（SAME / SUSPECT / NEW）、`targetKey`，#12208 的 `OntologyMappingDecision` 与 schema 需一致。
+> - DB 对 `code` 有 `^[A-Z][A-Z0-9_]{1,47}$` CHECK，哈希编码 `T_/R_{8位}` 须用大写十六进制（#12206、#12210）。
+> - `OntologyStore.buildSnapshot` 已含重定向链解析（多级、成环即失败，关系链终止于 DELETED 不登记）；#12212 的 `OntologyRedirectResolver` 应复用或抽取此逻辑，避免两套。
+> - OTHER 除不能作父类型、不能删除外，本实现也禁止调整其父类型（设计未写，按"OTHER 保护"从严）。
+> - 默认 12 类型的中文名与定义由开发拟定（见 v20 触发器），可由 product 调整；调整后需同步 `default-ontology-v1.canonical.json` 样本与摘要常量。
+> - `OntologyProperties` 只注册未注入；`KnowledgeIngestConfigurationService`、`CorePromptCacheWarmup` 加载归一模板属 #12207。
+
+## #12206 抽取契约按本体构建，契约升 v9
+
+✅ 12-06 — developer-service
+
+- ExtractionContract 按快照生成 strict enum、指令与词表块
+- 删 ExtractedEntityType 与静态 schema，契约升 v9
+- ChunkFacts(context, origin, facts, candidates) 独立；增 ExtractionOrigin
+- 候选证据、上限 20、引用清理；空类型 ENTITY 丢弃；哈希码大写
+- 指令与 v12 种子：语义不符必用 __CANDIDATE__，禁硬套
+
+> **注意**（与 tasks 的偏差及留给后续任务）：
+> - RunContext 本任务先加 `extractionContract`（extract 需从 run 取契约），store/重建处暂传 null，extract 遇 null 抛 IllegalStateException；#12207 在 beginRun/findRun 填入并追加 `ontology` 等字段。
+> - KnowledgeAiMeter 结构化结果由 `List<ExtractedTriple>` 改为 `ExtractedFacts`（候选需随计量单元回放），tasks 未列此文件。
+> - fingerprint 暂以 `sha256(BASE_INSTRUCTIONS)` 替代已删的 OUTPUT_INSTRUCTIONS，#12207 换为 `contract.instructionsDigest()` 并追加快照与 schema 摘要。
+> - 词表块为 JSON 数组，每项加 `kind`（ENTITY_TYPE / RELATION_TYPE），关系项含 `subject`、`object`、`entity`、`literal`。
+> - #12208 归一应复用 `ExtractionContract.normalizeCandidateName`；#12210 哈希编码复用 `ExtractionContract.fallbackCode`。候选 `code` 与已有生效项同码的冲突未处理（属 #12210）。
+
+## #12207 run 冻结本体版本，fingerprint 与配置加载
+
+✅ 12-06 — developer-service
+
+- 管道只读一次快照，同一份算 fingerprint 并传 beginRun
+- fingerprint 换 instructionsDigest，增快照/schema/归一摘要
+- run 写入版本 ID、快照摘要与归一提示词；RunContext 加 ontology
+- 复用 run 按 ontology_version_id 加载快照，版本不符即拒
+- 未编译、未运行测试（用户要求），仅同步签名相关单测
+
+> **注意**（留给后续任务）：
+> - 新增占位 `OntologyNormalizationPrompt`（仅 `OUTPUT_CONTRACT_VERSION`），#12208 在此补 schema 与指令，改输出结构须升版本。
+> - 归一模型复用 `entityResolutionModelId`，run 未单列归一模型；归一距离分档以 `auto|judge` 文本摘要计入 fingerprint，知识库级 `settings` 覆盖未计入（#12208 起用覆盖时需补）。
+> - `ensure` 调用点仍为注释占位，由 AAF-131 接入；EVOLVE 与追平回填投递随 #12210 / #12212。
+> - 向量重建构造的 `RunContext` 本体字段为 null，不可用于抽取或归一。
+## #12208 候选归一
+
+✅ 12-06 — developer-service
+
+- 新增 OntologyCandidateNormalizer：精确/同义词→向量分档→模型判断
+- 契约 v1 定 key/action/targetKey schema 与指令；Meter 增归一计量
+- 缺向量的生效项与 OBSERVING 候选同批向量化补齐
+- 决策：结果按 kind|规范化名称键控；MapToItem 加 inverse
+- 未编译、未运行测试（用户要求），未新增单测
+
+> **注意**（留给后续任务）：
+> - #12209 用 `NormalizationResult.resolve(candidate)` 取结果（块内候选 key 不跨块唯一）；`MapToItem.inverse` 为 true 时交换主客体；`Observe/Rejected` 的支持行与实例写入在 #12209。
+> - 反向名称只参与精确匹配与模型判断（nearest 展开 inverse 项）；向量直接映射一律按正向，向量只按"名称+定义"计算。
+> - 距离分档只用平台 `OntologyProperties`，知识库 `settings` 不覆盖，fingerprint 不变；若后续启用覆盖需同步计入 fingerprint。
+> - 写入用 TransactionTemplate 短事务，未取本体行锁（同义词/候选依赖唯一键 ON CONFLICT）；EXPIRED 命中即复活为 OBSERVING，OBSERVING 命中生效项即置 MAPPED。
+> - 新增计量阶段 `knowledge-ontology-normalization`（积分流水标签"本体归一"）；`OntologyCandidateNormalizerTest` 按用户要求未写，合入前需补跑 `pnpm nx test service`。
+
+## #12209 实例写入改造：类型 ID、关系归一、约束校验、版本记录
+
+✅ 12-06 — developer-service
+
+- persist：LLM 块候选归一→类型/关系改写→约束→消歧→对称排序→写入
+- 实体按 entity_type_id 消歧与写入；键与管道 NORMALIZATION_VERSION 升 v2
+- 事实写 relation_type_id/classification/predicate_text；断言写版本与 raw_predicate
+- 新增 FactRelationNormalizer：反向交换、子类型约束、LITERAL 许可、对称排序
+- 未编译、未运行测试（用户要求）；仅同步签名相关单测，未写新单测
+
+> **注意**（与 tasks 的偏差及留给后续任务）：
+> - 约束校验移到消歧之前：只依赖类型，先校验可避免为被拒事实新建实体；结果与设计顺序等价。
+> - 支持行只写 Observe 候选（类型或关系），与断言同事务；Rejected 不计数、不写 `type_candidate_id`/`relation_candidate_id`，实例按回退类型或未归类写入。
+> - 对称排序按 UUID 字符串字典序（与 PG uuid 排序一致，Java `UUID.compareTo` 为有符号比较不可用）；#12212 回填 SQL 用 uuid 比较即可对齐。反向写法用于 LITERAL 客体时拒绝。
+> - `IncrementalEntityResolver` 遇非 LLM 提及直接抛错，#12222 在此接确定性精确分支；`findExactEntities` 排序未改（属 #12222）。删除"空类型回退 Concept"单测（类型 ID 必填后不再适用）。
+> - 未做：`FactRelationNormalizerTest`（tasks 列为必要单测，按用户要求未写）；约束拒绝只记 warn，未做原因计数；`currentFactProjection` 仍读旧列 `predicate`/`entity_type`，图谱投影在 #12213 前会失败。
+
+## #12213 Neo4j 投影适配
+
+✅ 12-06 — developer-service
+
+- 投影改读 relation_type/entity_type 表；predicate 取关系显示名
+- 节点增 typeId/typeName，边增 relationCode/relationTypeId
+- 三个投影查询只取 CLASSIFIED；currentFactIds 补 object_kind
+- MERGE 前删同 id 异 factKey 旧边；恢复连接时建两条索引
+- 未编译、未运行测试（用户要求），未改单测
+
+> **注意**：
+> - `FactProjection` 未另加 `relationName`，`predicate` 即显示名，避免同值双字段；类型显示名放 `ProjectedEntity.typeName`。
+> - tasks 列的 `KnowledgeGraphProjectionServiceTest` 新断言（typeId、relationCode、旧边删除）按用户要求未写；现有用例不受签名变更影响，合入前需补跑 `pnpm nx test service`。
+> - 索引建立失败与连接失败同样处理（暂停投影 1 分钟后重探）。
+> - 全仓扫描：入库→投影→检索链路已无读 `ai_knowledge_fact.predicate` / `ai_knowledge_entity.entity_type` 的 SQL；`GraphService`、`searchFactKeys` 读的是 Neo4j 边属性 `predicate`（显示名），按设计不改。

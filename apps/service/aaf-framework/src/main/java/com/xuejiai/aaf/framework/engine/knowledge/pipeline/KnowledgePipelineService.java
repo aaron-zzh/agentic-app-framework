@@ -21,10 +21,12 @@ import com.xuejiai.aaf.framework.engine.knowledge.chunker.AutoChunkStrategySelec
 import com.xuejiai.aaf.framework.engine.knowledge.chunker.SectionAwareChunker;
 import com.xuejiai.aaf.framework.engine.knowledge.chunker.SectionOutlineBuilder;
 import com.xuejiai.aaf.framework.engine.knowledge.embedding.EmbeddingProperties;
-import com.xuejiai.aaf.framework.engine.knowledge.graph.EntityExtractionPrompt;
+import com.xuejiai.aaf.framework.engine.knowledge.graph.ChunkFacts;
 import com.xuejiai.aaf.framework.engine.knowledge.graph.EntityExtractionService;
 import com.xuejiai.aaf.framework.engine.knowledge.graph.EntityResolutionPrompt;
+import com.xuejiai.aaf.framework.engine.knowledge.graph.ExtractionContract;
 import com.xuejiai.aaf.framework.engine.knowledge.importer.ImporterFactory;
+import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyStore;
 import com.xuejiai.aaf.framework.engine.knowledge.summary.KnowledgeDocumentSummaryService;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.FocusExtractionContextAssembler;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeIngestConfigurationService;
@@ -48,7 +50,8 @@ public class KnowledgePipelineService {
     /** v3：分块前规范化空白并合并 PDF 折行；v2：先按章节大纲分块，块携带章节路径与页码，向量化输入拼接章节路径。 */
     private static final String PARSER_VERSION = "v3";
 
-    private static final String NORMALIZATION_VERSION = "v1";
+    /** 实体键与事实键的公式版本，与 {@code TrustedKnowledgeStore.NORMALIZATION_VERSION} 同步。 */
+    private static final String NORMALIZATION_VERSION = "v2";
     private static final int EXTRACTION_CONTEXT_BUDGET = 12_000;
     private static final int MAX_ERROR_LENGTH = 2_000;
 
@@ -63,6 +66,7 @@ public class KnowledgePipelineService {
     private final KnowledgeVectorService vectorService;
     private final FocusExtractionContextAssembler contextAssembler;
     private final KnowledgeIngestConfigurationService configurationService;
+    private final OntologyStore ontologyStore;
     private final EntityExtractionService extractionService;
     private final KnowledgeDocumentStatusPort documentStatusPort;
     private final KnowledgeSourceVersionPort sourceVersionPort;
@@ -111,6 +115,10 @@ public class KnowledgePipelineService {
             var chunkConfig = strategySelector.selectStrategy(knowledgeBaseId);
             var chunkDigest = TrustedKnowledgeStore.sha256(chunkConfig.toString());
             var configuration = configurationService.resolve();
+            // AAF-131 在此之前对结构化文档调用 OntologyRegistrationPort.ensure；随后只读一次快照，
+            // 同一份快照既计入 fingerprint 又交给 beginRun 冻结，两次读取之间提交的新版本不会造成二者不一致
+            var ontology = ontologyStore.currentSnapshot(knowledgeBaseId);
+            var contract = ExtractionContract.forOntology(ontology);
             var fingerprint =
                     TrustedKnowledgeStore.sha256(
                             String.join(
@@ -121,8 +129,7 @@ public class KnowledgePipelineService {
                                     chunkDigest,
                                     configuration.extractionPromptPairDigest(),
                                     configuration.extractionOutputContractVersion(),
-                                    TrustedKnowledgeStore.sha256(
-                                            EntityExtractionPrompt.OUTPUT_INSTRUCTIONS),
+                                    contract.instructionsDigest(),
                                     configuration.extractionModelId(),
                                     configuration.entityResolutionPromptPairDigest(),
                                     configuration.entityResolutionOutputContractVersion(),
@@ -131,7 +138,12 @@ public class KnowledgePipelineService {
                                             EntityResolutionPrompt.OUTPUT_INSTRUCTIONS),
                                     configuration.entityResolutionModelId(),
                                     NORMALIZATION_VERSION,
-                                    embeddingProperties.model()));
+                                    embeddingProperties.model(),
+                                    ontology.digest(),
+                                    contract.schemaDigest(),
+                                    configuration.ontologyNormalizationPromptPairDigest(),
+                                    configuration.ontologyNormalizationOutputContractVersion(),
+                                    configuration.ontologyNormalizationConfigDigest()));
             run =
                     truthStore.beginRun(
                             knowledgeBaseId,
@@ -142,6 +154,8 @@ public class KnowledgePipelineService {
                             PARSER_VERSION,
                             chunkDigest,
                             configuration,
+                            ontology,
+                            contract,
                             embeddingProperties.model());
             if ("READY".equals(run.status()) || "PUBLISHED".equals(run.status())) {
                 var receipt = truthStore.publish(run);
@@ -248,13 +262,13 @@ public class KnowledgePipelineService {
      *
      * <p>每块在独立虚拟线程执行并沿用当前组织与权限执行上下文。执行租约失效时不再启动新块，等进行中的块结束后抛出，不中断进行中的模型调用，避免其被记为结果未知。
      */
-    private List<EntityExtractionService.ChunkFacts> extractFacts(
+    private List<ChunkFacts> extractFacts(
             RunContext run,
             List<StoredChunk> storedChunks,
             Long documentId,
             Runnable executionGuard) {
         var context = InheritedContext.capture();
-        var slots = new EntityExtractionService.ChunkFacts[storedChunks.size()];
+        var slots = new ChunkFacts[storedChunks.size()];
         var leaseLost = new AtomicReference<TaskExecutionInProgressException>();
         var permits = new Semaphore(Math.max(1, extractionConcurrency));
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -293,7 +307,7 @@ public class KnowledgePipelineService {
     }
 
     /** 抽取单块；租约失效向上抛出，其余失败降级跳过该块并返回 null。 */
-    private EntityExtractionService.ChunkFacts extractChunk(
+    private ChunkFacts extractChunk(
             RunContext run,
             List<StoredChunk> storedChunks,
             int index,

@@ -29,6 +29,7 @@ import com.xuejiai.aaf.framework.engine.knowledge.embedding.EmbeddingProperties;
 import com.xuejiai.aaf.framework.engine.knowledge.embedding.EmbeddingService;
 import com.xuejiai.aaf.framework.engine.knowledge.graph.EntityExtractionPrompt;
 import com.xuejiai.aaf.framework.engine.knowledge.graph.EntityResolutionPrompt;
+import com.xuejiai.aaf.framework.engine.knowledge.graph.ExtractionOrigin;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.IncrementalEntityResolver.EntityMention;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.IncrementalEntityResolver.MentionKey;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeAiMeter.EntityResolutionBatchDecision;
@@ -43,6 +44,12 @@ import com.xuejiai.aaf.framework.intelligent.ai.chat.DashScopeStructuredOutputCl
 class IncrementalEntityResolverTest {
 
     private static final Runnable NO_GUARD = () -> {};
+
+    private static final UUID SYSTEM = UUID.randomUUID();
+    private static final UUID DATABASE = UUID.randomUUID();
+    private static final UUID CONCEPT = UUID.randomUUID();
+    private static final UUID PRODUCT = UUID.randomUUID();
+    private static final UUID ORGANIZATION = UUID.randomUUID();
 
     @Mock private TrustedKnowledgeStore store;
     @Mock private DashScopeStructuredOutputClient structuredOutputClient;
@@ -88,16 +95,25 @@ class IncrementalEntityResolverTest {
                         "resolution-user-prompt-digest",
                         1,
                         EntityResolutionPrompt.OUTPUT_CONTRACT_VERSION,
-                        "resolution-model");
+                        "resolution-model",
+                        "ontology normalization prompt",
+                        "ontology-normalization-prompt-digest",
+                        1,
+                        "ontology normalization user prompt",
+                        "ontology-normalization-user-prompt-digest",
+                        1,
+                        "ontology-normalization-contract",
+                        null,
+                        null);
     }
 
     @Test
     @DisplayName("Given 精确 alias 已存在 When 批量消歧 Then 直接复用且不查询候选")
     void should_reuse_exact_alias_without_candidate_search() {
         var entityId = UUID.randomUUID();
-        when(store.findExactEntities(10L, "nexuskb", "system"))
-                .thenReturn(List.of(new EntityCandidate(entityId, "NexusKB", "SYSTEM", null)));
-        var mention = new EntityMention("NexusKB", "SYSTEM", null);
+        when(store.findExactEntities(10L, "nexuskb", SYSTEM))
+                .thenReturn(List.of(new EntityCandidate(entityId, "NexusKB", SYSTEM, "SYSTEM", null)));
+        var mention = mention("NexusKB", SYSTEM, "SYSTEM", null);
 
         var resolved = resolver.resolveAll(run, List.of(mention), NO_GUARD);
 
@@ -106,7 +122,7 @@ class IncrementalEntityResolverTest {
                 .findEntityCandidates(
                         anyLong(),
                         anyString(),
-                        anyString(),
+                        any(UUID.class),
                         any(float[].class),
                         anyDouble(),
                         anyInt());
@@ -117,15 +133,15 @@ class IncrementalEntityResolverTest {
     @DisplayName("Given 文档内同名同类型 mention 重复 When 批量消歧 Then 只处理一次")
     void should_deduplicate_mentions_within_document() {
         var entityId = UUID.randomUUID();
-        when(store.findExactEntities(10L, "nexuskb", "system"))
-                .thenReturn(List.of(new EntityCandidate(entityId, "NexusKB", "SYSTEM", null)));
-        var first = new EntityMention("NexusKB", "SYSTEM", "描述一");
-        var second = new EntityMention("NexusKB", "SYSTEM", "描述二");
+        when(store.findExactEntities(10L, "nexuskb", SYSTEM))
+                .thenReturn(List.of(new EntityCandidate(entityId, "NexusKB", SYSTEM, "SYSTEM", null)));
+        var first = mention("NexusKB", SYSTEM, "SYSTEM", "描述一");
+        var second = mention("NexusKB", SYSTEM, "SYSTEM", "描述二");
 
         var resolved = resolver.resolveAll(run, List.of(first, second), NO_GUARD);
 
         assertThat(resolved).hasSize(1).containsEntry(MentionKey.of(first), entityId);
-        verify(store).findExactEntities(10L, "nexuskb", "system");
+        verify(store).findExactEntities(10L, "nexuskb", SYSTEM);
     }
 
     @Test
@@ -133,15 +149,15 @@ class IncrementalEntityResolverTest {
     void should_create_without_model_when_no_candidate_within_threshold() {
         var createdId = UUID.randomUUID();
         var vector = new float[] {0.1f, 0.2f};
-        when(store.findExactEntities(10L, "postgresql", "database")).thenReturn(List.of());
+        when(store.findExactEntities(10L, "postgresql", DATABASE)).thenReturn(List.of());
         when(embeddingService.embedKnowledgeBatch(any(), eq(run.billing()), anyString()))
                 .thenReturn(List.of(vector));
-        when(store.findEntityCandidates(10L, "postgresql", "database", vector, 0.2, 5))
+        when(store.findEntityCandidates(10L, "postgresql", DATABASE, vector, 0.2, 5))
                 .thenReturn(List.of());
         when(store.createOrAliasEntity(
-                        10L, run.runId(), "PostgreSQL", "DATABASE", null, "postgresql", false))
+                        10L, run.runId(), "PostgreSQL", DATABASE, null, null, "postgresql", false))
                 .thenReturn(createdId);
-        var mention = new EntityMention("PostgreSQL", "DATABASE", null);
+        var mention = mention("PostgreSQL", DATABASE, "DATABASE", null);
 
         var resolved = resolver.resolveAll(run, List.of(mention), NO_GUARD);
 
@@ -157,17 +173,17 @@ class IncrementalEntityResolverTest {
     void should_auto_link_high_similarity_candidate() {
         var candidateId = UUID.randomUUID();
         var vector = new float[] {0.3f};
-        when(store.findExactEntities(10L, "pg", "system")).thenReturn(List.of());
+        when(store.findExactEntities(10L, "pg", SYSTEM)).thenReturn(List.of());
         when(embeddingService.embedKnowledgeBatch(any(), eq(run.billing()), anyString()))
                 .thenReturn(List.of(vector));
-        when(store.findEntityCandidates(10L, "pg", "system", vector, 0.2, 5))
+        when(store.findEntityCandidates(10L, "pg", SYSTEM, vector, 0.2, 5))
                 .thenReturn(
                         List.of(
                                 new ScoredEntityCandidate(
                                         new EntityCandidate(
-                                                candidateId, "PostgreSQL", "SYSTEM", null),
+                                                candidateId, "PostgreSQL", SYSTEM, "SYSTEM", null),
                                         0.03)));
-        var mention = new EntityMention("PG", "SYSTEM", null);
+        var mention = mention("PG", SYSTEM, "SYSTEM", null);
 
         var resolved = resolver.resolveAll(run, List.of(mention), NO_GUARD);
 
@@ -216,7 +232,7 @@ class IncrementalEntityResolverTest {
         stubAmbiguous();
         stubDecisions(new EntityResolutionDecision("m0", "CREATE", null));
         var createdId = UUID.randomUUID();
-        when(store.createOrAliasEntity(10L, run.runId(), "AAF", "CONCEPT", null, "aaf", false))
+        when(store.createOrAliasEntity(10L, run.runId(), "AAF", CONCEPT, null, null, "aaf", false))
                 .thenReturn(createdId);
 
         assertThat(resolver.resolveAll(run, List.of(mention()), NO_GUARD))
@@ -229,7 +245,7 @@ class IncrementalEntityResolverTest {
         stubAmbiguous();
         stubDecisions(new EntityResolutionDecision("m0", "REVIEW", null));
         var createdId = UUID.randomUUID();
-        when(store.createOrAliasEntity(10L, run.runId(), "AAF", "CONCEPT", null, "aaf", true))
+        when(store.createOrAliasEntity(10L, run.runId(), "AAF", CONCEPT, null, null, "aaf", true))
                 .thenReturn(createdId);
 
         assertThat(resolver.resolveAll(run, List.of(mention()), NO_GUARD))
@@ -277,19 +293,19 @@ class IncrementalEntityResolverTest {
     void should_not_reuse_entity_when_same_name_but_different_type() {
         var createdId = UUID.randomUUID();
         var vector = new float[] {0.4f};
-        when(store.findExactEntities(10L, "苹果", "product")).thenReturn(List.of());
+        when(store.findExactEntities(10L, "苹果", PRODUCT)).thenReturn(List.of());
         when(embeddingService.embedKnowledgeBatch(any(), eq(run.billing()), anyString()))
                 .thenReturn(List.of(vector));
-        when(store.findEntityCandidates(10L, "苹果", "product", vector, 0.2, 5))
+        when(store.findEntityCandidates(10L, "苹果", PRODUCT, vector, 0.2, 5))
                 .thenReturn(List.of());
-        when(store.createOrAliasEntity(10L, run.runId(), "苹果", "PRODUCT", null, "苹果", false))
+        when(store.createOrAliasEntity(10L, run.runId(), "苹果", PRODUCT, null, null, "苹果", false))
                 .thenReturn(createdId);
-        var mention = new EntityMention("苹果", "PRODUCT", null);
+        var mention = mention("苹果", PRODUCT, "PRODUCT", null);
 
         var resolved = resolver.resolveAll(run, List.of(mention), NO_GUARD);
 
         assertThat(resolved).containsExactly(Map.entry(MentionKey.of(mention), createdId));
-        verify(store, never()).findExactEntities(10L, "苹果", "organization");
+        verify(store, never()).findExactEntities(10L, "苹果", ORGANIZATION);
         verify(store, never()).addAlias(anyLong(), any(), any(), anyString(), anyDouble());
     }
 
@@ -299,18 +315,18 @@ class IncrementalEntityResolverTest {
         var organizationId = UUID.randomUUID();
         var productId = UUID.randomUUID();
         var vector = new float[] {0.5f};
-        when(store.findExactEntities(10L, "苹果", "organization"))
+        when(store.findExactEntities(10L, "苹果", ORGANIZATION))
                 .thenReturn(
-                        List.of(new EntityCandidate(organizationId, "苹果", "ORGANIZATION", null)));
-        when(store.findExactEntities(10L, "苹果", "product")).thenReturn(List.of());
+                        List.of(new EntityCandidate(organizationId, "苹果", ORGANIZATION, "ORGANIZATION", null)));
+        when(store.findExactEntities(10L, "苹果", PRODUCT)).thenReturn(List.of());
         when(embeddingService.embedKnowledgeBatch(any(), eq(run.billing()), anyString()))
                 .thenReturn(List.of(vector));
-        when(store.findEntityCandidates(10L, "苹果", "product", vector, 0.2, 5))
+        when(store.findEntityCandidates(10L, "苹果", PRODUCT, vector, 0.2, 5))
                 .thenReturn(List.of());
-        when(store.createOrAliasEntity(10L, run.runId(), "苹果", "PRODUCT", null, "苹果", false))
+        when(store.createOrAliasEntity(10L, run.runId(), "苹果", PRODUCT, null, null, "苹果", false))
                 .thenReturn(productId);
-        var organization = new EntityMention("苹果", "ORGANIZATION", null);
-        var product = new EntityMention("苹果", "PRODUCT", null);
+        var organization = mention("苹果", ORGANIZATION, "ORGANIZATION", null);
+        var product = mention("苹果", PRODUCT, "PRODUCT", null);
 
         var resolved = resolver.resolveAll(run, List.of(organization, product), NO_GUARD);
 
@@ -324,10 +340,10 @@ class IncrementalEntityResolverTest {
     @DisplayName("Given 知识库已有 ORGANIZATION 苹果 When 新文档抽取 ORGANIZATION 苹果 Then 复用已有实体")
     void should_reuse_entity_when_same_name_and_same_type() {
         var organizationId = UUID.randomUUID();
-        when(store.findExactEntities(10L, "苹果", "organization"))
+        when(store.findExactEntities(10L, "苹果", ORGANIZATION))
                 .thenReturn(
-                        List.of(new EntityCandidate(organizationId, "苹果", "ORGANIZATION", null)));
-        var mention = new EntityMention("苹果", " Organization ", null);
+                        List.of(new EntityCandidate(organizationId, "苹果", ORGANIZATION, "ORGANIZATION", null)));
+        var mention = mention("苹果", ORGANIZATION, "ORGANIZATION", null);
 
         var resolved = resolver.resolveAll(run, List.of(mention), NO_GUARD);
 
@@ -337,40 +353,21 @@ class IncrementalEntityResolverTest {
                         anyLong(),
                         any(),
                         anyString(),
-                        anyString(),
+                        any(UUID.class),
+                        nullable(UUID.class),
                         nullable(String.class),
                         anyString(),
                         anyBoolean());
     }
 
-    @Test
-    @DisplayName("Given mention 类型为空 When 批量消歧 Then 以写入类型 Concept 匹配并创建")
-    void should_match_with_default_type_when_mention_type_is_blank() {
-        var createdId = UUID.randomUUID();
-        var vector = new float[] {0.6f};
-        when(store.findExactEntities(10L, "知识", "concept")).thenReturn(List.of());
-        when(embeddingService.embedKnowledgeBatch(any(), eq(run.billing()), anyString()))
-                .thenReturn(List.of(vector));
-        when(store.findEntityCandidates(10L, "知识", "concept", vector, 0.2, 5))
-                .thenReturn(List.of());
-        when(store.createOrAliasEntity(10L, run.runId(), "知识", "Concept", null, "知识", false))
-                .thenReturn(createdId);
-        var mention = new EntityMention("知识", " ", null);
-
-        var resolved = resolver.resolveAll(run, List.of(mention), NO_GUARD);
-
-        assertThat(MentionKey.of(mention).normalizedType()).isEqualTo("concept");
-        assertThat(resolved).containsEntry(MentionKey.of(mention), createdId);
-    }
-
     private CandidateIds stubAmbiguous() {
         var first = UUID.randomUUID();
         var selected = UUID.randomUUID();
-        when(store.findExactEntities(10L, "aaf", "concept"))
+        when(store.findExactEntities(10L, "aaf", CONCEPT))
                 .thenReturn(
                         List.of(
-                                new EntityCandidate(first, "AAF", "CONCEPT", "描述一"),
-                                new EntityCandidate(selected, "AAF", "CONCEPT", "描述二")));
+                                new EntityCandidate(first, "AAF", CONCEPT, "CONCEPT", "描述一"),
+                                new EntityCandidate(selected, "AAF", CONCEPT, "CONCEPT", "描述二")));
         return new CandidateIds(first, selected);
     }
 
@@ -396,14 +393,20 @@ class IncrementalEntityResolverTest {
                         anyLong(),
                         any(),
                         anyString(),
-                        anyString(),
+                        any(UUID.class),
+                        nullable(UUID.class),
                         nullable(String.class),
                         anyString(),
                         anyBoolean());
     }
 
     private EntityMention mention() {
-        return new EntityMention("AAF", "CONCEPT", null);
+        return mention("AAF", CONCEPT, "CONCEPT", null);
+    }
+
+    private static EntityMention mention(
+            String name, UUID typeId, String typeCode, String description) {
+        return new EntityMention(name, typeId, typeCode, description, null, ExtractionOrigin.LLM);
     }
 
     private record CandidateIds(UUID first, UUID selected) {}

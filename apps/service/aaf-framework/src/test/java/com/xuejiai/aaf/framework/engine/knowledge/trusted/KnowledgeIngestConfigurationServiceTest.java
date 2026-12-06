@@ -13,6 +13,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.xuejiai.aaf.framework.engine.knowledge.graph.EntityExtractionPrompt;
 import com.xuejiai.aaf.framework.engine.knowledge.graph.EntityResolutionPrompt;
+import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyNormalizationPrompt;
+import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyProperties;
 import com.xuejiai.aaf.framework.intelligent.core.model.AiModel;
 import com.xuejiai.aaf.framework.intelligent.core.model.AiModelRepository;
 import com.xuejiai.aaf.framework.intelligent.core.model.CapabilityRoutingContext;
@@ -40,6 +42,14 @@ class KnowledgeIngestConfigurationServiceTest {
         when(promptTemplates.requirePublished(resolutionSystem.name()))
                 .thenReturn(resolutionSystem);
         when(promptTemplates.requirePublished(resolutionUser.name())).thenReturn(resolutionUser);
+        var normalizationSystem =
+                prompt("aaf.knowledge.ontology-normalization.system", "normalization", 6);
+        var normalizationUser =
+                prompt("aaf.knowledge.ontology-normalization.user", "normalization wrapper", 7);
+        when(promptTemplates.requirePublished(normalizationSystem.name()))
+                .thenReturn(normalizationSystem);
+        when(promptTemplates.requirePublished(normalizationUser.name()))
+                .thenReturn(normalizationUser);
         when(preferenceRepository.findByScopeAndScopeIdIsNullAndCapability(
                         ModelPreference.SCOPE_SYSTEM,
                         CapabilityRoutingContext.CAP_KNOWLEDGE_EXTRACTION))
@@ -55,7 +65,10 @@ class KnowledgeIngestConfigurationServiceTest {
 
         var snapshot =
                 new KnowledgeIngestConfigurationService(
-                                promptTemplates, preferenceRepository, modelRepository)
+                                promptTemplates,
+                                preferenceRepository,
+                                modelRepository,
+                                new OntologyProperties(64, 96, 5, 2, 0.08, 0.2))
                         .resolve();
 
         assertThat(snapshot.extractionSystem()).isEqualTo(extractionSystem);
@@ -66,6 +79,11 @@ class KnowledgeIngestConfigurationServiceTest {
                 .isEqualTo(EntityExtractionPrompt.OUTPUT_CONTRACT_VERSION);
         assertThat(snapshot.entityResolutionOutputContractVersion())
                 .isEqualTo(EntityResolutionPrompt.OUTPUT_CONTRACT_VERSION);
+        assertThat(snapshot.ontologyNormalizationSystem()).isEqualTo(normalizationSystem);
+        assertThat(snapshot.ontologyNormalizationUser()).isEqualTo(normalizationUser);
+        assertThat(snapshot.ontologyNormalizationOutputContractVersion())
+                .isEqualTo(OntologyNormalizationPrompt.OUTPUT_CONTRACT_VERSION);
+        assertThat(snapshot.ontologyNormalizationConfig()).isEqualTo("0.08|0.2");
     }
 
     private static ResolvedPromptTemplate prompt(String name, String content, int version) {

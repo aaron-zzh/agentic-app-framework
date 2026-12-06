@@ -30,6 +30,7 @@ public class DefaultKnowledgeUsageService implements KnowledgeUsagePort {
             case "knowledge-document-summary" -> "文档摘要";
             case "knowledge-extraction" -> "实体抽取";
             case "knowledge-resolution" -> "实体合并";
+            case "knowledge-ontology-normalization" -> "本体归一";
             default -> stage;
         };
     }

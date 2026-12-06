@@ -13,7 +13,8 @@ import org.springframework.stereotype.Component;
 
 import com.xuejiai.aaf.common.util.JsonUtils;
 import com.xuejiai.aaf.framework.engine.credit.AiCreditGuard;
-import com.xuejiai.aaf.framework.engine.knowledge.graph.ExtractedTriple;
+import com.xuejiai.aaf.framework.engine.knowledge.graph.ExtractedFacts;
+import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyMappingDecision;
 import com.xuejiai.aaf.framework.engine.knowledge.summary.KnowledgeSummaryPrompt.DocumentSummaryOutput;
 import com.xuejiai.aaf.framework.intelligent.ai.chat.ModelThrottledException;
 import com.xuejiai.aaf.framework.intelligent.core.AiUsage;
@@ -37,13 +38,13 @@ public class KnowledgeAiMeter {
     private final KnowledgeUsagePort usagePort;
     private final ModelManagementService modelManagementService;
 
-    public List<ExtractedTriple> invokeEntityExtraction(
+    public ExtractedFacts invokeEntityExtraction(
             KnowledgeUsagePort.BillingContext billing,
             String stage,
             String unitKey,
             String modelId,
             String input,
-            Supplier<ResponseEntity<ChatResponse, List<ExtractedTriple>>> invocation) {
+            Supplier<ResponseEntity<ChatResponse, ExtractedFacts>> invocation) {
         var inputDigest = inputDigest(modelId, input);
         var stored = usagePort.findProviderResult(billing, stage, unitKey, inputDigest);
         if (stored.isPresent()) {
@@ -298,6 +299,105 @@ public class KnowledgeAiMeter {
         return provider.entity();
     }
 
+    /** 本体候选同义判断计量，结构与 {@link #invokeEntityResolution} 一致；幂等依赖 ai_knowledge_ingest_unit。 */
+    public OntologyMappingDecision invokeOntologyNormalization(
+            KnowledgeUsagePort.BillingContext billing,
+            String stage,
+            String unitKey,
+            String modelId,
+            String input,
+            int maxResponseLength,
+            Supplier<ResponseEntity<ChatResponse, OntologyMappingDecision>> invocation) {
+        var inputDigest = inputDigest(modelId, input);
+        var stored = usagePort.findProviderResult(billing, stage, unitKey, inputDigest);
+        if (stored.isPresent()) {
+            var provider =
+                    JsonUtils.parseObject(
+                            stored.get().providerResult(),
+                            OntologyNormalizationProviderResult.class);
+            settle(
+                    reservation(billing, stage, unitKey, stored.get()),
+                    modelId,
+                    stored.get().providerResult(),
+                    provider.promptTokens(),
+                    provider.completionTokens());
+            return provider.entity();
+        }
+
+        usagePort.precheck(billing, stage, AiCreditGuard.INESTIMABLE_COST);
+        var reservation = usagePort.reserve(billing, stage, unitKey, inputDigest);
+        return switch (reservation.state()) {
+            case RECOVERABLE, COMPLETED -> {
+                if (reservation.providerResult() == null) {
+                    throw new IllegalStateException("知识入库 AI 恢复单元缺少 provider 结果");
+                }
+                var provider =
+                        JsonUtils.parseObject(
+                                reservation.providerResult(),
+                                OntologyNormalizationProviderResult.class);
+                settle(
+                        reservation,
+                        modelId,
+                        reservation.providerResult(),
+                        provider.promptTokens(),
+                        provider.completionTokens());
+                yield provider.entity();
+            }
+            case BUSY -> throw new IllegalStateException("知识入库 AI 单元正由其他调用者处理");
+            case UNKNOWN ->
+                    throw new IllegalStateException("知识入库 AI 调用结果未知，需按 provider request id 人工确认");
+            case RESERVED ->
+                    invokeReservedOntologyNormalization(
+                            reservation, modelId, maxResponseLength, invocation);
+        };
+    }
+
+    private OntologyMappingDecision invokeReservedOntologyNormalization(
+            KnowledgeUsagePort.InvocationReservation reservation,
+            String modelId,
+            int maxResponseLength,
+            Supplier<ResponseEntity<ChatResponse, OntologyMappingDecision>> invocation) {
+        if (!usagePort.start(reservation)) {
+            throw new IllegalStateException("知识入库 AI 单元并发占用失败");
+        }
+        try {
+            var responseEntity = callWithThrottleRetry(invocation);
+            if (responseEntity == null
+                    || responseEntity.response() == null
+                    || responseEntity.entity() == null) {
+                throw new IllegalStateException("本体归一 AI 返回空结构化响应");
+            }
+            var response = responseEntity.response();
+            if (JsonUtils.toJsonString(responseEntity.entity()).length() > maxResponseLength) {
+                throw new IllegalStateException("本体归一结果超过最大长度");
+            }
+            var metadata = response.getMetadata();
+            var providerUsage = metadata == null ? null : metadata.getUsage();
+            var provider =
+                    new OntologyNormalizationProviderResult(
+                            responseEntity.entity(),
+                            JsonUtils.toJsonString(response),
+                            providerUsage == null ? 0 : providerUsage.getPromptTokens(),
+                            providerUsage == null ? 0 : providerUsage.getCompletionTokens());
+            var providerJson = JsonUtils.toJsonString(provider);
+            usagePort.persistProviderResult(
+                    reservation, providerJson, reservation.providerRequestId());
+            settle(
+                    reservation,
+                    modelId,
+                    providerJson,
+                    provider.promptTokens(),
+                    provider.completionTokens());
+            return provider.entity();
+        } catch (ModelThrottledException throttled) {
+            usagePort.releaseForRetry(reservation, throttled.getMessage());
+            throw throttled;
+        } catch (RuntimeException failure) {
+            usagePort.markUnknown(reservation, failure.getMessage());
+            throw failure;
+        }
+    }
+
     /**
      * 执行模型调用，遇到供应商限频时按指数退避加随机抖动重试（2、4、8、16、32 秒）。
      *
@@ -338,10 +438,10 @@ public class KnowledgeAiMeter {
         return TrustedKnowledgeStore.sha256(modelId + "|" + input);
     }
 
-    private List<ExtractedTriple> invokeReservedEntityExtraction(
+    private ExtractedFacts invokeReservedEntityExtraction(
             KnowledgeUsagePort.InvocationReservation reservation,
             String modelId,
-            Supplier<ResponseEntity<ChatResponse, List<ExtractedTriple>>> invocation) {
+            Supplier<ResponseEntity<ChatResponse, ExtractedFacts>> invocation) {
         if (!usagePort.start(reservation)) {
             throw new IllegalStateException("知识入库 AI 单元并发占用失败");
         }
@@ -419,7 +519,7 @@ public class KnowledgeAiMeter {
         }
     }
 
-    private List<ExtractedTriple> settleStoredEntityExtraction(
+    private ExtractedFacts settleStoredEntityExtraction(
             KnowledgeUsagePort.BillingContext billing,
             String stage,
             String unitKey,
@@ -455,7 +555,7 @@ public class KnowledgeAiMeter {
         return provider.text();
     }
 
-    private List<ExtractedTriple> settleEntityExtractionReservation(
+    private ExtractedFacts settleEntityExtractionReservation(
             KnowledgeUsagePort.InvocationReservation reservation, String modelId) {
         if (reservation.providerResult() == null) {
             throw new IllegalStateException("知识入库 AI 恢复单元缺少 provider 结果");
@@ -543,14 +643,7 @@ public class KnowledgeAiMeter {
     }
 
     private record EntityExtractionProviderResult(
-            List<ExtractedTriple> entity,
-            String rawResponse,
-            long promptTokens,
-            long completionTokens) {
-        private EntityExtractionProviderResult {
-            entity = List.copyOf(entity);
-        }
-    }
+            ExtractedFacts entity, String rawResponse, long promptTokens, long completionTokens) {}
 
     /** 批量消歧工具入参：每个输入 key 一条决策。 */
     public record EntityResolutionBatchDecision(List<EntityResolutionDecision> decisions) {}
@@ -559,6 +652,12 @@ public class KnowledgeAiMeter {
 
     private record EntityResolutionProviderResult(
             EntityResolutionBatchDecision entity,
+            String rawResponse,
+            long promptTokens,
+            long completionTokens) {}
+
+    private record OntologyNormalizationProviderResult(
+            OntologyMappingDecision entity,
             String rawResponse,
             long promptTokens,
             long completionTokens) {}

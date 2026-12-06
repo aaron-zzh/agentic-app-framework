@@ -31,7 +31,7 @@ class TrustedKnowledgeStoreSourceRefTest {
                             }
                             return org.mockito.Answers.RETURNS_DEFAULTS.answer(invocation);
                         });
-        var store = new TrustedKnowledgeStore(jdbc);
+        var store = new TrustedKnowledgeStore(jdbc, null);
 
         assertThat(
                         store.sourceRef(

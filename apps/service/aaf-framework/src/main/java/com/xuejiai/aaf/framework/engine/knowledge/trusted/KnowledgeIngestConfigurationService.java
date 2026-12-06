@@ -6,6 +6,8 @@ import org.springframework.stereotype.Component;
 
 import com.xuejiai.aaf.framework.engine.knowledge.graph.EntityExtractionPrompt;
 import com.xuejiai.aaf.framework.engine.knowledge.graph.EntityResolutionPrompt;
+import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyNormalizationPrompt;
+import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyProperties;
 import com.xuejiai.aaf.framework.intelligent.core.model.AiModelRepository;
 import com.xuejiai.aaf.framework.intelligent.core.model.CapabilityRoutingContext;
 import com.xuejiai.aaf.framework.intelligent.core.model.ModelPreference;
@@ -24,6 +26,10 @@ public class KnowledgeIngestConfigurationService {
     public static final String EXTRACTION_USER_PROMPT = "aaf.knowledge.fact-extraction.user";
     public static final String RESOLUTION_SYSTEM_PROMPT = "aaf.knowledge.entity-resolution.system";
     public static final String RESOLUTION_USER_PROMPT = "aaf.knowledge.entity-resolution.user";
+    public static final String ONTOLOGY_NORMALIZATION_SYSTEM_PROMPT =
+            "aaf.knowledge.ontology-normalization.system";
+    public static final String ONTOLOGY_NORMALIZATION_USER_PROMPT =
+            "aaf.knowledge.ontology-normalization.user";
     public static final String DOCUMENT_SUMMARY_SYSTEM_PROMPT =
             "aaf.knowledge.document-summary.system";
     public static final String DOCUMENT_SUMMARY_USER_PROMPT = "aaf.knowledge.document-summary.user";
@@ -33,12 +39,17 @@ public class KnowledgeIngestConfigurationService {
     private final PromptTemplateService promptTemplates;
     private final ModelPreferenceRepository preferenceRepository;
     private final AiModelRepository modelRepository;
+    private final OntologyProperties ontologyProperties;
 
     public Snapshot resolve() {
         var extractionSystem = promptTemplates.requirePublished(EXTRACTION_SYSTEM_PROMPT);
         var extractionUser = promptTemplates.requirePublished(EXTRACTION_USER_PROMPT);
         var resolutionSystem = promptTemplates.requirePublished(RESOLUTION_SYSTEM_PROMPT);
         var resolutionUser = promptTemplates.requirePublished(RESOLUTION_USER_PROMPT);
+        var normalizationSystem =
+                promptTemplates.requirePublished(ONTOLOGY_NORMALIZATION_SYSTEM_PROMPT);
+        var normalizationUser =
+                promptTemplates.requirePublished(ONTOLOGY_NORMALIZATION_USER_PROMPT);
         return new Snapshot(
                 extractionSystem,
                 extractionUser,
@@ -47,7 +58,13 @@ public class KnowledgeIngestConfigurationService {
                 resolutionSystem,
                 resolutionUser,
                 EntityResolutionPrompt.OUTPUT_CONTRACT_VERSION,
-                resolveSystemChatModel(CapabilityRoutingContext.CAP_KNOWLEDGE_ENTITY_RESOLUTION));
+                resolveSystemChatModel(CapabilityRoutingContext.CAP_KNOWLEDGE_ENTITY_RESOLUTION),
+                normalizationSystem,
+                normalizationUser,
+                OntologyNormalizationPrompt.OUTPUT_CONTRACT_VERSION,
+                ontologyProperties.autoMapMaxDistance()
+                        + "|"
+                        + ontologyProperties.judgeMaxDistance());
     }
 
     /**
@@ -91,6 +108,9 @@ public class KnowledgeIngestConfigurationService {
      * 入库配置快照。
      *
      * <p>指纹使用的摘要必须同时覆盖 system 与 user 两个模板——只取其一时，改动另一个不会让指纹失效，会导致复用陈旧的入库结果。
+     *
+     * @param ontologyNormalizationConfig 候选归一距离分档 {@code
+     *     autoMapMaxDistance|judgeMaxDistance}，计入指纹；归一模型复用 {@code entityResolutionModelId}
      */
     public record Snapshot(
             ResolvedPromptTemplate extractionSystem,
@@ -100,7 +120,11 @@ public class KnowledgeIngestConfigurationService {
             ResolvedPromptTemplate entityResolutionSystem,
             ResolvedPromptTemplate entityResolutionUser,
             String entityResolutionOutputContractVersion,
-            String entityResolutionModelId) {
+            String entityResolutionModelId,
+            ResolvedPromptTemplate ontologyNormalizationSystem,
+            ResolvedPromptTemplate ontologyNormalizationUser,
+            String ontologyNormalizationOutputContractVersion,
+            String ontologyNormalizationConfig) {
 
         /** 事实抽取 system + user 模板对的合并摘要。 */
         public String extractionPromptPairDigest() {
@@ -110,6 +134,16 @@ public class KnowledgeIngestConfigurationService {
         /** 实体归一 system + user 模板对的合并摘要。 */
         public String entityResolutionPromptPairDigest() {
             return pairDigest(entityResolutionSystem, entityResolutionUser);
+        }
+
+        /** 本体候选归一 system + user 模板对的合并摘要。 */
+        public String ontologyNormalizationPromptPairDigest() {
+            return pairDigest(ontologyNormalizationSystem, ontologyNormalizationUser);
+        }
+
+        /** 候选归一距离分档配置的摘要。 */
+        public String ontologyNormalizationConfigDigest() {
+            return TrustedKnowledgeStore.sha256(ontologyNormalizationConfig);
         }
 
         private static String pairDigest(

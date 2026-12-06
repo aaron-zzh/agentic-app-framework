@@ -135,6 +135,16 @@ aaf:
     document-import:
       # glTF 模型解析上限，与上传上限保持一致（二期 GltfImporter 使用）
       max-model-bytes: ${aaf.knowledge.model-max-size-bytes}
+    ontology:
+      # 生效实体类型 / 关系类型容量上限；达到后阻止自动生效与系统片段登记（AAF-122 D5）
+      max-active-entity-types: 64
+      max-active-relation-types: 96
+      # 候选自动生效阈值：出现次数 ≥ min-occurrences 且覆盖文档数 ≥ min(min-documents, 已发布文档数)（D3）
+      min-occurrences: 5
+      min-documents: 2
+      # 候选归一余弦距离：≤ auto-map-max-distance 直接映射，≤ judge-max-distance 送模型同义判断（D4）
+      auto-map-max-distance: 0.08
+      judge-max-distance: 0.20
   cors:
     allowed-origin-patterns:
       - ${AAF_WEB_ORIGIN:http://localhost:3000}

@@ -22,6 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.xuejiai.aaf.common.util.JsonUtils;
 import com.xuejiai.aaf.framework.engine.knowledge.chunker.DocumentChunk;
+import com.xuejiai.aaf.framework.engine.knowledge.graph.ExtractionContract;
+import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologySnapshot;
+import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyStore;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeSearchContracts.SourceFilters;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeSearchContracts.SourceRef;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeSearchContracts.Visibility;
@@ -34,14 +37,21 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class TrustedKnowledgeStore {
 
-    private static final String NORMALIZATION_VERSION = "v1";
-
-    /** 与 {@link #normalize(String)} 等价的实体类型规范化：空白折叠为单个空格、去首尾空格、小写。 */
-    private static final String NORMALIZED_ENTITY_TYPE_SQL =
-            "lower(btrim(regexp_replace(e.entity_type, '\\s+', ' ', 'g')))";
+    /** 实体键与事实键的公式版本，与 {@code KnowledgePipelineService.NORMALIZATION_VERSION} 同步。 */
+    private static final String NORMALIZATION_VERSION = "v2";
 
     private final JdbcTemplate jdbcTemplate;
+    private final OntologyStore ontologyStore;
 
+    /**
+     * 开始或复用入库代际。
+     *
+     * <p>新建 run 直接冻结调用方传入的快照（即计算 fingerprint 时读到的那一份），不再读取当前版本；复用 run 时按 run 记录的 {@code
+     * ontology_version_id} 加载快照，并断言与传入快照版本一致（fingerprint 含快照摘要，命中即同版本）。
+     *
+     * @param snapshot 管道计算 fingerprint 时读取的本体快照
+     * @param contract 由 {@code snapshot} 构建的抽取契约
+     */
     @Transactional
     public RunContext beginRun(
             Long knowledgeBaseId,
@@ -52,7 +62,16 @@ public class TrustedKnowledgeStore {
             String parserVersion,
             String chunkDigest,
             KnowledgeIngestConfigurationService.Snapshot configuration,
+            OntologySnapshot snapshot,
+            ExtractionContract contract,
             String embeddingModelId) {
+        if (!knowledgeBaseId.equals(snapshot.knowledgeBaseId())) {
+            throw new IllegalArgumentException(
+                    "本体快照不属于该知识库: " + snapshot.knowledgeBaseId() + " ≠ " + knowledgeBaseId);
+        }
+        if (contract.ontology() != snapshot) {
+            throw new IllegalArgumentException("抽取契约必须由传入的本体快照构建");
+        }
         var source =
                 jdbcTemplate.queryForObject(
                         """
@@ -79,6 +98,17 @@ public class TrustedKnowledgeStore {
         var existing = findRun(documentId, fingerprint);
         if (existing.isPresent()) {
             var run = existing.get();
+            var frozen = ontologyStore.snapshot(run.ontologyVersionId());
+            if (!frozen.versionId().equals(snapshot.versionId())) {
+                throw new IllegalStateException(
+                        "复用 run 冻结的本体版本与本次快照不一致: run="
+                                + run.runId()
+                                + ", frozen="
+                                + frozen.versionId()
+                                + ", current="
+                                + snapshot.versionId());
+            }
+            var frozenContract = ExtractionContract.forOntology(frozen);
             if ("FAILED".equals(run.status())) {
                 var fencingToken = source.ingestFence() + 1;
                 jdbcTemplate.update(
@@ -95,9 +125,10 @@ public class TrustedKnowledgeStore {
                         source.activeRunId(),
                         fencingToken,
                         run.runId());
-                return run.context(source.activeRunId(), fencingToken, "PROCESSING");
+                return run.context(
+                        source.activeRunId(), fencingToken, "PROCESSING", frozenContract);
             }
-            return run.context();
+            return run.context(frozenContract);
         }
 
         var payer = source.uploadedBy() != null ? source.uploadedBy() : source.ownerId();
@@ -130,8 +161,16 @@ public class TrustedKnowledgeStore {
                      entity_resolution_user_prompt_snapshot, entity_resolution_user_prompt_digest, entity_resolution_user_prompt_version,
                      entity_resolution_output_contract_version, entity_resolution_model_id,
                      normalization_version, embedding_model_id,
+                     ontology_version_id, ontology_snapshot_digest,
+                     ontology_normalization_prompt_snapshot, ontology_normalization_prompt_digest,
+                     ontology_normalization_prompt_version,
+                     ontology_normalization_user_prompt_snapshot,
+                     ontology_normalization_user_prompt_digest,
+                     ontology_normalization_user_prompt_version,
+                     ontology_normalization_output_contract_version,
                      expected_active_run_id, fencing_token)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'PROCESSING', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'PROCESSING', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 runId,
                 knowledgeBaseId,
@@ -160,6 +199,15 @@ public class TrustedKnowledgeStore {
                 configuration.entityResolutionModelId(),
                 NORMALIZATION_VERSION,
                 embeddingModelId,
+                snapshot.versionId(),
+                snapshot.digest(),
+                configuration.ontologyNormalizationSystem().content(),
+                configuration.ontologyNormalizationSystem().sha256(),
+                configuration.ontologyNormalizationSystem().version(),
+                configuration.ontologyNormalizationUser().content(),
+                configuration.ontologyNormalizationUser().sha256(),
+                configuration.ontologyNormalizationUser().version(),
+                configuration.ontologyNormalizationOutputContractVersion(),
                 source.activeRunId(),
                 fencingToken);
         jdbcTemplate.update(
@@ -190,7 +238,16 @@ public class TrustedKnowledgeStore {
                 configuration.entityResolutionUser().sha256(),
                 configuration.entityResolutionUser().version(),
                 configuration.entityResolutionOutputContractVersion(),
-                configuration.entityResolutionModelId());
+                configuration.entityResolutionModelId(),
+                configuration.ontologyNormalizationSystem().content(),
+                configuration.ontologyNormalizationSystem().sha256(),
+                configuration.ontologyNormalizationSystem().version(),
+                configuration.ontologyNormalizationUser().content(),
+                configuration.ontologyNormalizationUser().sha256(),
+                configuration.ontologyNormalizationUser().version(),
+                configuration.ontologyNormalizationOutputContractVersion(),
+                snapshot,
+                contract);
     }
 
     private Optional<StoredRun> findRun(Long documentId, String fingerprint) {
@@ -209,7 +266,14 @@ public class TrustedKnowledgeStore {
                                r.entity_resolution_user_prompt_digest,
                                r.entity_resolution_user_prompt_version,
                                r.entity_resolution_output_contract_version,
-                               r.entity_resolution_model_id
+                               r.entity_resolution_model_id, r.ontology_version_id,
+                               r.ontology_normalization_prompt_snapshot,
+                               r.ontology_normalization_prompt_digest,
+                               r.ontology_normalization_prompt_version,
+                               r.ontology_normalization_user_prompt_snapshot,
+                               r.ontology_normalization_user_prompt_digest,
+                               r.ontology_normalization_user_prompt_version,
+                               r.ontology_normalization_output_contract_version
                         FROM ai_knowledge_ingest_run r
                         JOIN ai_knowledge_document d ON d.id = r.document_id
                         WHERE r.document_id = ? AND r.ingest_fingerprint = ?
@@ -241,7 +305,15 @@ public class TrustedKnowledgeStore {
                                         rs.getString(22),
                                         rs.getInt(23),
                                         rs.getString(24),
-                                        rs.getString(25)),
+                                        rs.getString(25),
+                                        rs.getObject(26, UUID.class),
+                                        rs.getString(27),
+                                        rs.getString(28),
+                                        rs.getInt(29),
+                                        rs.getString(30),
+                                        rs.getString(31),
+                                        rs.getInt(32),
+                                        rs.getString(33)),
                         documentId,
                         fingerprint)
                 .stream()
@@ -302,52 +374,47 @@ public class TrustedKnowledgeStore {
         return List.copyOf(stored);
     }
 
-    /**
-     * 按规范化别名与规范化类型精确匹配实体，同名不同类型的实体不会命中。
-     *
-     * @param normalizedType 按 {@link #normalize(String)} 规范化后的实体类型
-     */
+    /** 按规范化别名与实体类型 ID 精确匹配实体，同名不同类型的实体不会命中。 */
     public List<EntityCandidate> findExactEntities(
-            Long knowledgeBaseId, String normalizedAlias, String normalizedType) {
+            Long knowledgeBaseId, String normalizedAlias, UUID entityTypeId) {
         return jdbcTemplate.query(
                 """
-                SELECT e.id, e.canonical_name, e.entity_type, e.description
+                SELECT e.id, e.canonical_name, e.entity_type_id, t.code, e.description
                 FROM ai_knowledge_entity_alias a
                 JOIN ai_knowledge_entity e ON e.id = a.entity_id AND e.merged_into_id IS NULL
+                JOIN ai_knowledge_entity_type t ON t.id = e.entity_type_id
                 WHERE a.knowledge_base_id = ? AND a.normalized_alias = ?
-                  AND %s = ?
+                  AND e.entity_type_id = ?
                 ORDER BY a.confidence DESC, a.entity_id
-                """
-                        .formatted(NORMALIZED_ENTITY_TYPE_SQL),
+                """,
                 (rs, rowNum) ->
                         new EntityCandidate(
                                 rs.getObject(1, UUID.class),
                                 rs.getString(2),
-                                rs.getString(3),
-                                rs.getString(4)),
+                                rs.getObject(3, UUID.class),
+                                rs.getString(4),
+                                rs.getString(5)),
                 knowledgeBaseId,
                 normalizedAlias,
-                normalizedType);
+                entityTypeId);
     }
 
     /**
      * 按向量距离与名称包含关系召回同类型消歧候选。
      *
-     * <p>只召回规范化类型一致的实体；名称包含命中的候选始终保留；仅靠向量召回的候选需余弦距离不超过 {@code maxDistance}，避免明显无关实体进入大模型消歧。
-     *
-     * @param normalizedType 按 {@link #normalize(String)} 规范化后的实体类型
+     * <p>只召回实体类型 ID 一致的实体；名称包含命中的候选始终保留；仅靠向量召回的候选需余弦距离不超过 {@code maxDistance}，避免明显无关实体进入大模型消歧。
      */
     public List<ScoredEntityCandidate> findEntityCandidates(
             Long knowledgeBaseId,
             String normalizedAlias,
-            String normalizedType,
+            UUID entityTypeId,
             float[] mentionEmbedding,
             double maxDistance,
             int limit) {
         return jdbcTemplate.query(
                 """
                 WITH scored AS (
-                    SELECT e.id, e.canonical_name, e.entity_type, e.description,
+                    SELECT e.id, e.canonical_name, e.entity_type_id, e.description,
                            MIN(CASE WHEN vector.entity_id IS NULL THEN 2.0
                                     ELSE vector.embedding <=> CAST(? AS vector) END) AS distance,
                            bool_or(lower(e.canonical_name) LIKE ?
@@ -356,59 +423,71 @@ public class TrustedKnowledgeStore {
                     LEFT JOIN ai_knowledge_entity_alias a ON a.entity_id = e.id
                     LEFT JOIN ai_knowledge_entity_embedding vector ON vector.entity_id = e.id
                     WHERE e.knowledge_base_id = ? AND e.merged_into_id IS NULL
-                      AND %s = ?
-                    GROUP BY e.id, e.canonical_name, e.entity_type, e.description
+                      AND e.entity_type_id = ?
+                    GROUP BY e.id, e.canonical_name, e.entity_type_id, e.description
                 )
-                SELECT id, canonical_name, entity_type, description, distance
-                FROM scored
-                WHERE lexical OR distance <= ?
-                ORDER BY distance, canonical_name, id
+                SELECT s.id, s.canonical_name, s.entity_type_id, t.code, s.description, s.distance
+                FROM scored s
+                JOIN ai_knowledge_entity_type t ON t.id = s.entity_type_id
+                WHERE s.lexical OR s.distance <= ?
+                ORDER BY s.distance, s.canonical_name, s.id
                 LIMIT ?
-                """
-                        .formatted(NORMALIZED_ENTITY_TYPE_SQL),
+                """,
                 (rs, rowNum) ->
                         new ScoredEntityCandidate(
                                 new EntityCandidate(
                                         rs.getObject(1, UUID.class),
                                         rs.getString(2),
-                                        rs.getString(3),
-                                        rs.getString(4)),
-                                rs.getDouble(5)),
+                                        rs.getObject(3, UUID.class),
+                                        rs.getString(4),
+                                        rs.getString(5)),
+                                rs.getDouble(6)),
                 vector(mentionEmbedding),
                 "%" + normalizedAlias + "%",
                 "%" + normalizedAlias + "%",
                 knowledgeBaseId,
-                normalizedType,
+                entityTypeId,
                 maxDistance,
                 limit);
     }
 
+    /**
+     * 新建实体或命中同类型同别名的已有实体。
+     *
+     * <p>{@code entity_key = sha256("v2|" + entityTypeId + "|" + normalizedAlias)}。{@code typeCandidateId}
+     * 为以回退类型写入时关联的实体类型候选，已有实体未关联候选时补写。
+     */
     @Transactional
     public UUID createOrAliasEntity(
             Long knowledgeBaseId,
             UUID runId,
             String name,
-            String type,
+            UUID entityTypeId,
+            UUID typeCandidateId,
             String description,
             String normalizedAlias,
             boolean review) {
-        var key = sha256(NORMALIZATION_VERSION + "|" + normalize(type) + "|" + normalizedAlias);
+        Objects.requireNonNull(entityTypeId, "entityTypeId 不能为空");
+        var key = sha256(NORMALIZATION_VERSION + "|" + entityTypeId + "|" + normalizedAlias);
         var entityId =
                 jdbcTemplate.queryForObject(
                         """
                         INSERT INTO ai_knowledge_entity
-                            (knowledge_base_id, canonical_name, entity_type, entity_key,
-                             description, review_status)
-                        VALUES (?, ?, ?, ?, ?, ?)
+                            (knowledge_base_id, canonical_name, entity_type_id, type_candidate_id,
+                             entity_key, description, review_status)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT (knowledge_base_id, entity_key) DO UPDATE SET
                             description = COALESCE(ai_knowledge_entity.description, EXCLUDED.description),
+                            type_candidate_id = COALESCE(
+                                ai_knowledge_entity.type_candidate_id, EXCLUDED.type_candidate_id),
                             updated_at = CURRENT_TIMESTAMP
                         RETURNING id
                         """,
                         UUID.class,
                         knowledgeBaseId,
                         name,
-                        type,
+                        entityTypeId,
+                        typeCandidateId,
                         key,
                         description,
                         review ? "REVIEW" : "RESOLVED");
@@ -427,11 +506,17 @@ public class TrustedKnowledgeStore {
         return Objects.requireNonNull(entityId);
     }
 
+    /**
+     * 写入实体客体事实与断言。
+     *
+     * <p>已归类：{@code fact_key = sha256("v2|" + subjectId + "|R:" + relationTypeId + "|ENTITY|" + objectId)}；未归类以
+     * {@code "U:" + normalize(predicate)} 代替关系段。对称关系的主客体顺序由调用方在写入前规范化。
+     */
     @Transactional
     public PersistedFact persistFact(
             RunContext run,
             UUID subjectId,
-            String predicate,
+            FactRelation relation,
             UUID objectId,
             double confidence,
             UUID focusChunkId,
@@ -440,32 +525,29 @@ public class TrustedKnowledgeStore {
             int endOffset,
             List<UUID> contextChunkIds,
             FactAssertion assertion) {
-        var normalizedPredicate = normalize(predicate);
-        var factKey =
-                sha256(
-                        NORMALIZATION_VERSION
-                                + "|"
-                                + subjectId
-                                + "|"
-                                + normalizedPredicate
-                                + "|ENTITY|"
-                                + objectId);
+        var factKey = factKey(subjectId, relation, "ENTITY", objectId.toString());
         var factId =
                 jdbcTemplate.queryForObject(
                         """
                         INSERT INTO ai_knowledge_fact
-                            (knowledge_base_id, subject_entity_id, predicate, object_kind,
+                            (knowledge_base_id, subject_entity_id, predicate_text, relation_type_id,
+                             relation_candidate_id, classification, object_kind,
                              object_entity_id, fact_key, confidence)
-                        VALUES (?, ?, ?, 'ENTITY', ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, 'ENTITY', ?, ?, ?)
                         ON CONFLICT (knowledge_base_id, fact_key) DO UPDATE SET
                             confidence = GREATEST(ai_knowledge_fact.confidence, EXCLUDED.confidence),
+                            relation_candidate_id = COALESCE(
+                                ai_knowledge_fact.relation_candidate_id, EXCLUDED.relation_candidate_id),
                             updated_at = CURRENT_TIMESTAMP
                         RETURNING id
                         """,
                         UUID.class,
                         run.knowledgeBaseId(),
                         subjectId,
-                        predicate.trim(),
+                        relation.predicateText(),
+                        relation.relationTypeId(),
+                        relation.relationCandidateId(),
+                        relation.classification(),
                         objectId,
                         factKey,
                         confidence);
@@ -473,6 +555,7 @@ public class TrustedKnowledgeStore {
                 run,
                 Objects.requireNonNull(factId),
                 factKey,
+                relation,
                 confidence,
                 focusChunkId,
                 quote,
@@ -482,11 +565,12 @@ public class TrustedKnowledgeStore {
                 assertion);
     }
 
+    /** 写入字面值客体事实与断言；键公式同 {@link #persistFact}，客体段为 {@code normalize(literal)}。 */
     @Transactional
     public PersistedFact persistLiteralFact(
             RunContext run,
             UUID subjectId,
-            String predicate,
+            FactRelation relation,
             String literal,
             double confidence,
             UUID focusChunkId,
@@ -495,33 +579,29 @@ public class TrustedKnowledgeStore {
             int endOffset,
             List<UUID> contextChunkIds,
             FactAssertion assertion) {
-        var normalizedPredicate = normalize(predicate);
-        var normalizedLiteral = normalize(literal);
-        var factKey =
-                sha256(
-                        NORMALIZATION_VERSION
-                                + "|"
-                                + subjectId
-                                + "|"
-                                + normalizedPredicate
-                                + "|LITERAL|"
-                                + normalizedLiteral);
+        var factKey = factKey(subjectId, relation, "LITERAL", normalize(literal));
         var factId =
                 jdbcTemplate.queryForObject(
                         """
                         INSERT INTO ai_knowledge_fact
-                            (knowledge_base_id, subject_entity_id, predicate, object_kind,
+                            (knowledge_base_id, subject_entity_id, predicate_text, relation_type_id,
+                             relation_candidate_id, classification, object_kind,
                              object_literal, fact_key, confidence)
-                        VALUES (?, ?, ?, 'LITERAL', ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, 'LITERAL', ?, ?, ?)
                         ON CONFLICT (knowledge_base_id, fact_key) DO UPDATE SET
                             confidence = GREATEST(ai_knowledge_fact.confidence, EXCLUDED.confidence),
+                            relation_candidate_id = COALESCE(
+                                ai_knowledge_fact.relation_candidate_id, EXCLUDED.relation_candidate_id),
                             updated_at = CURRENT_TIMESTAMP
                         RETURNING id
                         """,
                         UUID.class,
                         run.knowledgeBaseId(),
                         subjectId,
-                        predicate.trim(),
+                        relation.predicateText(),
+                        relation.relationTypeId(),
+                        relation.relationCandidateId(),
+                        relation.classification(),
                         literal.trim(),
                         factKey,
                         confidence);
@@ -529,6 +609,7 @@ public class TrustedKnowledgeStore {
                 run,
                 Objects.requireNonNull(factId),
                 factKey,
+                relation,
                 confidence,
                 focusChunkId,
                 quote,
@@ -538,10 +619,29 @@ public class TrustedKnowledgeStore {
                 assertion);
     }
 
+    private static String factKey(
+            UUID subjectId, FactRelation relation, String objectKind, String objectRef) {
+        var relationPart =
+                relation.relationTypeId() != null
+                        ? "R:" + relation.relationTypeId()
+                        : "U:" + relation.predicateText();
+        return sha256(
+                NORMALIZATION_VERSION
+                        + "|"
+                        + subjectId
+                        + "|"
+                        + relationPart
+                        + "|"
+                        + objectKind
+                        + "|"
+                        + objectRef);
+    }
+
     private PersistedFact persistEvidence(
             RunContext run,
             UUID factId,
             String factKey,
+            FactRelation relation,
             double confidence,
             UUID focusChunkId,
             String quote,
@@ -550,6 +650,7 @@ public class TrustedKnowledgeStore {
             List<UUID> contextChunkIds,
             FactAssertion assertion) {
         Objects.requireNonNull(assertion, "assertion 不能为空");
+        var ontology = Objects.requireNonNull(run.ontology(), "入库代际未冻结本体快照");
         var quoteHash = sha256(quote + "|" + startOffset + "|" + endOffset);
         var evidenceId =
                 jdbcTemplate.queryForObject(
@@ -582,8 +683,8 @@ public class TrustedKnowledgeStore {
                 """
                 INSERT INTO ai_knowledge_fact_evidence
                     (fact_id, evidence_id, knowledge_base_id, extract_confidence,
-                     valid_at, invalid_at, attributes)
-                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb))
+                     valid_at, invalid_at, attributes, ontology_version_id, raw_predicate)
+                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?)
                 ON CONFLICT (fact_id, evidence_id) DO UPDATE SET
                     extract_confidence = GREATEST(
                         ai_knowledge_fact_evidence.extract_confidence,
@@ -598,7 +699,18 @@ public class TrustedKnowledgeStore {
                 confidence,
                 assertion.validAt(),
                 assertion.invalidAt(),
-                JsonUtils.toJsonString(assertion.attributes()));
+                JsonUtils.toJsonString(assertion.attributes()),
+                ontology.versionId(),
+                relation.rawPredicate());
+        // 候选支持行与断言同一事务写入；计数在演进时按支持行实时聚合
+        for (var candidateId : relation.supportCandidateIds()) {
+            ontologyStore.insertCandidateSupport(
+                    candidateId,
+                    evidenceId,
+                    run.knowledgeBaseId(),
+                    run.runId(),
+                    run.documentId());
+        }
         return new PersistedFact(
                 Objects.requireNonNull(factId), Objects.requireNonNull(evidenceId), factKey);
     }
@@ -1218,6 +1330,7 @@ public class TrustedKnowledgeStore {
                 JOIN ai_knowledge_document d ON d.active_run_id = e.run_id AND d.deleted = false
                 JOIN ai_knowledge_chunk ec ON ec.stable_id = e.focus_chunk_id AND ec.enabled
                 WHERE b.stable_id = ?
+                  AND f.object_kind = 'ENTITY' AND f.classification = 'CLASSIFIED'
                   AND assertion.recorded_at IS NOT NULL
                   AND assertion.expired_at IS NULL
                   AND (assertion.valid_at IS NULL
@@ -1259,30 +1372,34 @@ public class TrustedKnowledgeStore {
         return jdbcTemplate
                 .query(
                         """
-                        SELECT f.id, f.fact_key, b.stable_id, f.predicate, f.confidence,
-
-                               s.id, s.canonical_name, s.entity_type, s.description,
-                               o.id, o.canonical_name, o.entity_type, o.description,
+                        SELECT f.id, f.fact_key, b.stable_id, r.display_name, f.confidence,
+                               s.id, s.canonical_name, st.code, s.description,
+                               o.id, o.canonical_name, ot.code, o.description,
                                array_agg(DISTINCT e.id),
                                array_agg(DISTINCT d.source_type),
                                array_remove(array_agg(DISTINCT d.source_key), NULL),
-                               array_agg(DISTINCT d.stable_id)
+                               array_agg(DISTINCT d.stable_id),
+                               r.id, r.code, st.id, st.display_name, ot.id, ot.display_name
                         FROM ai_knowledge_fact f
                         JOIN ai_knowledge_base b ON b.id = f.knowledge_base_id
+                        JOIN ai_knowledge_relation_type r ON r.id = f.relation_type_id
                         JOIN ai_knowledge_entity s ON s.id = f.subject_entity_id
+                        JOIN ai_knowledge_entity_type st ON st.id = s.entity_type_id
                         JOIN ai_knowledge_entity o ON o.id = f.object_entity_id
+                        JOIN ai_knowledge_entity_type ot ON ot.id = o.entity_type_id
                         JOIN ai_knowledge_fact_evidence assertion ON assertion.fact_id = f.id
                         JOIN ai_knowledge_evidence e ON e.id = assertion.evidence_id
                         JOIN ai_knowledge_document d ON d.active_run_id = e.run_id AND d.deleted = false
                         JOIN ai_knowledge_chunk ec ON ec.stable_id = e.focus_chunk_id AND ec.enabled
                         WHERE f.id = ? AND f.object_kind = 'ENTITY'
+                          AND f.classification = 'CLASSIFIED'
                           AND assertion.recorded_at IS NOT NULL
                           AND assertion.expired_at IS NULL
                           AND (assertion.valid_at IS NULL
                                OR assertion.valid_at <= CURRENT_TIMESTAMP)
                           AND (assertion.invalid_at IS NULL
                                OR assertion.invalid_at > CURRENT_TIMESTAMP)
-                        GROUP BY f.id, b.stable_id, s.id, o.id
+                        GROUP BY f.id, b.stable_id, r.id, s.id, st.id, o.id, ot.id
                         """,
                         (rs, rowNum) -> mapFactProjection(rs),
                         factId)
@@ -1306,6 +1423,7 @@ public class TrustedKnowledgeStore {
                             JOIN ai_knowledge_chunk ec
                               ON ec.stable_id = e.focus_chunk_id AND ec.enabled
                             WHERE b.stable_id = ? AND f.object_kind = 'ENTITY'
+                              AND f.classification = 'CLASSIFIED'
                               AND assertion.recorded_at IS NOT NULL
                               AND assertion.expired_at IS NULL
                               AND (assertion.valid_at IS NULL
@@ -1323,6 +1441,7 @@ public class TrustedKnowledgeStore {
                             JOIN ai_knowledge_chunk ec
                               ON ec.stable_id = e.focus_chunk_id AND ec.enabled
                             WHERE b.stable_id = ? AND f.object_kind = 'ENTITY'
+                              AND f.classification = 'CLASSIFIED'
                               AND assertion.recorded_at IS NOT NULL
                               AND assertion.expired_at IS NULL
                               AND (assertion.valid_at IS NULL
@@ -1753,16 +1872,22 @@ public class TrustedKnowledgeStore {
                 rs.getString(2),
                 rs.getObject(3, UUID.class),
                 rs.getString(4),
+                rs.getObject(18, UUID.class),
+                rs.getString(19),
                 rs.getDouble(5),
                 new ProjectedEntity(
                         rs.getObject(6, UUID.class),
                         rs.getString(7),
+                        rs.getObject(20, UUID.class),
                         rs.getString(8),
+                        rs.getString(21),
                         rs.getString(9)),
                 new ProjectedEntity(
                         rs.getObject(10, UUID.class),
                         rs.getString(11),
+                        rs.getObject(22, UUID.class),
                         rs.getString(12),
+                        rs.getString(23),
                         rs.getString(13)),
                 uuidSet(rs.getArray(14)),
                 stringSet(rs.getArray(15)),
@@ -1912,12 +2037,24 @@ public class TrustedKnowledgeStore {
             String entityResolutionUserPromptDigest,
             int entityResolutionUserPromptVersion,
             String entityResolutionOutputContractVersion,
-            String entityResolutionModelId) {
-        RunContext context() {
-            return context(expectedActiveRunId, fencingToken, status);
+            String entityResolutionModelId,
+            UUID ontologyVersionId,
+            String ontologyNormalizationSystemPrompt,
+            String ontologyNormalizationPromptDigest,
+            int ontologyNormalizationPromptVersion,
+            String ontologyNormalizationUserPrompt,
+            String ontologyNormalizationUserPromptDigest,
+            int ontologyNormalizationUserPromptVersion,
+            String ontologyNormalizationOutputContractVersion) {
+        RunContext context(ExtractionContract contract) {
+            return context(expectedActiveRunId, fencingToken, status, contract);
         }
 
-        RunContext context(UUID expectedActiveRun, long fence, String currentStatus) {
+        RunContext context(
+                UUID expectedActiveRun,
+                long fence,
+                String currentStatus,
+                ExtractionContract contract) {
             return new RunContext(
                     runId,
                     runNo,
@@ -1942,7 +2079,16 @@ public class TrustedKnowledgeStore {
                     entityResolutionUserPromptDigest,
                     entityResolutionUserPromptVersion,
                     entityResolutionOutputContractVersion,
-                    entityResolutionModelId);
+                    entityResolutionModelId,
+                    ontologyNormalizationSystemPrompt,
+                    ontologyNormalizationPromptDigest,
+                    ontologyNormalizationPromptVersion,
+                    ontologyNormalizationUserPrompt,
+                    ontologyNormalizationUserPromptDigest,
+                    ontologyNormalizationUserPromptVersion,
+                    ontologyNormalizationOutputContractVersion,
+                    contract.ontology(),
+                    contract);
         }
     }
 
@@ -1950,6 +2096,15 @@ public class TrustedKnowledgeStore {
 
     private record RevokedSource(Long knowledgeBaseId, UUID activeRunId) {}
 
+    /**
+     * 入库代际上下文。
+     *
+     * <p>{@code ontology} 是 run 冻结的本体快照，{@code extractionContract}
+     * 由同一快照构建；块抽取、候选归一与实例写入只使用二者，不读取当前版本。 向量重建构造的上下文不做抽取，本体相关字段为 null，抽取时拒绝执行。
+     *
+     * @param ontology run 冻结的本体快照
+     * @param extractionContract 由 {@code ontology} 构建的抽取契约
+     */
     public record RunContext(
             UUID runId,
             long runNo,
@@ -1974,7 +2129,23 @@ public class TrustedKnowledgeStore {
             String entityResolutionUserPromptDigest,
             int entityResolutionUserPromptVersion,
             String entityResolutionOutputContractVersion,
-            String entityResolutionModelId) {}
+            String entityResolutionModelId,
+            String ontologyNormalizationSystemPrompt,
+            String ontologyNormalizationPromptDigest,
+            int ontologyNormalizationPromptVersion,
+            String ontologyNormalizationUserPrompt,
+            String ontologyNormalizationUserPromptDigest,
+            int ontologyNormalizationUserPromptVersion,
+            String ontologyNormalizationOutputContractVersion,
+            OntologySnapshot ontology,
+            ExtractionContract extractionContract) {
+
+        public RunContext {
+            if (extractionContract != null && extractionContract.ontology() != ontology) {
+                throw new IllegalArgumentException("抽取契约必须由 run 冻结的本体快照构建");
+            }
+        }
+    }
 
     /** 文档分块只读视图。 */
     public record DocumentChunkView(
@@ -1994,7 +2165,42 @@ public class TrustedKnowledgeStore {
             int tokenCount,
             Map<String, Object> metadata) {}
 
-    public record EntityCandidate(UUID id, String name, String type, String description) {}
+    /** 消歧候选；{@code typeCode} 仅用于大模型判定与日志，比较类型一律用 {@code typeId}。 */
+    public record EntityCandidate(
+            UUID id, String name, UUID typeId, String typeCode, String description) {}
+
+    /**
+     * 事实的关系归类与断言写法。
+     *
+     * @param relationTypeId 已归类时为 run 冻结快照中的生效关系类型 ID；未归类为 null
+     * @param relationCandidateId 未归类事实关联的 OBSERVING 关系候选，可为 null
+     * @param rawPredicate 模型给出的 predicate，写入断言 {@code raw_predicate}
+     * @param supportCandidateIds 本条断言支持的 OBSERVING 候选（类型候选与关系候选），写入候选支持行
+     */
+    public record FactRelation(
+            UUID relationTypeId,
+            UUID relationCandidateId,
+            String rawPredicate,
+            Set<UUID> supportCandidateIds) {
+
+        public FactRelation {
+            rawPredicate = Objects.requireNonNull(rawPredicate, "rawPredicate 不能为空").trim();
+            if (relationTypeId != null && relationCandidateId != null) {
+                throw new IllegalArgumentException("已归类事实不关联关系候选");
+            }
+            supportCandidateIds =
+                    supportCandidateIds == null ? Set.of() : Set.copyOf(supportCandidateIds);
+        }
+
+        /** 规范化后的代表写法：未归类事实的去重键与展示值。 */
+        public String predicateText() {
+            return normalize(rawPredicate);
+        }
+
+        public String classification() {
+            return relationTypeId != null ? "CLASSIFIED" : "UNCLASSIFIED";
+        }
+    }
 
     /** 带余弦距离的消歧候选；仅名称命中、无向量的候选距离为 2.0。 */
     public record ScoredEntityCandidate(EntityCandidate candidate, double distance) {}
@@ -2020,13 +2226,18 @@ public class TrustedKnowledgeStore {
 
     public record GraphCandidate(UUID chunkId, String content, UUID factId, UUID evidenceId) {}
 
-    public record ProjectedEntity(UUID id, String name, String type, String description) {}
+    /** 投影端实体：{@code type} 为类型编码，{@code typeName} 为类型显示名。 */
+    public record ProjectedEntity(
+            UUID id, String name, UUID typeId, String type, String typeName, String description) {}
 
+    /** 已归类事实的投影：{@code predicate} 为关系类型显示名，{@code relationCode} 为关系类型编码。 */
     public record FactProjection(
             UUID factId,
             String factKey,
             UUID knowledgeBaseId,
             String predicate,
+            UUID relationTypeId,
+            String relationCode,
             double confidence,
             ProjectedEntity subject,
             ProjectedEntity object,

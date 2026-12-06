@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -16,6 +17,7 @@ import com.xuejiai.aaf.common.util.JsonUtils;
 import com.xuejiai.aaf.framework.engine.knowledge.embedding.EmbeddingProperties;
 import com.xuejiai.aaf.framework.engine.knowledge.embedding.EmbeddingService;
 import com.xuejiai.aaf.framework.engine.knowledge.graph.EntityResolutionPrompt;
+import com.xuejiai.aaf.framework.engine.knowledge.graph.ExtractionOrigin;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.TrustedKnowledgeStore.EntityCandidate;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.TrustedKnowledgeStore.RunContext;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.TrustedKnowledgeStore.ScoredEntityCandidate;
@@ -28,7 +30,7 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 文档级批量实体消歧器。
  *
- * <p>流程：同一文档内按「规范化类型 + 名称」去重 → 同类型精确别名命中直接复用 → 其余 mention 一次批量向量化 → 按向量距离分档（无候选新建、 高相似同类型自动关联）→
+ * <p>流程：同一文档内按「实体类型 ID + 规范化名称」去重 → 同类型精确别名命中直接复用 → 其余 mention 一次批量向量化 → 按向量距离分档（无候选新建、 高相似同类型自动关联）→
  * 仅中间区间分批交给大模型判定。
  *
  * <p>确定性决策按顺序即时落库，后续 mention 可召回前面新建的实体；同一批大模型判定的 mention 之间互不可见。
@@ -40,8 +42,6 @@ import lombok.extern.slf4j.Slf4j;
 public class IncrementalEntityResolver {
 
     private static final int CANDIDATE_LIMIT = 5;
-
-    private static final String DEFAULT_ENTITY_TYPE = "Concept";
 
     private final TrustedKnowledgeStore store;
     private final DashScopeStructuredOutputClient structuredOutputClient;
@@ -64,6 +64,10 @@ public class IncrementalEntityResolver {
         }
         var unique = new LinkedHashMap<MentionKey, EntityMention>();
         for (var mention : mentions) {
+            if (mention.origin() != ExtractionOrigin.LLM) {
+                // 确定性提及的精确分支由 #12222 接入，未接入前拒绝执行，避免误走向量与大模型消歧
+                throw new IllegalStateException("暂不支持的实体提及来源: " + mention.origin());
+            }
             var key = MentionKey.of(mention);
             if (key.normalizedAlias().isBlank()) {
                 log.warn(
@@ -84,7 +88,7 @@ public class IncrementalEntityResolver {
                     store.findExactEntities(
                             run.knowledgeBaseId(),
                             entry.getKey().normalizedAlias(),
-                            entry.getKey().normalizedType());
+                            entry.getKey().entityTypeId());
             if (exact.size() == 1) {
                 resolved.put(entry.getKey(), exact.getFirst().id());
             } else if (exact.size() > 1) {
@@ -103,7 +107,7 @@ public class IncrementalEntityResolver {
             // 前面的 mention 可能已新建同名同类型实体，先复查精确别名
             var exact =
                     store.findExactEntities(
-                            run.knowledgeBaseId(), key.normalizedAlias(), key.normalizedType());
+                            run.knowledgeBaseId(), key.normalizedAlias(), key.entityTypeId());
             if (exact.size() == 1) {
                 resolved.put(key, exact.getFirst().id());
                 continue;
@@ -116,7 +120,7 @@ public class IncrementalEntityResolver {
                     store.findEntityCandidates(
                             run.knowledgeBaseId(),
                             key.normalizedAlias(),
-                            key.normalizedType(),
+                            key.entityTypeId(),
                             embedding,
                             resolutionProperties.candidateMaxDistance(),
                             CANDIDATE_LIMIT);
@@ -217,8 +221,12 @@ public class IncrementalEntityResolver {
             // 有序 Map 保证序列化稳定，计量输入摘要可幂等复用
             var item = new LinkedHashMap<String, Object>();
             item.put("key", itemKey);
-            item.put("mention", pending.mention());
-            item.put("candidates", pending.candidates());
+            item.put("mention", mentionPayload(pending.mention()));
+            item.put(
+                    "candidates",
+                    pending.candidates().stream()
+                            .map(IncrementalEntityResolver::candidatePayload)
+                            .toList());
             items.add(item);
         }
         KnowledgeAiMeter.EntityResolutionBatchDecision output;
@@ -386,15 +394,25 @@ public class IncrementalEntityResolver {
     }
 
     private boolean sameType(EntityMention mention, EntityCandidate candidate) {
-        return TrustedKnowledgeStore.normalize(candidate.type())
-                .equals(TrustedKnowledgeStore.normalize(entityType(mention)));
+        return mention.entityTypeId().equals(candidate.typeId());
     }
 
-    /** 实体实际写入的类型；类型为空时回退为 Concept，匹配键与写入值保持一致。 */
-    private static String entityType(EntityMention mention) {
-        return mention.type() == null || mention.type().isBlank()
-                ? DEFAULT_ENTITY_TYPE
-                : mention.type();
+    /** 大模型判定只需名称、类型编码与描述，不暴露类型 ID 与来源。 */
+    private static Map<String, Object> mentionPayload(EntityMention mention) {
+        var payload = new LinkedHashMap<String, Object>();
+        payload.put("name", mention.name());
+        payload.put("type", mention.entityTypeCode());
+        payload.put("description", mention.description());
+        return payload;
+    }
+
+    private static Map<String, Object> candidatePayload(EntityCandidate candidate) {
+        var payload = new LinkedHashMap<String, Object>();
+        payload.put("id", candidate.id());
+        payload.put("name", candidate.name());
+        payload.put("type", candidate.typeCode());
+        payload.put("description", candidate.description());
+        return payload;
     }
 
     private UUID create(
@@ -408,7 +426,8 @@ public class IncrementalEntityResolver {
                         run.knowledgeBaseId(),
                         run.runId(),
                         mention.name().trim(),
-                        entityType(mention),
+                        mention.entityTypeId(),
+                        mention.typeCandidateId(),
                         mention.description(),
                         normalizedAlias,
                         review);
@@ -427,23 +446,43 @@ public class IncrementalEntityResolver {
         return "%s\n%s\n%s"
                 .formatted(
                         mention.name(),
-                        mention.type() == null ? "" : mention.type(),
+                        mention.entityTypeCode() == null ? "" : mention.entityTypeCode(),
                         mention.description() == null ? "" : mention.description());
     }
 
-    public record EntityMention(String name, String type, String description) {}
+    /**
+     * 实体提及。
+     *
+     * @param entityTypeId run 冻结快照中的生效实体类型 ID（候选未生效时为回退类型）
+     * @param entityTypeCode 类型编码，仅用于向量化文本、大模型判定与日志
+     * @param typeCandidateId 以回退类型写入时关联的 OBSERVING 实体类型候选，可为 null
+     * @param origin 提及所在块的抽取来源
+     */
+    public record EntityMention(
+            String name,
+            UUID entityTypeId,
+            String entityTypeCode,
+            String description,
+            UUID typeCandidateId,
+            ExtractionOrigin origin) {
 
-    /** 文档内 mention 去重键：规范化类型 + 规范化名称；类型按实际写入值（空类型为 Concept）规范化。 */
-    public record MentionKey(String normalizedType, String normalizedAlias) {
+        public EntityMention {
+            Objects.requireNonNull(entityTypeId, "entityTypeId 不能为空");
+            Objects.requireNonNull(origin, "origin 不能为空");
+        }
+    }
+
+    /** 文档内 mention 去重键：实体类型 ID + 规范化名称，不含来源。 */
+    public record MentionKey(UUID entityTypeId, String normalizedAlias) {
 
         public static MentionKey of(EntityMention mention) {
             return new MentionKey(
-                    TrustedKnowledgeStore.normalize(entityType(mention)),
+                    mention.entityTypeId(),
                     TrustedKnowledgeStore.normalize(mention.name() == null ? "" : mention.name()));
         }
 
         String value() {
-            return normalizedType + "|" + normalizedAlias;
+            return entityTypeId + "|" + normalizedAlias;
         }
     }
 

@@ -1,0 +1,1108 @@
+package com.xuejiai.aaf.framework.engine.knowledge.ontology;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.function.Function;
+
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import lombok.RequiredArgsConstructor;
+
+/**
+ * 本体表 JDBC 访问：快照读取、本体行锁、按项表生成新版本、项变更、同义词、候选、支持行、提案、回填与本体向量。
+ *
+ * <p>写操作一律要求调用方已开启事务（{@link Propagation#MANDATORY}），并先通过 {@link #lock(Long)} 对 {@code
+ * ai_knowledge_ontology} 行加 {@code FOR UPDATE}：演进、提案审批、回填与系统片段登记按知识库串行。项变更写入的 {@code
+ * changed_version_no} / {@code introduced_version_no} 取 {@link OntologyLock#nextVersionNo()}，随后由
+ * {@link #createVersion} 在同一事务内生成该版本。入库 run 只读快照，不持锁。
+ */
+@Component
+@RequiredArgsConstructor
+@EnableConfigurationProperties(OntologyProperties.class)
+public class OntologyStore {
+
+    public static final String ENTITY_TYPE = "ENTITY_TYPE";
+    public static final String RELATION_TYPE = "RELATION_TYPE";
+    public static final String ACTIVE = "ACTIVE";
+    public static final String MERGED = "MERGED";
+    public static final String DELETED = "DELETED";
+
+    private static final Set<String> VERSION_TRIGGERS =
+            Set.of("CANDIDATE_PROMOTED", "PROPOSAL_APPROVED", "SYSTEM_REGISTERED");
+
+    private final JdbcTemplate jdbcTemplate;
+
+    /** 本体行锁的结果；版本号在锁内读取，保证同一知识库的新版本号连续。 */
+    public record OntologyLock(
+            Long knowledgeBaseId,
+            UUID currentVersionId,
+            int currentVersionNo,
+            String settingsJson) {
+        public int nextVersionNo() {
+            return currentVersionNo + 1;
+        }
+    }
+
+    public record EntityTypeRow(
+            UUID id,
+            String code,
+            String displayName,
+            String definition,
+            UUID parentId,
+            int depth,
+            String source,
+            String status,
+            UUID redirectToId,
+            boolean protectedType,
+            int introducedVersionNo,
+            int changedVersionNo) {}
+
+    /** 关系类型行；subjectTypeIds / objectTypeIds 为空表示该角色不限。 */
+    public record RelationTypeRow(
+            UUID id,
+            String code,
+            String displayName,
+            String definition,
+            boolean allowsEntityObject,
+            boolean allowsLiteralObject,
+            boolean symmetric,
+            String inverseDisplayName,
+            String source,
+            String status,
+            UUID redirectToId,
+            int introducedVersionNo,
+            int changedVersionNo,
+            Set<UUID> subjectTypeIds,
+            Set<UUID> objectTypeIds) {}
+
+    public record RelationTypeDraft(
+            String code,
+            String displayName,
+            String definition,
+            boolean allowsEntityObject,
+            boolean allowsLiteralObject,
+            boolean symmetric,
+            String inverseDisplayName,
+            Set<UUID> subjectTypeIds,
+            Set<UUID> objectTypeIds) {
+        public RelationTypeDraft {
+            subjectTypeIds = subjectTypeIds == null ? Set.of() : Set.copyOf(subjectTypeIds);
+            objectTypeIds = objectTypeIds == null ? Set.of() : Set.copyOf(objectTypeIds);
+        }
+    }
+
+    public record SynonymRow(
+            UUID id,
+            String targetKind,
+            UUID targetId,
+            String normalizedText,
+            String rawText,
+            boolean inverse,
+            String source) {}
+
+    public record CandidateRow(
+            UUID id,
+            String kind,
+            String normalizedName,
+            String displayName,
+            String codeSuggestion,
+            String definition,
+            UUID parentTypeId,
+            String status,
+            UUID mappedTargetId,
+            UUID promotedItemId,
+            UUID suspectTargetId,
+            String blockedReason,
+            UUID firstRunId) {}
+
+    public record NewCandidate(
+            String kind,
+            String normalizedName,
+            String displayName,
+            String codeSuggestion,
+            String definition,
+            UUID parentTypeId,
+            UUID suspectTargetId,
+            UUID firstRunId) {}
+
+    public record NewProposal(
+            String changeType,
+            String targetKind,
+            UUID sourceItemId,
+            UUID targetItemId,
+            String payloadJson,
+            String reason,
+            String impactJson,
+            UUID baseVersionId,
+            int baseVersionNo,
+            String origin,
+            String createdByType,
+            Long createdBy) {}
+
+    // ------------------------------------------------------------------ 锁与快照
+
+    /** 锁定本体行；不存在即数据异常（触发器为每个知识库初始化版本 1）。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public OntologyLock lock(Long knowledgeBaseId) {
+        var locked =
+                jdbcTemplate.query(
+                        """
+                        SELECT current_version_id, current_version_no, settings::text
+                        FROM ai_knowledge_ontology
+                        WHERE knowledge_base_id = ?
+                        FOR UPDATE
+                        """,
+                        (rs, rowNum) ->
+                                new OntologyLock(
+                                        knowledgeBaseId,
+                                        rs.getObject(1, UUID.class),
+                                        rs.getInt(2),
+                                        rs.getString(3)),
+                        knowledgeBaseId);
+        if (locked.isEmpty()) {
+            throw new IllegalStateException("知识库缺少本体: " + knowledgeBaseId);
+        }
+        return locked.getFirst();
+    }
+
+    /** 读取知识库当前生效版本的快照（MVCC 读，不加锁）。 */
+    @Transactional(readOnly = true)
+    public OntologySnapshot currentSnapshot(Long knowledgeBaseId) {
+        var snapshots =
+                jdbcTemplate.query(
+                        """
+                        SELECT v.knowledge_base_id, v.id, v.snapshot_digest, v.snapshot::text
+                        FROM ai_knowledge_ontology o
+                        JOIN ai_knowledge_ontology_version v
+                          ON v.id = o.current_version_id AND v.knowledge_base_id = o.knowledge_base_id
+                        WHERE o.knowledge_base_id = ?
+                        """,
+                        (rs, rowNum) -> parseSnapshot(rs),
+                        knowledgeBaseId);
+        if (snapshots.isEmpty()) {
+            throw new IllegalStateException("知识库缺少本体: " + knowledgeBaseId);
+        }
+        return snapshots.getFirst();
+    }
+
+    /** 按版本 ID 读取快照（run 复用时按 ingest_run.ontology_version_id 加载）。 */
+    @Transactional(readOnly = true)
+    public OntologySnapshot snapshot(UUID versionId) {
+        var snapshots =
+                jdbcTemplate.query(
+                        """
+                        SELECT knowledge_base_id, id, snapshot_digest, snapshot::text
+                        FROM ai_knowledge_ontology_version
+                        WHERE id = ?
+                        """,
+                        (rs, rowNum) -> parseSnapshot(rs),
+                        versionId);
+        if (snapshots.isEmpty()) {
+            throw new IllegalStateException("本体版本不存在: " + versionId);
+        }
+        return snapshots.getFirst();
+    }
+
+    /**
+     * 按项表当前状态生成新版本：构建快照、旧版本置为 SUPERSEDED、新版本置为 ACTIVE、更新本体行指针。演进、提案审批与片段登记共用。
+     *
+     * @param changeSummaryJson JSON 数组，记录本次变更
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public OntologySnapshot createVersion(
+            OntologyLock lock, String triggerType, UUID triggerRefId, String changeSummaryJson) {
+        if (!VERSION_TRIGGERS.contains(triggerType)) {
+            throw new IllegalArgumentException("非法的本体版本触发类型: " + triggerType);
+        }
+        var knowledgeBaseId = lock.knowledgeBaseId();
+        var versionNo = lock.nextVersionNo();
+        var snapshot =
+                buildSnapshot(
+                        knowledgeBaseId,
+                        UUID.randomUUID(),
+                        versionNo,
+                        findEntityTypes(knowledgeBaseId),
+                        findRelationTypes(knowledgeBaseId));
+        jdbcTemplate.update(
+                """
+                UPDATE ai_knowledge_ontology_version
+                SET status = 'SUPERSEDED', superseded_at = CURRENT_TIMESTAMP
+                WHERE knowledge_base_id = ? AND status = 'ACTIVE'
+                """,
+                knowledgeBaseId);
+        jdbcTemplate.update(
+                """
+                INSERT INTO ai_knowledge_ontology_version
+                    (id, knowledge_base_id, version_no, status, trigger_type, trigger_ref_id,
+                     snapshot, snapshot_digest, change_summary)
+                VALUES (?, ?, ?, 'ACTIVE', ?, ?, CAST(? AS jsonb), ?, CAST(? AS jsonb))
+                """,
+                snapshot.versionId(),
+                knowledgeBaseId,
+                versionNo,
+                triggerType,
+                triggerRefId,
+                snapshot.canonicalJson(),
+                snapshot.digest(),
+                changeSummaryJson);
+        jdbcTemplate.update(
+                """
+                UPDATE ai_knowledge_ontology
+                SET current_version_id = ?, current_version_no = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE knowledge_base_id = ?
+                """,
+                snapshot.versionId(),
+                versionNo,
+                knowledgeBaseId);
+        return snapshot;
+    }
+
+    // ------------------------------------------------------------------ 实体类型
+
+    @Transactional(readOnly = true)
+    public List<EntityTypeRow> findEntityTypes(Long knowledgeBaseId) {
+        return jdbcTemplate.query(
+                """
+                SELECT id, code, display_name, definition, parent_id, depth, source, status,
+                       redirect_to_id, protected, introduced_version_no, changed_version_no
+                FROM ai_knowledge_entity_type
+                WHERE knowledge_base_id = ?
+                ORDER BY code
+                """,
+                (rs, rowNum) ->
+                        new EntityTypeRow(
+                                rs.getObject(1, UUID.class),
+                                rs.getString(2),
+                                rs.getString(3),
+                                rs.getString(4),
+                                rs.getObject(5, UUID.class),
+                                rs.getInt(6),
+                                rs.getString(7),
+                                rs.getString(8),
+                                rs.getObject(9, UUID.class),
+                                rs.getBoolean(10),
+                                rs.getInt(11),
+                                rs.getInt(12)),
+                knowledgeBaseId);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public UUID insertEntityType(
+            OntologyLock lock,
+            String code,
+            String displayName,
+            String definition,
+            UUID parentId,
+            int depth,
+            String source) {
+        return jdbcTemplate.queryForObject(
+                """
+                INSERT INTO ai_knowledge_entity_type
+                    (knowledge_base_id, code, display_name, definition, parent_id, depth, source,
+                     status, introduced_version_no, changed_version_no)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
+                RETURNING id
+                """,
+                UUID.class,
+                lock.knowledgeBaseId(),
+                code,
+                displayName,
+                definition,
+                parentId,
+                depth,
+                source,
+                lock.nextVersionNo(),
+                lock.nextVersionNo());
+    }
+
+    /** 合并或删除：status 置为 MERGED / DELETED 并写重定向目标。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void retireEntityType(OntologyLock lock, UUID id, String status, UUID redirectToId) {
+        requireRetiredStatus(status);
+        requireUpdated(
+                jdbcTemplate.update(
+                        """
+                        UPDATE ai_knowledge_entity_type
+                        SET status = ?, redirect_to_id = ?, changed_version_no = ?
+                        WHERE id = ? AND knowledge_base_id = ? AND status = 'ACTIVE'
+                          AND protected = FALSE
+                        """,
+                        status,
+                        redirectToId,
+                        lock.nextVersionNo(),
+                        id,
+                        lock.knowledgeBaseId()),
+                id);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void reparentEntityType(OntologyLock lock, UUID id, UUID parentId, int depth) {
+        requireUpdated(
+                jdbcTemplate.update(
+                        """
+                        UPDATE ai_knowledge_entity_type
+                        SET parent_id = ?, depth = ?, changed_version_no = ?
+                        WHERE id = ? AND knowledge_base_id = ? AND status = 'ACTIVE'
+                        """,
+                        parentId,
+                        depth,
+                        lock.nextVersionNo(),
+                        id,
+                        lock.knowledgeBaseId()),
+                id);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void renameEntityType(
+            OntologyLock lock, UUID id, String displayName, String definition) {
+        requireUpdated(
+                jdbcTemplate.update(
+                        """
+                        UPDATE ai_knowledge_entity_type
+                        SET display_name = ?, definition = ?, changed_version_no = ?
+                        WHERE id = ? AND knowledge_base_id = ? AND status = 'ACTIVE'
+                        """,
+                        displayName,
+                        definition,
+                        lock.nextVersionNo(),
+                        id,
+                        lock.knowledgeBaseId()),
+                id);
+    }
+
+    // ------------------------------------------------------------------ 关系类型
+
+    @Transactional(readOnly = true)
+    public List<RelationTypeRow> findRelationTypes(Long knowledgeBaseId) {
+        var subjects = new HashMap<UUID, Set<UUID>>();
+        var objects = new HashMap<UUID, Set<UUID>>();
+        jdbcTemplate.query(
+                """
+                SELECT relation_type_id, role, entity_type_id
+                FROM ai_knowledge_relation_type_constraint
+                WHERE knowledge_base_id = ?
+                """,
+                rs -> {
+                    var target = "SUBJECT".equals(rs.getString(2)) ? subjects : objects;
+                    target.computeIfAbsent(rs.getObject(1, UUID.class), key -> new HashSet<>())
+                            .add(rs.getObject(3, UUID.class));
+                },
+                knowledgeBaseId);
+        return jdbcTemplate.query(
+                """
+                SELECT id, code, display_name, definition, allows_entity_object,
+                       allows_literal_object, is_symmetric, inverse_display_name, source, status,
+                       redirect_to_id, introduced_version_no, changed_version_no
+                FROM ai_knowledge_relation_type
+                WHERE knowledge_base_id = ?
+                ORDER BY code
+                """,
+                (rs, rowNum) -> {
+                    var id = rs.getObject(1, UUID.class);
+                    return new RelationTypeRow(
+                            id,
+                            rs.getString(2),
+                            rs.getString(3),
+                            rs.getString(4),
+                            rs.getBoolean(5),
+                            rs.getBoolean(6),
+                            rs.getBoolean(7),
+                            rs.getString(8),
+                            rs.getString(9),
+                            rs.getString(10),
+                            rs.getObject(11, UUID.class),
+                            rs.getInt(12),
+                            rs.getInt(13),
+                            Set.copyOf(subjects.getOrDefault(id, Set.of())),
+                            Set.copyOf(objects.getOrDefault(id, Set.of())));
+                },
+                knowledgeBaseId);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public UUID insertRelationType(OntologyLock lock, RelationTypeDraft draft, String source) {
+        var id =
+                jdbcTemplate.queryForObject(
+                        """
+                        INSERT INTO ai_knowledge_relation_type
+                            (knowledge_base_id, code, display_name, definition, allows_entity_object,
+                             allows_literal_object, is_symmetric, inverse_display_name, source, status,
+                             introduced_version_no, changed_version_no)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
+                        RETURNING id
+                        """,
+                        UUID.class,
+                        lock.knowledgeBaseId(),
+                        draft.code(),
+                        draft.displayName(),
+                        draft.definition(),
+                        draft.allowsEntityObject(),
+                        draft.allowsLiteralObject(),
+                        draft.symmetric(),
+                        draft.inverseDisplayName(),
+                        source,
+                        lock.nextVersionNo(),
+                        lock.nextVersionNo());
+        insertConstraints(lock.knowledgeBaseId(), id, draft);
+        return id;
+    }
+
+    /** 合并（MERGED，需目标）或删除（DELETED，目标为空，事实由回填转为未归类）。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void retireRelationType(OntologyLock lock, UUID id, String status, UUID redirectToId) {
+        requireRetiredStatus(status);
+        requireUpdated(
+                jdbcTemplate.update(
+                        """
+                        UPDATE ai_knowledge_relation_type
+                        SET status = ?, redirect_to_id = ?, changed_version_no = ?
+                        WHERE id = ? AND knowledge_base_id = ? AND status = 'ACTIVE'
+                        """,
+                        status,
+                        redirectToId,
+                        lock.nextVersionNo(),
+                        id,
+                        lock.knowledgeBaseId()),
+                id);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void renameRelationType(
+            OntologyLock lock,
+            UUID id,
+            String displayName,
+            String definition,
+            String inverseDisplayName) {
+        requireUpdated(
+                jdbcTemplate.update(
+                        """
+                        UPDATE ai_knowledge_relation_type
+                        SET display_name = ?, definition = ?, inverse_display_name = ?,
+                            changed_version_no = ?
+                        WHERE id = ? AND knowledge_base_id = ? AND status = 'ACTIVE'
+                        """,
+                        displayName,
+                        definition,
+                        inverseDisplayName,
+                        lock.nextVersionNo(),
+                        id,
+                        lock.knowledgeBaseId()),
+                id);
+    }
+
+    /** 替换约束行与客体、对称、反向名称设置；draft 的 code 与名称不参与更新。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void replaceRelationConstraints(OntologyLock lock, UUID id, RelationTypeDraft draft) {
+        requireUpdated(
+                jdbcTemplate.update(
+                        """
+                        UPDATE ai_knowledge_relation_type
+                        SET allows_entity_object = ?, allows_literal_object = ?, is_symmetric = ?,
+                            inverse_display_name = ?, changed_version_no = ?
+                        WHERE id = ? AND knowledge_base_id = ? AND status = 'ACTIVE'
+                        """,
+                        draft.allowsEntityObject(),
+                        draft.allowsLiteralObject(),
+                        draft.symmetric(),
+                        draft.inverseDisplayName(),
+                        lock.nextVersionNo(),
+                        id,
+                        lock.knowledgeBaseId()),
+                id);
+        jdbcTemplate.update(
+                "DELETE FROM ai_knowledge_relation_type_constraint WHERE relation_type_id = ? AND knowledge_base_id = ?",
+                id,
+                lock.knowledgeBaseId());
+        insertConstraints(lock.knowledgeBaseId(), id, draft);
+    }
+
+    // ------------------------------------------------------------------ 同义词
+
+    @Transactional(readOnly = true)
+    public List<SynonymRow> findSynonyms(Long knowledgeBaseId, String targetKind) {
+        return jdbcTemplate.query(
+                """
+                SELECT id, target_kind, target_id, normalized_text, raw_text, inverse, source
+                FROM ai_knowledge_ontology_synonym
+                WHERE knowledge_base_id = ? AND target_kind = ?
+                """,
+                (rs, rowNum) ->
+                        new SynonymRow(
+                                rs.getObject(1, UUID.class),
+                                rs.getString(2),
+                                rs.getObject(3, UUID.class),
+                                rs.getString(4),
+                                rs.getString(5),
+                                rs.getBoolean(6),
+                                rs.getString(7)),
+                knowledgeBaseId,
+                targetKind);
+    }
+
+    /** 登记同义词；同一知识库同类规范化写法已存在时不覆盖，返回 false。同义词不产生新版本。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean insertSynonym(
+            Long knowledgeBaseId,
+            String targetKind,
+            UUID targetId,
+            String normalizedText,
+            String rawText,
+            boolean inverse,
+            String source,
+            UUID sourceRunId) {
+        return jdbcTemplate.update(
+                        """
+                        INSERT INTO ai_knowledge_ontology_synonym
+                            (knowledge_base_id, target_kind, target_id, normalized_text, raw_text,
+                             inverse, source, source_run_id)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT (knowledge_base_id, target_kind, normalized_text) DO NOTHING
+                        """,
+                        knowledgeBaseId,
+                        targetKind,
+                        targetId,
+                        normalizedText,
+                        rawText,
+                        inverse,
+                        source,
+                        sourceRunId)
+                > 0;
+    }
+
+    // ------------------------------------------------------------------ 候选与支持行
+
+    @Transactional(readOnly = true)
+    public Optional<CandidateRow> findCandidate(
+            Long knowledgeBaseId, String kind, String normalizedName) {
+        return jdbcTemplate
+                .query(
+                        CANDIDATE_SELECT
+                                + " WHERE knowledge_base_id = ? AND kind = ? AND normalized_name = ?",
+                        (rs, rowNum) -> candidate(rs),
+                        knowledgeBaseId,
+                        kind,
+                        normalizedName)
+                .stream()
+                .findFirst();
+    }
+
+    @Transactional(readOnly = true)
+    public List<CandidateRow> findCandidates(Long knowledgeBaseId, String kind, String status) {
+        return jdbcTemplate.query(
+                CANDIDATE_SELECT + " WHERE knowledge_base_id = ? AND kind = ? AND status = ?",
+                (rs, rowNum) -> candidate(rs),
+                knowledgeBaseId,
+                kind,
+                status);
+    }
+
+    /** 新建 OBSERVING 候选；同写法已存在时返回已有行（不改变其状态）。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public CandidateRow insertCandidate(Long knowledgeBaseId, NewCandidate candidate) {
+        jdbcTemplate.update(
+                """
+                INSERT INTO ai_knowledge_ontology_candidate
+                    (knowledge_base_id, kind, normalized_name, display_name, code_suggestion,
+                     definition, parent_type_id, status, suspect_target_id, first_run_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'OBSERVING', ?, ?)
+                ON CONFLICT (knowledge_base_id, kind, normalized_name) DO NOTHING
+                """,
+                knowledgeBaseId,
+                candidate.kind(),
+                candidate.normalizedName(),
+                candidate.displayName(),
+                candidate.codeSuggestion(),
+                candidate.definition(),
+                candidate.parentTypeId(),
+                candidate.suspectTargetId(),
+                candidate.firstRunId());
+        return findCandidate(knowledgeBaseId, candidate.kind(), candidate.normalizedName())
+                .orElseThrow(() -> new IllegalStateException("候选写入后不可见"));
+    }
+
+    /** 更新候选状态与终结目标；blockedReason 只对 OBSERVING 有意义，其余状态写 null。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void updateCandidateStatus(
+            Long knowledgeBaseId,
+            UUID candidateId,
+            String status,
+            UUID mappedTargetId,
+            UUID promotedItemId,
+            String blockedReason) {
+        requireUpdated(
+                jdbcTemplate.update(
+                        """
+                        UPDATE ai_knowledge_ontology_candidate
+                        SET status = ?, mapped_target_id = ?, promoted_item_id = ?,
+                            blocked_reason = ?, updated_at = CURRENT_TIMESTAMP
+                        WHERE id = ? AND knowledge_base_id = ?
+                        """,
+                        status,
+                        mappedTargetId,
+                        promotedItemId,
+                        "OBSERVING".equals(status) ? blockedReason : null,
+                        candidateId,
+                        knowledgeBaseId),
+                candidateId);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void insertCandidateSupport(
+            UUID candidateId, UUID evidenceId, Long knowledgeBaseId, UUID runId, Long documentId) {
+        jdbcTemplate.update(
+                """
+                INSERT INTO ai_knowledge_ontology_candidate_support
+                    (candidate_id, evidence_id, knowledge_base_id, run_id, document_id)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (candidate_id, evidence_id) DO NOTHING
+                """,
+                candidateId,
+                evidenceId,
+                knowledgeBaseId,
+                runId,
+                documentId);
+    }
+
+    // ------------------------------------------------------------------ 提案与回填
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public UUID insertProposal(Long knowledgeBaseId, NewProposal proposal) {
+        return jdbcTemplate.queryForObject(
+                """
+                INSERT INTO ai_knowledge_ontology_proposal
+                    (knowledge_base_id, change_type, target_kind, source_item_id, target_item_id,
+                     payload, reason, impact, base_version_id, base_version_no, origin, status,
+                     created_by_type, created_by)
+                VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), ?, CAST(? AS jsonb), ?, ?, ?, 'PENDING', ?, ?)
+                RETURNING id
+                """,
+                UUID.class,
+                knowledgeBaseId,
+                proposal.changeType(),
+                proposal.targetKind(),
+                proposal.sourceItemId(),
+                proposal.targetItemId(),
+                proposal.payloadJson(),
+                proposal.reason(),
+                proposal.impactJson(),
+                proposal.baseVersionId(),
+                proposal.baseVersionNo(),
+                proposal.origin(),
+                proposal.createdByType(),
+                proposal.createdBy());
+    }
+
+    /** 更新提案状态；reviewedBy 为空时（如 APPLIED、EXPIRED）保留原审核信息。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void updateProposalStatus(
+            Long knowledgeBaseId,
+            UUID proposalId,
+            String status,
+            UUID resultVersionId,
+            String reviewComment,
+            Long reviewedBy) {
+        requireUpdated(
+                jdbcTemplate.update(
+                        """
+                        UPDATE ai_knowledge_ontology_proposal
+                        SET status = ?,
+                            result_version_id = COALESCE(?, result_version_id),
+                            review_comment = COALESCE(?, review_comment),
+                            reviewed_by = COALESCE(?, reviewed_by),
+                            reviewed_at = CASE WHEN CAST(? AS BIGINT) IS NULL THEN reviewed_at ELSE CURRENT_TIMESTAMP END
+                        WHERE id = ? AND knowledge_base_id = ?
+                        """,
+                        status,
+                        resultVersionId,
+                        reviewComment,
+                        reviewedBy,
+                        reviewedBy,
+                        proposalId,
+                        knowledgeBaseId),
+                proposalId);
+    }
+
+    /** 登记回填；同一知识库、目标版本与触发键已登记时返回 empty（唯一键防重复）。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<UUID> registerBackfill(
+            Long knowledgeBaseId, UUID targetVersionId, String triggerKey) {
+        return jdbcTemplate
+                .queryForList(
+                        """
+                        INSERT INTO ai_knowledge_ontology_backfill
+                            (knowledge_base_id, target_version_id, trigger_key, status)
+                        VALUES (?, ?, ?, 'PENDING')
+                        ON CONFLICT (knowledge_base_id, target_version_id, trigger_key) DO NOTHING
+                        RETURNING id
+                        """,
+                        UUID.class,
+                        knowledgeBaseId,
+                        targetVersionId,
+                        triggerKey)
+                .stream()
+                .findFirst();
+    }
+
+    /** RUNNING 时累加 attempt 并记录开始时间；SUCCEEDED / FAILED 记录结束时间。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void updateBackfillStatus(
+            UUID backfillId, String status, String affectedJson, String errorMessage) {
+        requireUpdated(
+                jdbcTemplate.update(
+                        """
+                        UPDATE ai_knowledge_ontology_backfill
+                        SET status = ?,
+                            attempt = attempt + CASE WHEN ? = 'RUNNING' THEN 1 ELSE 0 END,
+                            affected = COALESCE(CAST(? AS jsonb), affected),
+                            error_message = ?,
+                            started_at = CASE WHEN ? = 'RUNNING' THEN CURRENT_TIMESTAMP ELSE started_at END,
+                            finished_at = CASE WHEN ? IN ('SUCCEEDED', 'FAILED') THEN CURRENT_TIMESTAMP ELSE NULL END
+                        WHERE id = ?
+                        """,
+                        status,
+                        status,
+                        affectedJson,
+                        truncate(errorMessage),
+                        status,
+                        status,
+                        backfillId),
+                backfillId);
+    }
+
+    // ------------------------------------------------------------------ 本体向量
+
+    /** 返回已有该模型向量的目标 ID，归一据此补齐缺失项。 */
+    @Transactional(readOnly = true)
+    public Set<UUID> findEmbeddedTargets(Long knowledgeBaseId, String targetKind, String modelId) {
+        return Set.copyOf(
+                jdbcTemplate.queryForList(
+                        """
+                        SELECT target_id FROM ai_knowledge_ontology_embedding
+                        WHERE knowledge_base_id = ? AND target_kind = ? AND model_id = ?
+                        """,
+                        UUID.class,
+                        knowledgeBaseId,
+                        targetKind,
+                        modelId));
+    }
+
+    /** 本体向量近邻：targetKind 为 ENTITY_TYPE / RELATION_TYPE / CANDIDATE。 */
+    public record ScoredTarget(String targetKind, UUID targetId, double distance) {}
+
+    /**
+     * 在给定生效项与候选范围内按余弦距离召回最近的向量。生效项范围由调用方按 run 冻结快照给出，候选范围为同 kind 的 OBSERVING 候选。
+     *
+     * @param itemKind ENTITY_TYPE 或 RELATION_TYPE
+     */
+    @Transactional(readOnly = true)
+    public List<ScoredTarget> findNearestTargets(
+            Long knowledgeBaseId,
+            String itemKind,
+            Set<UUID> itemIds,
+            Set<UUID> candidateIds,
+            String modelId,
+            float[] embedding,
+            double maxDistance,
+            int limit) {
+        if (itemIds.isEmpty() && candidateIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbcTemplate.query(
+                """
+                SELECT target_kind, target_id, distance FROM (
+                    SELECT e.target_kind, e.target_id, e.embedding <=> CAST(? AS vector) AS distance
+                    FROM ai_knowledge_ontology_embedding e
+                    WHERE e.knowledge_base_id = ? AND e.model_id = ?
+                      AND ((e.target_kind = ? AND e.target_id = ANY(CAST(? AS uuid[])))
+                           OR (e.target_kind = 'CANDIDATE' AND e.target_id = ANY(CAST(? AS uuid[]))))
+                ) scored
+                WHERE distance <= ?
+                ORDER BY distance, target_id
+                LIMIT ?
+                """,
+                (rs, rowNum) ->
+                        new ScoredTarget(
+                                rs.getString(1), rs.getObject(2, UUID.class), rs.getDouble(3)),
+                vector(embedding),
+                knowledgeBaseId,
+                modelId,
+                itemKind,
+                uuidArray(itemIds),
+                uuidArray(candidateIds),
+                maxDistance,
+                limit);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void insertEmbedding(
+            Long knowledgeBaseId,
+            String targetKind,
+            UUID targetId,
+            String modelId,
+            float[] embedding) {
+        jdbcTemplate.update(
+                """
+                INSERT INTO ai_knowledge_ontology_embedding
+                    (knowledge_base_id, target_kind, target_id, model_id, embedding)
+                VALUES (?, ?, ?, ?, CAST(? AS vector))
+                ON CONFLICT (target_kind, target_id, model_id) DO NOTHING
+                """,
+                knowledgeBaseId,
+                targetKind,
+                targetId,
+                modelId,
+                vector(embedding));
+    }
+
+    // ------------------------------------------------------------------ 内部
+
+    private static final String CANDIDATE_SELECT =
+            """
+            SELECT id, kind, normalized_name, display_name, code_suggestion, definition,
+                   parent_type_id, status, mapped_target_id, promoted_item_id, suspect_target_id,
+                   blocked_reason, first_run_id
+            FROM ai_knowledge_ontology_candidate
+            """;
+
+    /** 由项表行构建快照：只含 ACTIVE 项；非生效实体类型与已合并关系类型沿重定向链解析到最终生效目标。 */
+    static OntologySnapshot buildSnapshot(
+            Long knowledgeBaseId,
+            UUID versionId,
+            int versionNo,
+            List<EntityTypeRow> entityRows,
+            List<RelationTypeRow> relationRows) {
+        var entityById = new HashMap<UUID, EntityTypeRow>();
+        entityRows.forEach(row -> entityById.put(row.id(), row));
+        var entityTypes = new ArrayList<EntityTypeDef>();
+        var protectedCodes = new HashSet<String>();
+        for (var row : entityRows) {
+            if (!ACTIVE.equals(row.status())) {
+                continue;
+            }
+            String parentCode = null;
+            if (row.parentId() != null) {
+                var parent = entityById.get(row.parentId());
+                if (parent == null || !ACTIVE.equals(parent.status())) {
+                    throw new IllegalStateException("生效实体类型的父类型未生效: " + row.code());
+                }
+                parentCode = parent.code();
+            }
+            if (row.protectedType()) {
+                protectedCodes.add(row.code());
+            }
+            entityTypes.add(
+                    new EntityTypeDef(
+                            row.id(),
+                            row.code(),
+                            row.displayName(),
+                            row.definition(),
+                            parentCode,
+                            row.depth()));
+        }
+        var entityRedirects =
+                redirects(
+                        entityRows,
+                        EntityTypeRow::id,
+                        EntityTypeRow::code,
+                        EntityTypeRow::status,
+                        EntityTypeRow::redirectToId,
+                        false);
+
+        var relationTypes = new ArrayList<RelationTypeDef>();
+        for (var row : relationRows) {
+            if (!ACTIVE.equals(row.status())) {
+                continue;
+            }
+            relationTypes.add(
+                    new RelationTypeDef(
+                            row.id(),
+                            row.code(),
+                            row.displayName(),
+                            row.definition(),
+                            constraintCodes(row.subjectTypeIds(), entityById, row.code()),
+                            constraintCodes(row.objectTypeIds(), entityById, row.code()),
+                            row.allowsEntityObject(),
+                            row.allowsLiteralObject(),
+                            row.symmetric(),
+                            row.inverseDisplayName()));
+        }
+        var relationRedirects =
+                redirects(
+                        relationRows,
+                        RelationTypeRow::id,
+                        RelationTypeRow::code,
+                        RelationTypeRow::status,
+                        RelationTypeRow::redirectToId,
+                        true);
+
+        var snapshot =
+                OntologySnapshot.create(
+                        knowledgeBaseId,
+                        versionId,
+                        versionNo,
+                        entityTypes,
+                        relationTypes,
+                        entityRedirects,
+                        relationRedirects);
+        // 项表的 depth 列必须与层级一致；同时校验成环、超深与 OTHER 作父类型
+        var hierarchy = OntologyHierarchy.of(snapshot, protectedCodes);
+        for (var type : snapshot.entityTypes()) {
+            if (hierarchy.depth(type.code()) != type.depth()) {
+                throw new IllegalStateException("实体类型 depth 与层级不一致: " + type.code());
+            }
+        }
+        return snapshot;
+    }
+
+    private static <T> Map<String, String> redirects(
+            List<T> rows,
+            Function<T, UUID> id,
+            Function<T, String> code,
+            Function<T, String> status,
+            Function<T, UUID> redirectTo,
+            boolean skipUnresolved) {
+        var byId = new HashMap<UUID, T>();
+        rows.forEach(row -> byId.put(id.apply(row), row));
+        var result = new TreeMap<String, String>();
+        for (var row : rows) {
+            if (ACTIVE.equals(status.apply(row))) {
+                continue;
+            }
+            var visited = new HashSet<UUID>();
+            var current = row;
+            while (current != null && !ACTIVE.equals(status.apply(current))) {
+                if (!visited.add(id.apply(current))) {
+                    throw new IllegalStateException("本体重定向成环: " + code.apply(row));
+                }
+                var target = redirectTo.apply(current);
+                current = target == null ? null : byId.get(target);
+            }
+            if (current == null) {
+                // 关系类型链路终止于 DELETED：其事实回填为未归类，不登记重定向
+                if (skipUnresolved) {
+                    continue;
+                }
+                throw new IllegalStateException("本体重定向未指向生效项: " + code.apply(row));
+            }
+            result.put(code.apply(row), code.apply(current));
+        }
+        return result;
+    }
+
+    private static Set<String> constraintCodes(
+            Set<UUID> typeIds, Map<UUID, EntityTypeRow> entityById, String relationCode) {
+        var codes = new HashSet<String>();
+        for (var typeId : typeIds) {
+            var type = entityById.get(typeId);
+            if (type == null || !ACTIVE.equals(type.status())) {
+                throw new IllegalStateException("关系类型约束引用了未生效的实体类型: " + relationCode);
+            }
+            codes.add(type.code());
+        }
+        return codes;
+    }
+
+    private void insertConstraints(
+            Long knowledgeBaseId, UUID relationTypeId, RelationTypeDraft draft) {
+        var rows = new ArrayList<Object[]>();
+        draft.subjectTypeIds()
+                .forEach(
+                        typeId ->
+                                rows.add(
+                                        new Object[] {
+                                            relationTypeId, knowledgeBaseId, "SUBJECT", typeId
+                                        }));
+        draft.objectTypeIds()
+                .forEach(
+                        typeId ->
+                                rows.add(
+                                        new Object[] {
+                                            relationTypeId, knowledgeBaseId, "OBJECT", typeId
+                                        }));
+        if (rows.isEmpty()) {
+            return;
+        }
+        jdbcTemplate.batchUpdate(
+                """
+                INSERT INTO ai_knowledge_relation_type_constraint
+                    (relation_type_id, knowledge_base_id, role, entity_type_id)
+                VALUES (?, ?, ?, ?)
+                """,
+                rows);
+    }
+
+    private static OntologySnapshot parseSnapshot(ResultSet rs) throws SQLException {
+        return OntologySnapshot.parse(
+                rs.getLong(1), rs.getObject(2, UUID.class), rs.getString(3), rs.getString(4));
+    }
+
+    private static CandidateRow candidate(ResultSet rs) throws SQLException {
+        return new CandidateRow(
+                rs.getObject(1, UUID.class),
+                rs.getString(2),
+                rs.getString(3),
+                rs.getString(4),
+                rs.getString(5),
+                rs.getString(6),
+                rs.getObject(7, UUID.class),
+                rs.getString(8),
+                rs.getObject(9, UUID.class),
+                rs.getObject(10, UUID.class),
+                rs.getObject(11, UUID.class),
+                rs.getString(12),
+                rs.getObject(13, UUID.class));
+    }
+
+    private static void requireRetiredStatus(String status) {
+        if (!MERGED.equals(status) && !DELETED.equals(status)) {
+            throw new IllegalArgumentException("只能置为 MERGED 或 DELETED: " + status);
+        }
+    }
+
+    private static void requireUpdated(int updated, UUID id) {
+        if (updated != 1) {
+            throw new IllegalStateException("本体记录不存在或状态不允许变更: " + id);
+        }
+    }
+
+    private static String truncate(String value) {
+        return value == null || value.length() <= 2000 ? value : value.substring(0, 2000);
+    }
+
+    private static String uuidArray(Set<UUID> ids) {
+        var builder = new StringBuilder("{");
+        var first = true;
+        for (var id : ids) {
+            if (!first) {
+                builder.append(',');
+            }
+            builder.append(id);
+            first = false;
+        }
+        return builder.append('}').toString();
+    }
+
+    private static String vector(float[] values) {
+        var builder = new StringBuilder("[");
+        for (var index = 0; index < values.length; index++) {
+            if (index > 0) {
+                builder.append(',');
+            }
+            builder.append(values[index]);
+        }
+        return builder.append(']').toString();
+    }
+}

@@ -27,7 +27,7 @@ class TrustedKnowledgePublishTest {
         var statements = new ArrayList<String>();
         var activeRun = UUID.randomUUID();
         var run = run(activeRun, "PROCESSING");
-        var store = new TrustedKnowledgeStore(jdbc(statements, run, activeRun, "PROCESSING"));
+        var store = new TrustedKnowledgeStore(jdbc(statements, run, activeRun, "PROCESSING"), null);
 
         store.markReady(run);
 
@@ -42,7 +42,7 @@ class TrustedKnowledgePublishTest {
         var statements = new ArrayList<String>();
         var activeRun = UUID.randomUUID();
         var run = run(activeRun, "READY");
-        var store = new TrustedKnowledgeStore(jdbc(statements, run, activeRun, "READY"));
+        var store = new TrustedKnowledgeStore(jdbc(statements, run, activeRun, "READY"), null);
 
         var receipt = store.publish(run);
 
@@ -62,7 +62,7 @@ class TrustedKnowledgePublishTest {
         var statements = new ArrayList<String>();
         var activeRun = UUID.randomUUID();
         var run = run(null, "PUBLISHED", activeRun);
-        var store = new TrustedKnowledgeStore(jdbc(statements, run, activeRun, "PUBLISHED"));
+        var store = new TrustedKnowledgeStore(jdbc(statements, run, activeRun, "PUBLISHED"), null);
 
         store.revokeDocument(run.documentId());
 
@@ -78,7 +78,7 @@ class TrustedKnowledgePublishTest {
         var statements = new ArrayList<String>();
         var runId = UUID.randomUUID();
         var run = run(null, "PUBLISHED", runId);
-        var store = new TrustedKnowledgeStore(jdbc(statements, run, runId, "PUBLISHED"));
+        var store = new TrustedKnowledgeStore(jdbc(statements, run, runId, "PUBLISHED"), null);
 
         var receipt = store.publish(run);
 
@@ -92,7 +92,7 @@ class TrustedKnowledgePublishTest {
         var statements = new ArrayList<String>();
         var runId = UUID.randomUUID();
         var run = run(null, "PUBLISHED", runId);
-        var store = new TrustedKnowledgeStore(jdbc(statements, run, runId, "PUBLISHED"));
+        var store = new TrustedKnowledgeStore(jdbc(statements, run, runId, "PUBLISHED"), null);
 
         var failed = store.failRun(run, "迟到失败");
 
@@ -192,7 +192,16 @@ class TrustedKnowledgePublishTest {
                 "resolution-user-prompt-digest",
                 1,
                 EntityResolutionPrompt.OUTPUT_CONTRACT_VERSION,
-                "resolution-model");
+                "resolution-model",
+                "ontology normalization prompt",
+                "ontology-normalization-prompt-digest",
+                1,
+                "ontology normalization user prompt",
+                "ontology-normalization-user-prompt-digest",
+                1,
+                "ontology-normalization-contract",
+                null,
+                null);
     }
 
     private int indexOf(List<String> statements, String fragment) {

@@ -22,7 +22,7 @@ class KnowledgeTemporalQueryTest {
     @DisplayName("Given 当前事实查询 When 生成 SQL Then 使用数据库时钟和左闭右开断言区间")
     void should_use_database_clock_for_current_assertions() {
         var sql = new AtomicReference<String>();
-        var store = new TrustedKnowledgeStore(capturingJdbc(sql));
+        var store = new TrustedKnowledgeStore(capturingJdbc(sql), null);
 
         store.currentFactIds(UUID.randomUUID());
 
@@ -37,7 +37,7 @@ class KnowledgeTemporalQueryTest {
     @DisplayName("Given 显式 validAt 和 knownAt When 查询历史事实 Then 两个区间均按左闭右开过滤")
     void should_use_left_closed_right_open_predicate_for_as_of_query() {
         var sql = new AtomicReference<String>();
-        var store = new TrustedKnowledgeStore(capturingJdbc(sql));
+        var store = new TrustedKnowledgeStore(capturingJdbc(sql), null);
         var scope =
                 new KnowledgeTemporalScope(
                         Instant.parse("2026-01-01T00:00:00Z"),
@@ -56,7 +56,7 @@ class KnowledgeTemporalQueryTest {
     @DisplayName("Given Neo4j 返回 factKey When 回源图候选 Then PostgreSQL 复核当前代际和当前断言")
     void should_revalidate_graph_candidates_against_current_temporal_truth() {
         var sql = new AtomicReference<String>();
-        var store = new TrustedKnowledgeStore(capturingJdbc(sql));
+        var store = new TrustedKnowledgeStore(capturingJdbc(sql), null);
 
         store.graphCandidates(
                 Set.of("fact-key"), Set.of(UUID.randomUUID()), SourceFilters.from(Map.of()), 10);

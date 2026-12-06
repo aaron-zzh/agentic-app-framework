@@ -101,6 +101,7 @@ public class KnowledgeGraphProjectionService {
         }
         try {
             driver.verifyConnectivity();
+            ensureIndexes();
             neo4jAvailable = true;
             nextConnectivityProbeNanos = 0;
             if (unavailableWarningLogged) {
@@ -111,6 +112,20 @@ public class KnowledgeGraphProjectionService {
         } catch (RuntimeException failure) {
             pauseProjection(failure);
             return false;
+        }
+    }
+
+    /** Neo4j 由不可用转为可用时建立类型与关系类型属性索引；幂等，供按类型与关系类型查询。 */
+    private void ensureIndexes() {
+        try (var session = driver.session()) {
+            session.run(
+                            "CREATE INDEX knowledge_entity_type_id IF NOT EXISTS"
+                                    + " FOR (entity:KnowledgeEntity) ON (entity.typeId)")
+                    .consume();
+            session.run(
+                            "CREATE INDEX knowledge_fact_relation_type_id IF NOT EXISTS"
+                                    + " FOR ()-[fact:FACT]-() ON (fact.relationTypeId)")
+                    .consume();
         }
     }
 
@@ -320,21 +335,32 @@ public class KnowledgeGraphProjectionService {
     }
 
     private void projectFact(FactProjection fact) {
+        // 事实键变化（如回填改写关系类型或端点）后，同一事实 id 的旧边先删除再 MERGE
         var cypher =
                 """
+                OPTIONAL MATCH ()-[stale:FACT {id: $factId}]->()
+                WHERE stale.factKey <> $factKey
+                DELETE stale
+                WITH count(*) AS ignored
                 MERGE (subject:KnowledgeEntity {id: $subjectId})
                 SET subject.knowledgeBaseId = $knowledgeBaseId,
                     subject.name = $subjectName,
                     subject.type = $subjectType,
+                    subject.typeId = $subjectTypeId,
+                    subject.typeName = $subjectTypeName,
                     subject.description = $subjectDescription
                 MERGE (object:KnowledgeEntity {id: $objectId})
                 SET object.knowledgeBaseId = $knowledgeBaseId,
                     object.name = $objectName,
                     object.type = $objectType,
+                    object.typeId = $objectTypeId,
+                    object.typeName = $objectTypeName,
                     object.description = $objectDescription
                 MERGE (subject)-[relation:FACT {factKey: $factKey}]->(object)
                 SET relation.id = $factId,
                     relation.predicate = $predicate,
+                    relation.relationCode = $relationCode,
+                    relation.relationTypeId = $relationTypeId,
                     relation.confidence = $confidence,
                     relation.evidenceIds = $evidenceIds,
                     relation.sourceTypes = $sourceTypes,
@@ -350,16 +376,22 @@ public class KnowledgeGraphProjectionService {
                                     Map.entry("knowledgeBaseId", fact.knowledgeBaseId().toString()),
                                     Map.entry("subjectName", fact.subject().name()),
                                     Map.entry("subjectType", fact.subject().type()),
+                                    Map.entry("subjectTypeId", fact.subject().typeId().toString()),
+                                    Map.entry("subjectTypeName", fact.subject().typeName()),
                                     Map.entry(
                                             "subjectDescription",
                                             text(fact.subject().description())),
                                     Map.entry("objectName", fact.object().name()),
                                     Map.entry("objectType", fact.object().type()),
+                                    Map.entry("objectTypeId", fact.object().typeId().toString()),
+                                    Map.entry("objectTypeName", fact.object().typeName()),
                                     Map.entry(
                                             "objectDescription", text(fact.object().description())),
                                     Map.entry("factKey", fact.factKey()),
                                     Map.entry("factId", fact.factId().toString()),
                                     Map.entry("predicate", fact.predicate()),
+                                    Map.entry("relationCode", fact.relationCode()),
+                                    Map.entry("relationTypeId", fact.relationTypeId().toString()),
                                     Map.entry("confidence", fact.confidence()),
                                     Map.entry(
                                             "evidenceIds",

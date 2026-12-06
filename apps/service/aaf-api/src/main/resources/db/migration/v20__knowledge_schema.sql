@@ -104,6 +104,355 @@ CREATE UNIQUE INDEX uk_ai_knowledge_document_source_v20
     ON ai_knowledge_document (knowledge_base_id, source_type, source_key)
     WHERE deleted = FALSE AND source_key IS NOT NULL;
 
+-- ============================================================
+-- 本体层（AAF-122）：按知识库隔离的实体类型、关系类型与不可变版本快照。
+-- 项从不物理删除，合并与删除只改 status 与 redirect_to_id，实例外键始终有效。
+-- ============================================================
+
+CREATE TABLE ai_knowledge_ontology_version (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    knowledge_base_id BIGINT NOT NULL REFERENCES ai_knowledge_base(id),
+    version_no        INTEGER NOT NULL,
+    status            VARCHAR(16) NOT NULL,
+    trigger_type      VARCHAR(32) NOT NULL,
+    trigger_ref_id    UUID,
+    snapshot          JSONB NOT NULL,
+    snapshot_digest   VARCHAR(64) NOT NULL,
+    change_summary    JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at        TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    superseded_at     TIMESTAMP(6),
+    CONSTRAINT uk_ai_knowledge_ontology_version_no_v20 UNIQUE (knowledge_base_id, version_no),
+    CONSTRAINT uk_ai_knowledge_ontology_version_base_v20 UNIQUE (id, knowledge_base_id),
+    CONSTRAINT ck_ai_knowledge_ontology_version_no_v20 CHECK (version_no >= 1),
+    CONSTRAINT ck_ai_knowledge_ontology_version_status_v20
+        CHECK (status IN ('ACTIVE', 'SUPERSEDED')),
+    CONSTRAINT ck_ai_knowledge_ontology_version_trigger_v20
+        CHECK (trigger_type IN ('INIT', 'CANDIDATE_PROMOTED', 'PROPOSAL_APPROVED', 'SYSTEM_REGISTERED'))
+);
+COMMENT ON TABLE ai_knowledge_ontology_version IS '知识库本体版本：snapshot 为该版本生效项的不可变快照';
+COMMENT ON COLUMN ai_knowledge_ontology_version.trigger_ref_id IS '候选 ID 或提案 ID；INIT 与 SYSTEM_REGISTERED 为空';
+COMMENT ON COLUMN ai_knowledge_ontology_version.snapshot_digest IS 'sha256(规范化快照 JSON)：键按字典序、无空白、数组按 code 排序';
+CREATE UNIQUE INDEX uk_ai_knowledge_ontology_version_active_v20
+    ON ai_knowledge_ontology_version (knowledge_base_id) WHERE status = 'ACTIVE';
+
+-- 每个知识库一行：当前版本指针与演进设置，同时作为本体写操作（演进、提案、回填、片段登记）的串行化锁行
+CREATE TABLE ai_knowledge_ontology (
+    knowledge_base_id  BIGINT PRIMARY KEY REFERENCES ai_knowledge_base(id),
+    current_version_id UUID NOT NULL,
+    current_version_no INTEGER NOT NULL,
+    baseline_source    VARCHAR(32) NOT NULL DEFAULT 'DEFAULT',
+    settings           JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at         TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_ai_knowledge_ontology_current_v20
+        FOREIGN KEY (current_version_id, knowledge_base_id)
+        REFERENCES ai_knowledge_ontology_version(id, knowledge_base_id),
+    CONSTRAINT ck_ai_knowledge_ontology_settings_v20
+        CHECK (jsonb_typeof(settings) = 'object')
+);
+COMMENT ON TABLE ai_knowledge_ontology IS '知识库本体：当前版本指针与本体写操作锁行';
+COMMENT ON COLUMN ai_knowledge_ontology.baseline_source IS '预留：组织级共享基线';
+COMMENT ON COLUMN ai_knowledge_ontology.settings IS '知识库级覆盖：minOccurrences、minDocuments';
+
+CREATE TABLE ai_knowledge_entity_type (
+    id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    knowledge_base_id     BIGINT NOT NULL REFERENCES ai_knowledge_base(id),
+    code                  VARCHAR(48) NOT NULL,
+    display_name          VARCHAR(32) NOT NULL,
+    definition            VARCHAR(200) NOT NULL,
+    parent_id             UUID,
+    depth                 SMALLINT NOT NULL,
+    source                VARCHAR(16) NOT NULL,
+    status                VARCHAR(16) NOT NULL,
+    redirect_to_id        UUID,
+    protected             BOOLEAN NOT NULL DEFAULT FALSE,
+    introduced_version_no INTEGER NOT NULL,
+    changed_version_no    INTEGER NOT NULL,
+    CONSTRAINT uk_ai_knowledge_entity_type_code_v20 UNIQUE (knowledge_base_id, code),
+    CONSTRAINT uk_ai_knowledge_entity_type_base_v20 UNIQUE (id, knowledge_base_id),
+    CONSTRAINT fk_ai_knowledge_entity_type_parent_v20
+        FOREIGN KEY (parent_id, knowledge_base_id)
+        REFERENCES ai_knowledge_entity_type(id, knowledge_base_id),
+    CONSTRAINT fk_ai_knowledge_entity_type_redirect_v20
+        FOREIGN KEY (redirect_to_id, knowledge_base_id)
+        REFERENCES ai_knowledge_entity_type(id, knowledge_base_id),
+    CONSTRAINT ck_ai_knowledge_entity_type_code_v20 CHECK (code ~ '^[A-Z][A-Z0-9_]{1,47}$'),
+    CONSTRAINT ck_ai_knowledge_entity_type_depth_v20 CHECK (depth BETWEEN 1 AND 3),
+    CONSTRAINT ck_ai_knowledge_entity_type_parent_v20 CHECK (parent_id IS NULL OR parent_id <> id),
+    CONSTRAINT ck_ai_knowledge_entity_type_source_v20
+        CHECK (source IN ('DEFAULT', 'AUTO', 'PROPOSAL', 'ADMIN', 'SYSTEM')),
+    CONSTRAINT ck_ai_knowledge_entity_type_status_v20
+        CHECK (status IN ('ACTIVE', 'MERGED', 'DELETED')),
+    CONSTRAINT ck_ai_knowledge_entity_type_redirect_v20 CHECK (
+        (status = 'ACTIVE' AND redirect_to_id IS NULL)
+        OR (status <> 'ACTIVE' AND redirect_to_id IS NOT NULL))
+);
+COMMENT ON TABLE ai_knowledge_entity_type IS '知识库实体类型：项表只表达当前状态，类型属于哪个版本以版本快照为准';
+COMMENT ON COLUMN ai_knowledge_entity_type.code IS '知识库内唯一、永不改变的编码';
+COMMENT ON COLUMN ai_knowledge_entity_type.depth IS '层级深度，根为 1，最大 3';
+COMMENT ON COLUMN ai_knowledge_entity_type.source IS 'DEFAULT 默认本体 / AUTO 自动生效 / PROPOSAL 审核通过 / ADMIN 管理员 / SYSTEM 系统片段登记';
+COMMENT ON COLUMN ai_knowledge_entity_type.redirect_to_id IS 'MERGED 指向合并目标；DELETED 指向父类型或 OTHER';
+COMMENT ON COLUMN ai_knowledge_entity_type.protected IS 'OTHER 为 TRUE：不可删除、不可作为父类型';
+COMMENT ON COLUMN ai_knowledge_entity_type.changed_version_no IS '最近一次被改动的版本号，用于提案过期判定';
+
+CREATE TABLE ai_knowledge_relation_type (
+    id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    knowledge_base_id     BIGINT NOT NULL REFERENCES ai_knowledge_base(id),
+    code                  VARCHAR(48) NOT NULL,
+    display_name          VARCHAR(32) NOT NULL,
+    definition            VARCHAR(200) NOT NULL,
+    allows_entity_object  BOOLEAN NOT NULL DEFAULT TRUE,
+    allows_literal_object BOOLEAN NOT NULL DEFAULT FALSE,
+    is_symmetric          BOOLEAN NOT NULL DEFAULT FALSE,
+    inverse_display_name  VARCHAR(32),
+    source                VARCHAR(16) NOT NULL,
+    status                VARCHAR(16) NOT NULL,
+    redirect_to_id        UUID,
+    introduced_version_no INTEGER NOT NULL,
+    changed_version_no    INTEGER NOT NULL,
+    CONSTRAINT uk_ai_knowledge_relation_type_code_v20 UNIQUE (knowledge_base_id, code),
+    CONSTRAINT uk_ai_knowledge_relation_type_base_v20 UNIQUE (id, knowledge_base_id),
+    CONSTRAINT fk_ai_knowledge_relation_type_redirect_v20
+        FOREIGN KEY (redirect_to_id, knowledge_base_id)
+        REFERENCES ai_knowledge_relation_type(id, knowledge_base_id),
+    CONSTRAINT ck_ai_knowledge_relation_type_code_v20 CHECK (code ~ '^[A-Z][A-Z0-9_]{1,47}$'),
+    CONSTRAINT ck_ai_knowledge_relation_type_object_v20
+        CHECK (allows_entity_object OR allows_literal_object),
+    CONSTRAINT ck_ai_knowledge_relation_type_symmetric_v20
+        CHECK (NOT is_symmetric OR inverse_display_name IS NULL),
+    CONSTRAINT ck_ai_knowledge_relation_type_source_v20
+        CHECK (source IN ('DEFAULT', 'AUTO', 'PROPOSAL', 'ADMIN', 'SYSTEM')),
+    CONSTRAINT ck_ai_knowledge_relation_type_status_v20
+        CHECK (status IN ('ACTIVE', 'MERGED', 'DELETED')),
+    CONSTRAINT ck_ai_knowledge_relation_type_redirect_v20
+        CHECK ((status = 'MERGED') = (redirect_to_id IS NOT NULL))
+);
+COMMENT ON TABLE ai_knowledge_relation_type IS '知识库关系类型；默认本体不预置，随入库生长或经系统片段登记';
+COMMENT ON COLUMN ai_knowledge_relation_type.inverse_display_name IS '可逆关系的反向名称，仅用于展示与反向写法归一';
+COMMENT ON COLUMN ai_knowledge_relation_type.is_symmetric IS '对称关系：计算 fact_key 前按实体 ID 排序（SYMMETRIC 为 PostgreSQL 保留字，故加 is_ 前缀）';
+COMMENT ON COLUMN ai_knowledge_relation_type.redirect_to_id IS '仅 MERGED 非空；DELETED 的事实回填为未归类';
+
+-- 关系类型的主体/客体类型约束；某角色没有行表示不限，约束接受后代类型
+CREATE TABLE ai_knowledge_relation_type_constraint (
+    relation_type_id  UUID NOT NULL,
+    knowledge_base_id BIGINT NOT NULL,
+    role              VARCHAR(8) NOT NULL,
+    entity_type_id    UUID NOT NULL,
+    PRIMARY KEY (relation_type_id, role, entity_type_id),
+    CONSTRAINT fk_ai_knowledge_relation_constraint_relation_v20
+        FOREIGN KEY (relation_type_id, knowledge_base_id)
+        REFERENCES ai_knowledge_relation_type(id, knowledge_base_id),
+    CONSTRAINT fk_ai_knowledge_relation_constraint_entity_type_v20
+        FOREIGN KEY (entity_type_id, knowledge_base_id)
+        REFERENCES ai_knowledge_entity_type(id, knowledge_base_id),
+    CONSTRAINT ck_ai_knowledge_relation_constraint_role_v20
+        CHECK (role IN ('SUBJECT', 'OBJECT'))
+);
+
+-- 同义词不入版本快照：自动映射高频发生，入版本会导致 fingerprint 抖动
+CREATE TABLE ai_knowledge_ontology_synonym (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    knowledge_base_id BIGINT NOT NULL REFERENCES ai_knowledge_base(id),
+    target_kind       VARCHAR(16) NOT NULL,
+    target_id         UUID NOT NULL,
+    normalized_text   VARCHAR(64) NOT NULL,
+    raw_text          VARCHAR(64) NOT NULL,
+    inverse           BOOLEAN NOT NULL DEFAULT FALSE,
+    source            VARCHAR(16) NOT NULL,
+    source_run_id     UUID,
+    created_at        TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_ai_knowledge_ontology_synonym_v20
+        UNIQUE (knowledge_base_id, target_kind, normalized_text),
+    CONSTRAINT ck_ai_knowledge_ontology_synonym_kind_v20
+        CHECK (target_kind IN ('ENTITY_TYPE', 'RELATION_TYPE')),
+    CONSTRAINT ck_ai_knowledge_ontology_synonym_source_v20
+        CHECK (source IN ('AUTO_MAP', 'PROPOSAL', 'ADMIN', 'SYSTEM')),
+    CONSTRAINT ck_ai_knowledge_ontology_synonym_inverse_v20
+        CHECK (NOT inverse OR target_kind = 'RELATION_TYPE')
+);
+COMMENT ON COLUMN ai_knowledge_ontology_synonym.inverse IS '关系反向写法：命中时交换 subject/object';
+
+CREATE TABLE ai_knowledge_ontology_candidate (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    knowledge_base_id BIGINT NOT NULL REFERENCES ai_knowledge_base(id),
+    kind              VARCHAR(16) NOT NULL,
+    normalized_name   VARCHAR(64) NOT NULL,
+    display_name      VARCHAR(32) NOT NULL,
+    code_suggestion   VARCHAR(48) NOT NULL,
+    definition        VARCHAR(200) NOT NULL,
+    parent_type_id    UUID,
+    status            VARCHAR(16) NOT NULL,
+    mapped_target_id  UUID,
+    promoted_item_id  UUID,
+    suspect_target_id UUID,
+    blocked_reason    VARCHAR(32),
+    first_run_id      UUID NOT NULL,
+    reviewed_by       BIGINT,
+    review_comment    VARCHAR(500),
+    created_at        TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at        TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_ai_knowledge_ontology_candidate_v20
+        UNIQUE (knowledge_base_id, kind, normalized_name),
+    CONSTRAINT uk_ai_knowledge_ontology_candidate_base_v20 UNIQUE (id, knowledge_base_id),
+    CONSTRAINT ck_ai_knowledge_ontology_candidate_kind_v20
+        CHECK (kind IN ('ENTITY_TYPE', 'RELATION_TYPE')),
+    CONSTRAINT ck_ai_knowledge_ontology_candidate_status_v20
+        CHECK (status IN ('OBSERVING', 'MAPPED', 'PROMOTED', 'EXPIRED', 'REJECTED')),
+    CONSTRAINT ck_ai_knowledge_ontology_candidate_mapped_v20
+        CHECK (status <> 'MAPPED' OR mapped_target_id IS NOT NULL),
+    CONSTRAINT ck_ai_knowledge_ontology_candidate_promoted_v20
+        CHECK (status <> 'PROMOTED' OR promoted_item_id IS NOT NULL)
+);
+COMMENT ON TABLE ai_knowledge_ontology_candidate IS '本体候选：计数由 ai_knowledge_ontology_candidate_support 实时聚合，不存计数器';
+COMMENT ON COLUMN ai_knowledge_ontology_candidate.status IS 'OBSERVING / MAPPED / PROMOTED / EXPIRED（同写法再出现时复活）/ REJECTED';
+COMMENT ON COLUMN ai_knowledge_ontology_candidate.suspect_target_id IS '同义判断为疑似重复的已有项，生效时生成合并提案';
+COMMENT ON COLUMN ai_knowledge_ontology_candidate.blocked_reason IS 'CAPACITY 等：阻止自动生效但不改变状态';
+
+-- 本体项与候选的名称向量：由候选归一按需补齐并计入当次 run；触发器、自动生效、片段登记与提案都不写
+CREATE TABLE ai_knowledge_ontology_embedding (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    knowledge_base_id BIGINT NOT NULL REFERENCES ai_knowledge_base(id),
+    target_kind       VARCHAR(24) NOT NULL,
+    target_id         UUID NOT NULL,
+    model_id          VARCHAR(128) NOT NULL,
+    embedding         vector(1536) NOT NULL,
+    CONSTRAINT uk_ai_knowledge_ontology_embedding_v20 UNIQUE (target_kind, target_id, model_id),
+    CONSTRAINT ck_ai_knowledge_ontology_embedding_kind_v20
+        CHECK (target_kind IN ('ENTITY_TYPE', 'RELATION_TYPE', 'CANDIDATE'))
+);
+
+CREATE TABLE ai_knowledge_ontology_proposal (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    knowledge_base_id BIGINT NOT NULL REFERENCES ai_knowledge_base(id),
+    change_type       VARCHAR(24) NOT NULL,
+    target_kind       VARCHAR(16) NOT NULL,
+    source_item_id    UUID NOT NULL,
+    target_item_id    UUID,
+    payload           JSONB NOT NULL,
+    reason            VARCHAR(1000) NOT NULL,
+    impact            JSONB NOT NULL,
+    base_version_id   UUID NOT NULL,
+    base_version_no   INTEGER NOT NULL,
+    origin            VARCHAR(16) NOT NULL,
+    status            VARCHAR(16) NOT NULL,
+    result_version_id UUID,
+    review_comment    VARCHAR(1000),
+    created_by_type   VARCHAR(16) NOT NULL,
+    created_by        BIGINT,
+    reviewed_by       BIGINT,
+    created_at        TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reviewed_at       TIMESTAMP(6),
+    CONSTRAINT fk_ai_knowledge_ontology_proposal_base_v20
+        FOREIGN KEY (base_version_id, knowledge_base_id)
+        REFERENCES ai_knowledge_ontology_version(id, knowledge_base_id),
+    CONSTRAINT fk_ai_knowledge_ontology_proposal_result_v20
+        FOREIGN KEY (result_version_id, knowledge_base_id)
+        REFERENCES ai_knowledge_ontology_version(id, knowledge_base_id),
+    CONSTRAINT ck_ai_knowledge_ontology_proposal_change_v20
+        CHECK (change_type IN ('MERGE', 'RENAME', 'DELETE', 'REPARENT', 'CHANGE_CONSTRAINT')),
+    CONSTRAINT ck_ai_knowledge_ontology_proposal_kind_v20
+        CHECK (target_kind IN ('ENTITY_TYPE', 'RELATION_TYPE')),
+    CONSTRAINT ck_ai_knowledge_ontology_proposal_origin_v20
+        CHECK (origin IN ('SYSTEM', 'ADMIN')),
+    CONSTRAINT ck_ai_knowledge_ontology_proposal_status_v20
+        CHECK (status IN ('PENDING', 'APPROVED', 'APPLIED', 'REJECTED', 'EXPIRED')),
+    CONSTRAINT ck_ai_knowledge_ontology_proposal_actor_v20
+        CHECK (created_by_type IN ('HUMAN', 'AI'))
+);
+COMMENT ON COLUMN ai_knowledge_ontology_proposal.target_item_id IS 'MERGE 目标、REPARENT 新父类型';
+COMMENT ON COLUMN ai_knowledge_ontology_proposal.impact IS '影响范围：{entities, facts, documents}';
+CREATE UNIQUE INDEX uk_ai_knowledge_ontology_proposal_pending_v20
+    ON ai_knowledge_ontology_proposal (knowledge_base_id, change_type, target_kind, source_item_id,
+        COALESCE(target_item_id, '00000000-0000-0000-0000-000000000000'::uuid))
+    WHERE status = 'PENDING';
+
+CREATE TABLE ai_knowledge_ontology_backfill (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    knowledge_base_id BIGINT NOT NULL REFERENCES ai_knowledge_base(id),
+    target_version_id UUID NOT NULL,
+    trigger_key       VARCHAR(100) NOT NULL,
+    status            VARCHAR(16) NOT NULL,
+    attempt           INTEGER NOT NULL DEFAULT 0,
+    affected          JSONB NOT NULL DEFAULT '{}'::jsonb,
+    error_message     VARCHAR(2000),
+    created_at        TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    started_at        TIMESTAMP(6),
+    finished_at       TIMESTAMP(6),
+    CONSTRAINT uk_ai_knowledge_ontology_backfill_v20
+        UNIQUE (knowledge_base_id, target_version_id, trigger_key),
+    CONSTRAINT fk_ai_knowledge_ontology_backfill_version_v20
+        FOREIGN KEY (target_version_id, knowledge_base_id)
+        REFERENCES ai_knowledge_ontology_version(id, knowledge_base_id),
+    CONSTRAINT ck_ai_knowledge_ontology_backfill_status_v20
+        CHECK (status IN ('PENDING', 'RUNNING', 'SUCCEEDED', 'FAILED'))
+);
+COMMENT ON COLUMN ai_knowledge_ontology_backfill.trigger_key IS 'version:{no} 或 run:{runId}（代际追平）';
+COMMENT ON COLUMN ai_knowledge_ontology_backfill.affected IS '{reclassifiedEntities, mergedEntities, refactoredFacts, mergedFacts, unclassifiedFacts}';
+
+-- 新知识库（含种子直插的知识库）写入 12 个默认实体类型与版本 1 快照；不预置关系类型，不写本体向量。
+-- 快照文本按规范化形式拼接（键按字典序、无空白、entityTypes 按 code 的 C 排序），
+-- 与 OntologySnapshot 的规范化 JSON 一致，摘要取其 UTF-8 字节的 sha256。
+CREATE OR REPLACE FUNCTION init_ai_knowledge_ontology_v20()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    new_version_id UUID := gen_random_uuid();
+    canonical      TEXT;
+BEGIN
+    INSERT INTO ai_knowledge_entity_type
+        (knowledge_base_id, code, display_name, definition, depth, source, status,
+         protected, introduced_version_no, changed_version_no)
+    SELECT NEW.id, item.code, item.display_name, item.definition, 1, 'DEFAULT', 'ACTIVE',
+           item.code = 'OTHER', 1, 1
+    FROM (
+        VALUES
+            ('PERSON', '人物', '具体的个人，如患者、医生、作者、员工或历史人物'),
+            ('ORGANIZATION', '组织', '机构、企业、部门、团体或政府单位'),
+            ('LOCATION', '地点', '地理位置、行政区划、场所、建筑或设施'),
+            ('EVENT', '事件', '在特定时间发生的活动、会议、事故或变化过程'),
+            ('PRODUCT', '产品', '可提供或销售的商品、药品、器械或服务'),
+            ('TECHNOLOGY', '技术', '技术、工艺、编程语言、框架、协议或技术标准'),
+            ('SYSTEM', '系统', '由多个部分组成并协同运行的软件、平台、设备或体系'),
+            ('DOCUMENT', '文档', '文件、标准、法规、政策文本、报告或出版物'),
+            ('CONCEPT', '概念', '抽象概念、方法、状态或理论，没有更具体的类型时使用'),
+            ('METRIC', '指标', '可度量的指标、参数、数值量或评价标准'),
+            ('ROLE', '角色', '职位、身份或在活动中承担的职责'),
+            ('OTHER', '其他', '无法归入任何其他类型的事物')
+    ) AS item (code, display_name, definition);
+
+    SELECT '{"entityTypes":['
+           || string_agg(
+                  '{"code":' || to_json(item_type.code)::text
+                  || ',"definition":' || to_json(item_type.definition)::text
+                  || ',"depth":' || item_type.depth
+                  || ',"id":' || to_json(item_type.id::text)::text
+                  || ',"name":' || to_json(item_type.display_name)::text
+                  || ',"parentCode":null}',
+                  ',' ORDER BY item_type.code COLLATE "C")
+           || '],"redirects":{"entityTypes":{},"relationTypes":{}},"relationTypes":[],"versionNo":1}'
+    INTO canonical
+    FROM ai_knowledge_entity_type item_type
+    WHERE item_type.knowledge_base_id = NEW.id AND item_type.status = 'ACTIVE';
+
+    INSERT INTO ai_knowledge_ontology_version
+        (id, knowledge_base_id, version_no, status, trigger_type, snapshot, snapshot_digest,
+         change_summary)
+    VALUES
+        (new_version_id, NEW.id, 1, 'ACTIVE', 'INIT', canonical::jsonb,
+         encode(sha256(convert_to(canonical, 'UTF8')), 'hex'),
+         '[{"type":"INIT","source":"DEFAULT"}]'::jsonb);
+
+    INSERT INTO ai_knowledge_ontology (knowledge_base_id, current_version_id, current_version_no)
+    VALUES (NEW.id, new_version_id, 1);
+    RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER trg_ai_knowledge_base_ontology_v20
+AFTER INSERT ON ai_knowledge_base
+FOR EACH ROW
+EXECUTE FUNCTION init_ai_knowledge_ontology_v20();
+
 CREATE TABLE ai_knowledge_ingest_run (
     id                        UUID PRIMARY KEY,
     knowledge_base_id         BIGINT NOT NULL REFERENCES ai_knowledge_base(id),
@@ -133,6 +482,15 @@ CREATE TABLE ai_knowledge_ingest_run (
     entity_resolution_model_id         VARCHAR(128) NOT NULL,
     normalization_version              VARCHAR(32) NOT NULL,
     embedding_model_id                 VARCHAR(128) NOT NULL,
+    ontology_version_id                UUID NOT NULL,
+    ontology_snapshot_digest           VARCHAR(64) NOT NULL,
+    ontology_normalization_prompt_snapshot      TEXT NOT NULL,
+    ontology_normalization_prompt_digest        VARCHAR(64) NOT NULL,
+    ontology_normalization_prompt_version       INTEGER NOT NULL,
+    ontology_normalization_user_prompt_snapshot TEXT NOT NULL,
+    ontology_normalization_user_prompt_digest   VARCHAR(64) NOT NULL,
+    ontology_normalization_user_prompt_version  INTEGER NOT NULL,
+    ontology_normalization_output_contract_version VARCHAR(64) NOT NULL,
     expected_active_run_id    UUID,
     fencing_token             BIGINT NOT NULL,
     error_message             VARCHAR(2000),
@@ -151,8 +509,13 @@ CREATE TABLE ai_knowledge_ingest_run (
         CHECK (status IN ('QUEUED', 'PROCESSING', 'READY', 'PUBLISHED', 'SUPERSEDED', 'FAILED')),
     CONSTRAINT fk_ai_knowledge_ingest_expected_v20
         FOREIGN KEY (expected_active_run_id, document_id, knowledge_base_id)
-        REFERENCES ai_knowledge_ingest_run(id, document_id, knowledge_base_id)
+        REFERENCES ai_knowledge_ingest_run(id, document_id, knowledge_base_id),
+    CONSTRAINT fk_ai_knowledge_ingest_ontology_v20
+        FOREIGN KEY (ontology_version_id, knowledge_base_id)
+        REFERENCES ai_knowledge_ontology_version(id, knowledge_base_id)
 );
+COMMENT ON COLUMN ai_knowledge_ingest_run.ontology_version_id IS 'run 冻结的本体版本：管道计算 fingerprint 时读到的版本，复用 run 时按本列加载快照';
+COMMENT ON COLUMN ai_knowledge_ingest_run.ontology_normalization_prompt_snapshot IS '候选归一提示词快照；归一模型复用 entity_resolution_model_id';
 CREATE UNIQUE INDEX uk_ai_knowledge_ingest_fingerprint_v20
     ON ai_knowledge_ingest_run (document_id, ingest_fingerprint)
     WHERE status <> 'SUPERSEDED';
@@ -255,7 +618,8 @@ CREATE TABLE ai_knowledge_entity (
     id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     knowledge_base_id BIGINT NOT NULL REFERENCES ai_knowledge_base(id),
     canonical_name    VARCHAR(500) NOT NULL,
-    entity_type       VARCHAR(100) NOT NULL,
+    entity_type_id    UUID NOT NULL,
+    type_candidate_id UUID,
     entity_key        VARCHAR(64) NOT NULL,
     description       TEXT,
     review_status     VARCHAR(20) NOT NULL DEFAULT 'RESOLVED',
@@ -267,6 +631,12 @@ CREATE TABLE ai_knowledge_entity (
     CONSTRAINT fk_ai_knowledge_entity_merge_v20
         FOREIGN KEY (merged_into_id, knowledge_base_id)
         REFERENCES ai_knowledge_entity(id, knowledge_base_id),
+    CONSTRAINT fk_ai_knowledge_entity_entity_type_v20
+        FOREIGN KEY (entity_type_id, knowledge_base_id)
+        REFERENCES ai_knowledge_entity_type(id, knowledge_base_id),
+    CONSTRAINT fk_ai_knowledge_entity_type_candidate_v20
+        FOREIGN KEY (type_candidate_id, knowledge_base_id)
+        REFERENCES ai_knowledge_ontology_candidate(id, knowledge_base_id),
     CONSTRAINT ck_ai_knowledge_entity_merge_v20
         CHECK (merged_into_id IS NULL OR merged_into_id <> id),
     CONSTRAINT ck_ai_knowledge_entity_review_v20
@@ -274,6 +644,8 @@ CREATE TABLE ai_knowledge_entity (
 );
 CREATE INDEX idx_ai_knowledge_entity_name_v20
     ON ai_knowledge_entity (knowledge_base_id, lower(canonical_name));
+COMMENT ON COLUMN ai_knowledge_entity.entity_key IS 'sha256("v2|" + entity_type_id + "|" + alias)；被合并的实体改写为 merged:{id} 以释放唯一键';
+COMMENT ON COLUMN ai_knowledge_entity.type_candidate_id IS '以回退类型写入时关联的实体类型候选，候选生效或映射后由回填改为目标类型';
 
 CREATE TABLE ai_knowledge_entity_alias (
     id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -320,7 +692,10 @@ CREATE TABLE ai_knowledge_fact (
     id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     knowledge_base_id BIGINT NOT NULL REFERENCES ai_knowledge_base(id),
     subject_entity_id UUID NOT NULL,
-    predicate         VARCHAR(500) NOT NULL,
+    predicate_text    VARCHAR(500) NOT NULL,
+    relation_type_id  UUID,
+    relation_candidate_id UUID,
+    classification    VARCHAR(16) NOT NULL,
     object_kind       VARCHAR(16) NOT NULL,
     object_entity_id  UUID,
     object_literal    TEXT,
@@ -336,11 +711,26 @@ CREATE TABLE ai_knowledge_fact (
     CONSTRAINT fk_ai_knowledge_fact_object_v20
         FOREIGN KEY (object_entity_id, knowledge_base_id)
         REFERENCES ai_knowledge_entity(id, knowledge_base_id),
+    CONSTRAINT fk_ai_knowledge_fact_relation_type_v20
+        FOREIGN KEY (relation_type_id, knowledge_base_id)
+        REFERENCES ai_knowledge_relation_type(id, knowledge_base_id),
+    CONSTRAINT fk_ai_knowledge_fact_relation_candidate_v20
+        FOREIGN KEY (relation_candidate_id, knowledge_base_id)
+        REFERENCES ai_knowledge_ontology_candidate(id, knowledge_base_id),
     CONSTRAINT ck_ai_knowledge_fact_object_v20 CHECK (
         (object_kind = 'ENTITY' AND object_entity_id IS NOT NULL AND object_literal IS NULL)
         OR (object_kind = 'LITERAL' AND object_entity_id IS NULL AND object_literal IS NOT NULL)
+    ),
+    CONSTRAINT ck_ai_knowledge_fact_classification_v20 CHECK (
+        classification IN ('CLASSIFIED', 'UNCLASSIFIED')
+        AND (classification = 'CLASSIFIED') = (relation_type_id IS NOT NULL)
     )
 );
+COMMENT ON COLUMN ai_knowledge_fact.predicate_text IS '规范化后的代表写法：未归类事实的去重键与展示值；各断言的原始写法见 fact_evidence.raw_predicate';
+COMMENT ON COLUMN ai_knowledge_fact.classification IS 'CLASSIFIED 已归类（引用关系类型，投影 Neo4j）/ UNCLASSIFIED 未归类（不投影，候选生效后回填转正）';
+CREATE INDEX idx_ai_knowledge_fact_relation_v20
+    ON ai_knowledge_fact (knowledge_base_id, relation_type_id)
+    WHERE classification = 'CLASSIFIED';
 
 CREATE TABLE ai_knowledge_evidence (
     id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -424,6 +814,8 @@ CREATE TABLE ai_knowledge_fact_evidence (
     expired_at         TIMESTAMP WITH TIME ZONE,
     expiration_reason  VARCHAR(32),
     attributes         JSONB NOT NULL DEFAULT '{}'::jsonb,
+    ontology_version_id UUID NOT NULL,
+    raw_predicate      VARCHAR(500) NOT NULL,
     PRIMARY KEY (fact_id, evidence_id),
     CONSTRAINT uk_ai_knowledge_assertion_id_v20 UNIQUE (assertion_id),
     CONSTRAINT fk_ai_knowledge_fact_evidence_fact_v20
@@ -432,6 +824,9 @@ CREATE TABLE ai_knowledge_fact_evidence (
     CONSTRAINT fk_ai_knowledge_fact_evidence_evidence_v20
         FOREIGN KEY (evidence_id, knowledge_base_id)
         REFERENCES ai_knowledge_evidence(id, knowledge_base_id) ON DELETE CASCADE,
+    CONSTRAINT fk_ai_knowledge_fact_evidence_ontology_v20
+        FOREIGN KEY (ontology_version_id, knowledge_base_id)
+        REFERENCES ai_knowledge_ontology_version(id, knowledge_base_id),
     CONSTRAINT ck_ai_knowledge_assertion_valid_interval_v20
         CHECK (valid_at IS NULL OR invalid_at IS NULL OR valid_at < invalid_at),
     CONSTRAINT ck_ai_knowledge_assertion_system_interval_v20
@@ -456,6 +851,26 @@ CREATE INDEX idx_ai_knowledge_assertion_evidence_v20
 CREATE INDEX idx_ai_knowledge_assertion_asof_v20
     ON ai_knowledge_fact_evidence
        (fact_id, recorded_at, expired_at, valid_at, invalid_at);
+COMMENT ON COLUMN ai_knowledge_fact_evidence.ontology_version_id IS '抽取该断言时 run 冻结的本体版本，回填不改';
+COMMENT ON COLUMN ai_knowledge_fact_evidence.raw_predicate IS '模型给出的 predicate 原始写法，回填不改';
+
+-- 候选的每一次有效出现；出现次数与覆盖文档数由此按 d.active_run_id 实时聚合，证据删除时级联删除
+CREATE TABLE ai_knowledge_ontology_candidate_support (
+    candidate_id      UUID NOT NULL,
+    evidence_id       UUID NOT NULL,
+    knowledge_base_id BIGINT NOT NULL,
+    run_id            UUID NOT NULL,
+    document_id       BIGINT NOT NULL,
+    PRIMARY KEY (candidate_id, evidence_id),
+    CONSTRAINT fk_ai_knowledge_candidate_support_candidate_v20
+        FOREIGN KEY (candidate_id, knowledge_base_id)
+        REFERENCES ai_knowledge_ontology_candidate(id, knowledge_base_id),
+    CONSTRAINT fk_ai_knowledge_candidate_support_evidence_v20
+        FOREIGN KEY (evidence_id, knowledge_base_id)
+        REFERENCES ai_knowledge_evidence(id, knowledge_base_id) ON DELETE CASCADE
+);
+CREATE INDEX idx_ai_knowledge_candidate_support_run_v20
+    ON ai_knowledge_ontology_candidate_support (run_id);
 
 CREATE OR REPLACE FUNCTION check_ai_knowledge_generation_consistency_v20(
     checked_document_id BIGINT)

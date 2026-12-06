@@ -22,6 +22,8 @@ public class CorePromptCacheWarmup implements ApplicationRunner, Ordered {
                     "aaf.knowledge.fact-extraction.user",
                     "aaf.knowledge.entity-resolution.system",
                     "aaf.knowledge.entity-resolution.user",
+                    "aaf.knowledge.ontology-normalization.system",
+                    "aaf.knowledge.ontology-normalization.user",
                     "aaf.knowledge.document-summary.system",
                     "aaf.knowledge.document-summary.user",
                     "aaf.knowledge.base-summary.system",
