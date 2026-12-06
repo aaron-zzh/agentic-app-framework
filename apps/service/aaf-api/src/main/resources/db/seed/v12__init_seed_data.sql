@@ -2031,6 +2031,33 @@ SET name = EXCLUDED.name,
     category_id = EXCLUDED.category_id,
     update_time = CURRENT_TIMESTAMP;
 
+-- 3D 场景内置角色（AAF-130）：Studio 3D 场景页面传技能 system.skill.scene-3d-control 锁定本角色。
+-- scene_control 为代码自声明的内置工具（module.ai.scene3d.SceneControlTool），只在本角色白名单内；
+-- 3D 场景知识库见 v21（stable_id 0302），只绑定在本角色上。挂载到默认用户模板见下方「3D 场景角色挂载」。
+-- 必须位于上方 sequence 同步之后：使用生成 ID，避免与显式 ID 的系统角色冲突。
+INSERT INTO ai_role (
+    code, name, description, skill_ids, tool_whitelist, knowledge_base_ids, status, visibility, owner_id,
+    category_id, create_time, update_time, deleted
+)
+SELECT 'system.role.scene-3d', '3D 场景',
+       '结合 3D 场景知识库讲解部件、材质、动画与供应商关系，并在画布上演示动画、表情与部件定位',
+       '[{"skillKey":"system.skill.scene-3d-control","activationMode":"ON_DEMAND"}]'::jsonb,
+       '["scene_control"]',
+       '["00000000-0000-0000-0000-000000000302"]'::jsonb,
+       'active', 'SYSTEM', NULL, category.id, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE
+FROM ai_role_category category
+WHERE category.code = 'system.role-category.general' AND category.deleted = FALSE
+ON CONFLICT (code) WHERE deleted = FALSE DO UPDATE
+SET name = EXCLUDED.name,
+    description = EXCLUDED.description,
+    skill_ids = EXCLUDED.skill_ids,
+    tool_whitelist = EXCLUDED.tool_whitelist,
+    knowledge_base_ids = EXCLUDED.knowledge_base_ids,
+    status = EXCLUDED.status,
+    visibility = EXCLUDED.visibility,
+    category_id = EXCLUDED.category_id,
+    update_time = CURRENT_TIMESTAMP;
+
 -- 系统用户模板只用于复制，登录用户不得直接作为默认 Assistant 执行。
 INSERT INTO ai_assistant (
     id, version, code, user_id, source_system_key, is_default, persona_id, knowledge_base_id,
@@ -2210,8 +2237,38 @@ WHERE assistant.deleted = FALSE
   )
 ON CONFLICT (assistant_id, role_id) DO NOTHING;
 
+-- 3D 场景角色挂载（AAF-130）：写法同上方企业运营助理挂载，挂到系统默认模板与已存在的默认用户副本（含 admin），非默认绑定。
+-- 必须位于 admin 副本创建与模板绑定复制之后。
+INSERT INTO ai_assistant_role (
+    assistant_id, role_id, is_default, sort_order, enabled, owner_id,
+    create_time, update_time, deleted
+)
+SELECT assistant.id,
+       role.id,
+       FALSE,
+       60,
+       TRUE,
+       CASE WHEN assistant.user_id = 0 THEN NULL ELSE assistant.user_id END,
+       CURRENT_TIMESTAMP,
+       CURRENT_TIMESTAMP,
+       FALSE
+FROM ai_assistant assistant
+JOIN ai_role role
+    ON role.code = 'system.role.scene-3d'
+    AND role.deleted = FALSE
+WHERE assistant.deleted = FALSE
+  AND assistant.status = 'active'
+  AND (
+      assistant.code = 'system.assistant.default-user'
+      OR (
+          assistant.source_system_key = 'system.assistant.default-user'
+          AND assistant.is_default = TRUE
+      )
+  )
+ON CONFLICT (assistant_id, role_id) DO NOTHING;
+
 -- 开发演示：admin 默认 Assistant 额外绑定智慧农业 5 个内置角色（AAF-126，含农场设备管家），只作用于 admin，不进用户模板；
--- 连同模板复制的角色与企业运营助理共 11 个（含 v402 挂载的长者陪伴）；角色数上限由套餐权益 assistant_role_count 控制，admin 为 ENTERPRISE（36）。
+-- 连同模板复制的角色、企业运营助理与 3D 场景共 12 个（含 v402 挂载的长者陪伴）；角色数上限由套餐权益 assistant_role_count 控制，admin 为 ENTERPRISE（36）。
 INSERT INTO ai_assistant_role (
     assistant_id, role_id, is_default, sort_order, enabled, owner_id,
     create_time, update_time, deleted

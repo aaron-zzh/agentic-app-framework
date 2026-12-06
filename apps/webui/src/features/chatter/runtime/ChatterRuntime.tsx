@@ -10,6 +10,7 @@
 
 "use client"
 
+import type { Toolkit } from "@assistant-ui/react"
 import { type ReactNode, useMemo } from "react"
 import type {
   ChatterDisplayPreferences,
@@ -37,6 +38,10 @@ interface ChatterRuntimeProps {
   persist?: boolean
   sessionId?: string
   projectContext?: ChatterProjectContext
+  /** 普通登录会话的线程存储 key，透传给 AgUiChatProvider。 */
+  threadStorageKey?: string
+  /** 页面私有 toolkit，透传给 AgUiChatProvider 与默认 toolkit 合并。 */
+  toolkit?: Toolkit
   taskModelSelection?: TaskModelSelection
   displayPreferences: ChatterDisplayPreferences
   children: ReactNode
@@ -54,6 +59,8 @@ export function ChatterRuntime({
   target,
   sessionId,
   projectContext,
+  threadStorageKey,
+  toolkit,
   taskModelSelection,
   displayPreferences,
   children
@@ -101,15 +108,21 @@ export function ChatterRuntime({
     )
   }
 
-  // AI / Guest / Kiro 走统一 AgUiChatProvider；模式 key 保证认证切换时线程完全重建。
+  // AI / Guest / Kiro 走统一 AgUiChatProvider；模式 key 保证认证切换与线程存储 key 切换时线程完全重建。
   const guestMode = target.type === "guest"
   return (
     <AgUiChatProvider
-      key={guestMode ? "guest" : `authenticated:${projectContext?.threadId ?? "global"}`}
+      key={
+        guestMode
+          ? "guest"
+          : `authenticated:${projectContext?.threadId ?? threadStorageKey ?? "global"}`
+      }
       url={aguiUrl}
       initialState={guestMode ? undefined : initialState}
       forwardedProps={guestMode ? undefined : forwardedProps}
       fixedThreadId={projectContext?.threadId}
+      threadStorageKey={threadStorageKey}
+      toolkit={toolkit}
       showThinking={guestMode ? false : displayPreferences.showThinking}
       guestMode={guestMode}
     >

@@ -74,7 +74,15 @@ public class BootstrapKnowledgeDocumentInitializer implements ApplicationRunner 
                                     new BootstrapResource(
                                             "bootstrap/agri/booking-and-delivery.md", "采摘与配送须知"),
                                     new BootstrapResource(
-                                            "bootstrap/agri/after-sales.md", "售后与常见问题"))));
+                                            "bootstrap/agri/after-sales.md", "售后与常见问题"))),
+                    new BootstrapGroup(
+                            "3D 场景资产",
+                            UUID.fromString("00000000-0000-0000-0000-000000000302"),
+                            "scene3d-asset",
+                            List.of(
+                                    new BootstrapResource(
+                                            "bootstrap/scene3d/robot-assets.md",
+                                            "机器人 3D 场景资产说明"))));
 
     private final UserRepository userRepository;
     private final KnowledgeBaseRepository knowledgeBaseRepository;

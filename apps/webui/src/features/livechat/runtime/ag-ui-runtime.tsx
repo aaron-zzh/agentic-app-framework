@@ -20,6 +20,7 @@ import {
   type PendingAttachment,
   SimpleTextAttachmentAdapter,
   type ThreadMessage,
+  type Toolkit,
   Tools,
   useVoiceControls
 } from "@assistant-ui/react"
@@ -146,7 +147,10 @@ class LimitedTextAttachmentAdapter extends SimpleTextAttachmentAdapter {
 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { renderUiBlockToolkit } from "@/features/chatter/runtime/ui-block/render-ui-block-toolkit"
+import {
+  buildChatterToolkit,
+  resolveChatterThreadStorageKey
+} from "@/features/chatter/runtime/chatter-runtime-state"
 import { buildApiUrl } from "@/lib/api/config"
 import {
   type AafAiTaskEvent,
@@ -166,7 +170,6 @@ import {
 import { useAuthStore } from "@/lib/store/auth-store"
 import { getOrCreateAnonymousId } from "@/lib/utils/anonymous-id"
 import { OmniVoiceAdapter } from "@/lib/voice/omni-voice-adapter"
-import { aigcToolkit } from "../enhance/AigcGenerateToolUI"
 import { useAgentRunStore } from "./agent-run-store"
 import { applyJsonPatch, type JsonPatchOperation } from "./json-patch"
 
@@ -347,6 +350,10 @@ interface AgUiChatProviderProps {
   onNewThread?: () => Promise<void>
   /** 是否显示服务端允许公开的 reasoning 内容，默认 true。 */
   showThinking?: boolean
+  /** 普通登录会话的线程存储 key，默认 `aaf:chatter-thread-id`；传入独立 key 时与其他页面的会话互不共享。 */
+  threadStorageKey?: string
+  /** 页面私有 toolkit，与默认 toolkit 合并；guest 模式不注入任何 toolkit。 */
+  toolkit?: Toolkit
 }
 
 /**
@@ -362,7 +369,9 @@ export function AgUiChatProvider({
   initialThreadId,
   fixedThreadId,
   onNewThread,
-  showThinking = true
+  showThinking = true,
+  threadStorageKey,
+  toolkit
 }: AgUiChatProviderProps) {
   // 将 initialState / forwardedProps 序列化为稳定字符串，避免每次渲染对象引用不同导致 agent 重建
   const initialStateKey = JSON.stringify(initialState)
@@ -404,7 +413,7 @@ export function AgUiChatProvider({
   }, [url, initialStateKey, forwardedPropsKey, accessToken, guestMode, fixedThreadId])
 
   // 当前 threadId——登录模式由会话列表校验，guest 模式仅信任公开 session 接口。
-  const THREAD_KEY = "aaf:chatter-thread-id"
+  const THREAD_KEY = resolveChatterThreadStorageKey(threadStorageKey)
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
   const guestSessionQuery = useQuery({
     queryKey: GUEST_SESSION_QUERY_KEY,
@@ -457,7 +466,7 @@ export function AgUiChatProvider({
       sessionStorage.setItem(THREAD_KEY, currentThreadId)
     }
     useAgentRunStore.getState().setCurrentThreadId(currentThreadId)
-  }, [currentThreadId, fixedThreadId, guestMode])
+  }, [currentThreadId, fixedThreadId, guestMode, THREAD_KEY])
 
   // feedbackAdapter.submit 是同步回调，用 ref 读取避免闭包捕获过期的 currentThreadId
   const currentThreadIdRef = useRef(currentThreadId)
@@ -647,7 +656,16 @@ export function AgUiChatProvider({
   }, [agent, queryClient])
 
   const onError = useCallback((error: Error) => {
-    toast.error(classifyError(error))
+    const message = classifyError(error)
+    // 角色未绑定需由页面给出角色库入口，写入运行记录供页面读取；下次 run 开始时自动清空。
+    if (isRouteSkillNotAvailableError(error)) {
+      useAgentRunStore.getState().pushEntry({
+        type: ROUTE_SKILL_NOT_AVAILABLE_ENTRY_TYPE,
+        message,
+        timestamp: Date.now()
+      })
+    }
+    toast.error(message)
   }, [])
 
   // AAF-114 官方模式改造：threadList 从"仅 threadId+切换回调"扩展为完整
@@ -680,7 +698,7 @@ export function AgUiChatProvider({
         throw error
       }
     }
-  }, [createSessionAsync])
+  }, [createSessionAsync, THREAD_KEY])
 
   // sessionStorage 只保存候选 threadId；当前用户会话列表是有效性的唯一依据。
   useEffect(() => {
@@ -717,7 +735,8 @@ export function AgUiChatProvider({
     chatSessionsFetched,
     chatSessions,
     currentThreadId,
-    createSession
+    createSession,
+    THREAD_KEY
   ])
 
   const regularThreads = useMemo(
@@ -783,7 +802,8 @@ export function AgUiChatProvider({
       renameSessionMutation,
       archiveSessionMutation,
       unarchiveSessionMutation,
-      deleteSessionMutation
+      deleteSessionMutation,
+      THREAD_KEY
     ]
   )
 
@@ -909,7 +929,7 @@ export function AgUiChatProvider({
   })
 
   const auiConfig = AuiConfig(
-    guestMode ? {} : { tools: Tools({ toolkit: { ...aigcToolkit, ...renderUiBlockToolkit } }) }
+    guestMode ? {} : { tools: Tools({ toolkit: buildChatterToolkit(toolkit) }) }
   )
 
   // 初始线程恢复：guest 等待 session；项目模式只接受固定 thread；普通登录线程校验会话列表所有权。
@@ -975,8 +995,32 @@ function VoiceCleanup() {
   return null
 }
 
+/**
+ * 后端 `AssistantErrorCode.EXECUTION_ROUTE_SKILL_NOT_AVAILABLE`（7_003_014）：
+ * 页面指定的技能在当前助理中没有可用角色（通常是角色已在角色库解绑），在 SSE 开始前以 HTTP 错误返回。
+ */
+export const EXECUTION_ROUTE_SKILL_NOT_AVAILABLE_CODE = 7_003_014
+
+/** 角色未绑定时写入运行记录的条目类型，页面据此显示角色库入口。 */
+export const ROUTE_SKILL_NOT_AVAILABLE_ENTRY_TYPE = "ROUTE_SKILL_NOT_AVAILABLE"
+
+/**
+ * 判断是否为技能对应角色不可用的错误。
+ * HttpAgent 的 HTTP 错误把响应体放在 `payload`，同时以 `HTTP {status}: {body}` 形式写入 message。
+ */
+export function isRouteSkillNotAvailableError(error: Error): boolean {
+  const payload: unknown = (error as Error & { payload?: unknown }).payload
+  if (isObject(payload) && payload.code === EXECUTION_ROUTE_SKILL_NOT_AVAILABLE_CODE) return true
+  return new RegExp(`"code"\\s*:\\s*${EXECUTION_ROUTE_SKILL_NOT_AVAILABLE_CODE}\\b`).test(
+    error.message
+  )
+}
+
 /** 根据错误信息分类，返回用户友好的提示 */
 export function classifyError(error: Error): string {
+  if (isRouteSkillNotAvailableError(error)) {
+    return "当前页面所需的角色未绑定到你的助理，请到角色库绑定后重试"
+  }
   const msg = error.message.toLowerCase()
   if (msg.includes("401") || msg.includes("unauthorized") || msg.includes("未授权")) {
     return "客服会话已失效，请刷新后重试"

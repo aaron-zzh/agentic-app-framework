@@ -5,6 +5,7 @@
  * @author AaronZZH & Kiro
  */
 
+import type { Toolkit } from "@assistant-ui/react"
 import type { ReactNode } from "react"
 
 /** 场景预设：决定默认 target + 是否持久化 */
@@ -98,6 +99,10 @@ export interface ChatterProps {
   onDrop?: (item: ChatterDropItem) => void
   /** 项目模式固定服务端 thread 与 Assistant；存在时禁止普通会话切换和默认 Assistant。 */
   projectContext?: ChatterProjectContext
+  /** 普通登录会话的线程存储 key；不传时使用默认 key，传入后与其他页面的会话互不共享。 */
+  threadStorageKey?: string
+  /** 页面私有的工具渲染器，与默认 toolkit 合并；不传时只使用默认 toolkit。 */
+  toolkit?: Toolkit
   sessionId?: string
   onSessionChange?: (sessionId: string) => void
 }

@@ -3,14 +3,31 @@
  *
  * 两者按 AG-UI 协议语义分开：`state` 只放页面感知上下文（pageId / preset），
  * `forwardedProps` 放本次 run 的调用参数（assistantId / taskModelSelection）。
+ * 线程存储 key 与 toolkit 合并规则也在此处，供 AgUiChatProvider 复用。
  * @author AaronZZH & Kiro
  */
 
+import type { Toolkit } from "@assistant-ui/react"
+import { renderUiBlockToolkit } from "@/features/chatter/runtime/ui-block/render-ui-block-toolkit"
 import {
   type ChatterTarget,
   DEFAULT_TASK_MODEL_SELECTION,
   type TaskModelSelection
 } from "@/features/chatter/types"
+import { aigcToolkit } from "@/features/livechat/enhance/AigcGenerateToolUI"
+
+/** 普通登录会话默认的线程存储 key（sessionStorage）。 */
+export const DEFAULT_CHATTER_THREAD_STORAGE_KEY = "aaf:chatter-thread-id"
+
+/** 解析线程存储 key：页面传入独立 key 时使用该 key，否则使用默认 key。 */
+export function resolveChatterThreadStorageKey(threadStorageKey?: string): string {
+  return threadStorageKey ?? DEFAULT_CHATTER_THREAD_STORAGE_KEY
+}
+
+/** 构建登录会话的 toolkit：默认 toolkit 与页面私有 toolkit 合并，不传时只有默认 toolkit。 */
+export function buildChatterToolkit(toolkit?: Toolkit): Toolkit {
+  return { ...aigcToolkit, ...renderUiBlockToolkit, ...toolkit }
+}
 
 interface ChatterPageRuntimeConfig {
   preset?: string

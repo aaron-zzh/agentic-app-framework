@@ -212,3 +212,25 @@ SET name = EXCLUDED.name,
     org_id = EXCLUDED.org_id,
     owner_id = EXCLUDED.owner_id,
     update_time = CURRENT_TIMESTAMP;
+
+-- 3D 场景资产知识库（AAF-130）：供 v12 的"3D 场景"角色检索机器人部件、材质、动画与供应商关系。
+-- 与平台向导库一致归属 admin 个人组织（admin 同时是后续社区摘要付费人）；库内文档由 BootstrapKnowledgeDocumentInitializer
+-- 登记 bootstrap/scene3d/ 下的资料，管理员在知识库页面"从文档库导入"后才切片与向量化。位于上方 sequence 同步之后，使用生成 ID。
+INSERT INTO ai_knowledge_base (
+    stable_id, org_id, visibility, scope_code, name, description, embedding_model,
+    chunk_strategy, chunk_size, chunk_overlap, status, auto_inject,
+    owner_id, create_time, update_time, deleted)
+SELECT '00000000-0000-0000-0000-000000000302'::UUID, owner.org_id, 'SYSTEM_PUBLIC',
+       'system:scene3d-assets', '3D 场景资产',
+       '3D 场景模型的部件层级、材质、动画驱动、供应商、总成与替代件关系（演示资料）', NULL,
+       'auto', 800, 50, 0, FALSE,
+       owner.owner_id, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE
+FROM seed_aaf_platform_guide_owner owner
+ON CONFLICT (stable_id) DO UPDATE
+SET name = EXCLUDED.name,
+    description = EXCLUDED.description,
+    scope_code = EXCLUDED.scope_code,
+    visibility = EXCLUDED.visibility,
+    org_id = EXCLUDED.org_id,
+    owner_id = EXCLUDED.owner_id,
+    update_time = CURRENT_TIMESTAMP;

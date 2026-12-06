@@ -87,7 +87,9 @@ export function Chatter(props: ChatterProps) {
     agentRole,
     agentSkill,
     targetUserId,
-    projectContext
+    projectContext,
+    threadStorageKey,
+    toolkit
   } = props
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
   const effectiveLayout = resolveLayout(layout, preset, isAuthenticated)
@@ -184,6 +186,8 @@ export function Chatter(props: ChatterProps) {
       persist={persist}
       sessionId={props.sessionId}
       projectContext={projectContext}
+      threadStorageKey={threadStorageKey}
+      toolkit={toolkit}
       taskModelSelection={taskModelSelectionEnabled ? taskModelSelection : undefined}
       displayPreferences={displayPreferences}
     >

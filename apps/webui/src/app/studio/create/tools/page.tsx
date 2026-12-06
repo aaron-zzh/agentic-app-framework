@@ -9,6 +9,7 @@
 
 import {
   ArrowUpRight,
+  Box,
   CheckSquare,
   Cloud,
   FileText,
@@ -80,6 +81,14 @@ const TOOLS: Tool[] = [
     icon: CheckSquare,
     href: "/studio/create/tools/todo",
     tone: "emerald"
+  },
+  {
+    key: "scene3d",
+    title: "3D 场景",
+    desc: "对话控制 3D 机器人，查看部件、材质与供应商关系",
+    icon: Box,
+    href: "/studio/create/tools/scene3d",
+    tone: "violet"
   },
   {
     key: "meeting",
