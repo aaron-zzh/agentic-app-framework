@@ -2,6 +2,7 @@ package com.xuejiai.aaf.module.knowledge.service;
 
 import static com.xuejiai.aaf.common.exception.ExceptionUtil.exception;
 
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -49,6 +50,7 @@ import com.xuejiai.aaf.module.document.api.DocumentVersionApi;
 import com.xuejiai.aaf.module.document.api.DocumentVersionApi.DocumentVersionView;
 import com.xuejiai.aaf.module.knowledge.domain.KnowledgeBase;
 import com.xuejiai.aaf.module.knowledge.domain.KnowledgeDocument;
+import com.xuejiai.aaf.module.knowledge.enums.KnowledgeFileCategory;
 import com.xuejiai.aaf.module.knowledge.repository.KnowledgeBaseRepository;
 import com.xuejiai.aaf.module.knowledge.repository.KnowledgeDocumentRepository;
 import com.xuejiai.aaf.module.knowledge.vo.BatchImportProgressVO;
@@ -68,6 +70,7 @@ import com.xuejiai.aaf.module.knowledge.vo.KnowledgeSearchDTO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeSearchResponseVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeSearchResponseVO.SearchResultItemVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeSearchResponseVO.SourceVO;
+import com.xuejiai.aaf.module.system.file.api.FileStoragePort;
 
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
@@ -124,6 +127,7 @@ public class KnowledgeBaseService
     private final DocumentReferenceApi documentReferenceApi;
     private final DocumentVersionApi documentVersionApi;
     private final DocumentSourceApi documentSourceApi;
+    private final FileStoragePort fileStoragePort;
 
     @Override
     protected KnowledgeBaseRepository getRepository() {
@@ -333,22 +337,61 @@ public class KnowledgeBaseService
         return new KnowledgeBaseStatsVO(documentCount, chunkCount, vectorCount, totalSize);
     }
 
-    public PageResult<KnowledgeDocumentVO> listDocuments(Long id, Pageable pageable) {
-        return listDocuments(id, pageable, AccessMode.DEFAULT);
+    public PageResult<KnowledgeDocumentVO> listDocuments(
+            Long id, KnowledgeFileCategory fileCategory, Pageable pageable) {
+        return listDocuments(id, fileCategory, pageable, AccessMode.DEFAULT);
     }
 
     public PageResult<KnowledgeDocumentVO> listMaintenanceDocuments(Long id, Pageable pageable) {
-        return listDocuments(id, pageable, AccessMode.ADMIN_MAINTENANCE);
+        return listDocuments(id, null, pageable, AccessMode.ADMIN_MAINTENANCE);
     }
 
+    /** 文档分页；{@code fileCategory} 为空时返回全部，否则按 {@code file_type} 服务端筛选。 */
     private PageResult<KnowledgeDocumentVO> listDocuments(
-            Long id, Pageable pageable, AccessMode accessMode) {
+            Long id, KnowledgeFileCategory fileCategory, Pageable pageable, AccessMode accessMode) {
         requireEntity(id, CrudOperation.GET, accessMode);
-        var page = knowledgeDocumentRepository.findByKnowledgeBaseId(id, pageable);
+        var modelFileTypes = KnowledgeFileCategory.modelFileTypes();
+        var page =
+                fileCategory == null
+                        ? knowledgeDocumentRepository.findByKnowledgeBaseId(id, pageable)
+                        : switch (fileCategory) {
+                            case MODEL_3D ->
+                                    knowledgeDocumentRepository.findByKnowledgeBaseIdAndFileTypeIn(
+                                            id, modelFileTypes, pageable);
+                            case DOCUMENT ->
+                                    knowledgeDocumentRepository
+                                            .findByKnowledgeBaseIdExcludingFileTypes(
+                                                    id, modelFileTypes, pageable);
+                        };
         return new PageResult<>(
                 page.getContent().stream().map(this::toDocumentVO).toList(),
                 page.getTotalElements());
     }
+
+    /**
+     * 打开知识库内 glTF 模型文档的原文件，按知识库读权限校验；只开放 glb、gltf，其余类型拒绝。
+     *
+     * <p>调用方负责关闭返回的输入流（交给响应体流式写出）。
+     */
+    public DocumentContent openModelContent(Long id, Long documentId) {
+        requireEntity(id, CrudOperation.GET, AccessMode.DEFAULT);
+        var document = requireDocument(id, documentId);
+        var contentType =
+                KnowledgeFileCategory.modelContentType(document.getFileType())
+                        .orElseThrow(() -> exception(GlobalErrorCode.BAD_REQUEST));
+        if (document.getFilePath() == null || document.getFilePath().isBlank()) {
+            throw exception(GlobalErrorCode.NOT_FOUND);
+        }
+        return new DocumentContent(
+                fileStoragePort.openByKey(document.getFilePath()),
+                contentType,
+                document.getFileSize(),
+                document.getTitle());
+    }
+
+    /** 文档原文件流及其响应元数据。 */
+    public record DocumentContent(
+            InputStream input, String contentType, Long size, String filename) {}
 
     public KnowledgeSearchResponseVO search(KnowledgeSearchDTO request) {
         var channelWeights =

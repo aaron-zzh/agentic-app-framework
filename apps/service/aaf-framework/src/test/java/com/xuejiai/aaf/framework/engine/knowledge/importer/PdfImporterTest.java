@@ -38,7 +38,7 @@ class PdfImporterTest {
     @DisplayName("Given 页数超过限制 When 导入 PDF Then 抛出 IOException")
     void should_throw_when_pages_exceed_limit() throws Exception {
         // 准备参数：限制最多 1 页，实际生成 2 页
-        var limitedImporter = new PdfImporter(new DocumentImportLimits(1, 0, 0, 0));
+        var limitedImporter = new PdfImporter(new DocumentImportLimits(1, 0, 0, 0, 0));
         var pdfBytes = buildPdf(2, "Body text content");
 
         // 调用 + 断言
@@ -54,7 +54,7 @@ class PdfImporterTest {
     @DisplayName("Given 总字符数超过限制 When 导入 PDF Then 抛出 IOException")
     void should_throw_when_characters_exceed_limit() throws Exception {
         // 准备参数：限制总字符数为 5，实际正文远超此长度
-        var limitedImporter = new PdfImporter(new DocumentImportLimits(0, 0, 5, 0));
+        var limitedImporter = new PdfImporter(new DocumentImportLimits(0, 0, 5, 0, 0));
         var pdfBytes = buildPdf(1, "This body text exceeds the five character limit");
 
         // 调用 + 断言

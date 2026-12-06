@@ -34,7 +34,7 @@ class WordImporterTest {
     @DisplayName("Given 总字符数超过限制 When 导入 DOCX Then 抛出 IOException")
     void should_throw_when_characters_exceed_limit() throws Exception {
         // 准备参数：限制总字符数为 5，实际正文远超此长度
-        var limitedImporter = new WordImporter(new DocumentImportLimits(0, 0, 5, 0));
+        var limitedImporter = new WordImporter(new DocumentImportLimits(0, 0, 5, 0, 0));
         var docxBytes = buildDocx("这是一段超过五个字符限制的正文内容");
 
         // 调用 + 断言
@@ -50,7 +50,7 @@ class WordImporterTest {
     @DisplayName("Given entry 数量超过限制 When 导入 DOCX Then 抛出 IOException")
     void should_throw_when_zip_entries_exceed_limit() throws Exception {
         // 准备参数：一个标准 DOCX 至少包含 content types/document/styles 等数个内部条目，限制为 1 必定超限
-        var limitedImporter = new WordImporter(new DocumentImportLimits(0, 0, 0, 1));
+        var limitedImporter = new WordImporter(new DocumentImportLimits(0, 0, 0, 1, 0));
         var docxBytes = buildDocx("任意正文");
 
         // 调用 + 断言

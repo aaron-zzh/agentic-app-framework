@@ -1,9 +1,16 @@
 package com.xuejiai.aaf.module.knowledge.controller;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,6 +32,7 @@ import com.xuejiai.aaf.framework.crud.BaseCrudService;
 import com.xuejiai.aaf.framework.logging.OperationLog;
 import com.xuejiai.aaf.framework.logging.OperationType;
 import com.xuejiai.aaf.module.knowledge.domain.KnowledgeBase;
+import com.xuejiai.aaf.module.knowledge.enums.KnowledgeFileCategory;
 import com.xuejiai.aaf.module.knowledge.service.KnowledgeBaseService;
 import com.xuejiai.aaf.module.knowledge.vo.BatchImportProgressVO;
 import com.xuejiai.aaf.module.knowledge.vo.CreateKnowledgeBaseRequest;
@@ -194,12 +202,35 @@ public class KnowledgeBaseController
         return Result.success(knowledgeBaseService.rebuildVectorProjection(id));
     }
 
-    @Operation(summary = "知识库文档列表")
+    @Operation(summary = "知识库文档列表（fileCategory：MODEL_3D 仅 glTF 模型，DOCUMENT 其余类型，缺省全部）")
     @PreAuthorize("isAuthenticated()")
     @GetMapping("/{id}/documents")
     public Result<PageResult<KnowledgeDocumentVO>> documents(
-            @PathVariable Long id, Pageable pageable) {
-        return Result.success(knowledgeBaseService.listDocuments(id, pageable));
+            @PathVariable Long id,
+            @RequestParam(required = false) KnowledgeFileCategory fileCategory,
+            Pageable pageable) {
+        return Result.success(knowledgeBaseService.listDocuments(id, fileCategory, pageable));
+    }
+
+    @Operation(summary = "读取知识库 glTF 模型文档原文件（仅 glb、gltf）")
+    @PreAuthorize("isAuthenticated()")
+    @GetMapping("/{id}/documents/{documentId}/content")
+    public ResponseEntity<Resource> documentContent(
+            @PathVariable Long id, @PathVariable Long documentId) {
+        var content = knowledgeBaseService.openModelContent(id, documentId);
+        var disposition =
+                ContentDisposition.inline()
+                        .filename(content.filename(), StandardCharsets.UTF_8)
+                        .build();
+        var response =
+                ResponseEntity.ok()
+                        .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                        .header("X-Content-Type-Options", "nosniff")
+                        .contentType(MediaType.parseMediaType(content.contentType()));
+        if (content.size() != null) {
+            response.contentLength(content.size());
+        }
+        return response.body(new InputStreamResource(content.input()));
     }
 
     @Operation(summary = "知识库文档详情")

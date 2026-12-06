@@ -2,7 +2,7 @@
 
 所有用户故事的唯一来源。条目由 product agent 细化后登记，协调者维护编号和状态。
 
-编号规则：`AAF-{三位序号}`，全局递增，不按版本重置。当前最大编号：**AAF-129**，新一级用户故事从 AAF-130 开始。添加新条目后必须同步更新此行。
+编号规则：`AAF-{三位序号}`，全局递增，不按版本重置。当前最大编号：**AAF-131**，新一级用户故事从 AAF-132 开始。添加新条目后必须同步更新此行。
 
 ## 当前迭代（v0.13）
 
@@ -16,6 +16,8 @@
 - [ ] AAF-127 (创建: 11-11) 助理协调者自动切换角色与任务升级续流（删除 L0 角色选择，未锁定时从会话当前角色或默认角色起步；新增 `activate_role` 轻量态切换并在同一 Run 续接；`promote_to_task` 携带角色与形态，升级后同一条 SSE 继续接任务事件；TASK 允许自动路由；委派授权基线改为助理已发布角色目录、执行者技能可选；首页看板经公共 SSE 接收任务与节点状态；🔴 高风险，设计已于 11-11 经人类确认）设计: docs/design/adr/ADR-011-assistant-single-entry-and-on-demand-role.md 任务: docs/task/v0.13/AAF-127/tasks.md
 - [ ] AAF-128 (创建: 11-12) 轻量态遇授权工具自动升级并携带待执行调用（DIRECT 下 `DefaultToolGateway` 判定需授权时不再拒绝，由 harness 自动 promote 为 Task，并把待执行工具调用［工具名、参数、toolCallId、已解析资源］带入新任务，协调者节点首轮直接重放该调用发起 HITL，不再让模型重新查询；只在副作用发生前触发，保持 `sideEffectEpoch=0` 升级前提；同时修复授权等待后 `VALIDATION_FAILED`/`EXECUTION_PAUSED` 写入已关闭 Dispatch 导致 `StaleExecutionException`、审批卡片丢失；不做 DIRECT 原生 HITL；前端对自动升级显示审批提示；🔴 高风险，设计已于 11-12 经人类确认）设计: docs/task/v0.13/AAF-128/design.md 任务: docs/task/v0.13/AAF-128/tasks.md
 - [ ] AAF-129 (创建: 11-13) 角色绑定技能时工具授权一致性（角色保存时校验已绑定技能当前版本的 required 工具 ⊆ `tool_whitelist`，缺失即拒绝并列出缺失工具；用户端编辑器绑定技能时自动补全必需工具；不新增 SQL，运行时规则不变）任务: docs/task/v0.13/AAF-129/tasks.md
+- [ ] AAF-130 (创建: 12-05) 知识图谱社区分层与 3D 场景对话控制演示（社区按知识库开启、默认关闭，实体数低于阈值跳过；Neo4j GDS 社区版 Leiden 多层聚类，结果与摘要版本以 PostgreSQL 为真理、按代际发布，成员与输入摘要都不变才复用摘要；无 Neo4j 或未装 GDS 时社区计算失败、检索照常；检索模式 NONE/LOCAL/DRIFT 由服务端按知识库配置，GLOBAL 移出；演示用默认助理 + 内置角色"3D 场景" + 内置通用技能"3D 场景控制"，角色绑定 `scene_control` 与 3D 场景知识库并加入默认助理模板，页面传技能锁定角色；Studio 工具箱新增 3D 场景页，R3F 渲染 RobotExpressive.glb，右侧复用 Chatter；种子未部署直接修改 v12/v20/v21；3D 演示先行，社区部分依赖 AAF-122 #12204～#12213；🔴 高风险，设计待人类审核）需求: docs/task/v0.13/AAF-130/requirement.md 设计: docs/task/v0.13/AAF-130/design.md 任务: docs/task/v0.13/AAF-130/tasks.md
+- [ ] AAF-131 (创建: 12-05) 知识库 3D 资产（GLB）解析入库与资产列表预览（首期只支持 GLB 与内嵌资源 glTF；新增 `GltfImporter` 解析节点层级、部件、材质、骨骼、动画驱动、表情、包围盒，生成章节化文本走现有管道；结构关系由导入器确定性生成三元组，复用 `ExtractedTriple` 与 `persist`，不调用 LLM；`ImportResult` 契约增字段、所有导入器同步；PostgreSQL 为真理源，Neo4j 仅投影；不新增资产表，`ai_knowledge_document` 加 `asset_profile`；知识库详情页 3D 资产筛选、卡片与交互预览，抽取 AAF-130 渲染能力为共享 `ModelViewer`；PRD 多模态矩阵 GLB/glTF 升为 STRUCTURED；一期上传（仅知识库直传，扩展名 + 文件头，模型上限 50 MB）与列表预览先行，二期解析入库依赖 AAF-122 #12204～#12213 与 #12222；🔴 高风险，设计待人类审核）需求: docs/task/v0.13/AAF-131/requirement.md 设计: docs/task/v0.13/AAF-131/design.md 任务: docs/task/v0.13/AAF-131/tasks.md
 
 ## 待排期
 

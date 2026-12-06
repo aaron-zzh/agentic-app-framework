@@ -12,16 +12,22 @@ import type {
   KnowledgeBaseStats,
   KnowledgeChunk,
   KnowledgeDocument,
+  KnowledgeDocumentFileCategory,
   SearchRequest,
   SearchResponse
 } from "@/lib/types/knowledge"
 import type { GraphProjectionStatus } from "../admin/knowledge"
-import { backendApi } from "../backend-client"
+import { backendApi, backendClient } from "../backend-client"
 import { buildQuery, type ListParams, type PageResult } from "../crud"
 
 const API_PATH = "/knowledge-bases"
 type KnowledgeResourceId = string | number
 type KnowledgeListParams = Pick<ListParams, "pageNo" | "pageSize" | "sort">
+
+/** 知识库文档列表参数：fileCategory 由服务端按 file_type 筛选，缺省为全部。 */
+export type KnowledgeDocumentListParams = KnowledgeListParams & {
+  fileCategory?: KnowledgeDocumentFileCategory
+}
 
 /** 从文档库导入知识库的结果。 */
 export interface KnowledgeDocumentLibraryImportResult {
@@ -50,7 +56,7 @@ export const knowledgeApi = {
   stats: (id: KnowledgeResourceId) => backendApi.get<KnowledgeBaseStats>(`${API_PATH}/${id}/stats`),
 
   /** 文档列表。 */
-  documents: (id: KnowledgeResourceId, params: KnowledgeListParams = {}) =>
+  documents: (id: KnowledgeResourceId, params: KnowledgeDocumentListParams = {}) =>
     backendApi.get<PageResult<KnowledgeDocument>>(
       `${API_PATH}/${id}/documents${buildQuery(params)}`
     ),
@@ -58,6 +64,18 @@ export const knowledgeApi = {
   /** 文档详情。 */
   document: (id: KnowledgeResourceId, documentId: number) =>
     backendApi.get<KnowledgeDocument>(`${API_PATH}/${id}/documents/${documentId}`),
+
+  /**
+   * 文档原文件（按知识库读权限校验，后端只开放 glb/gltf）。
+   * 二进制流走原始 axios 通道，避免被 RestApiClient 的 ApiResult 解析劫持。
+   */
+  documentContent: (id: KnowledgeResourceId, documentId: number) =>
+    backendClient
+      .get<Blob>(`${API_PATH}/${id}/documents/${documentId}/content`, {
+        responseType: "blob",
+        showError: false
+      })
+      .then((response) => response.data),
 
   /** 删除文档。 */
   deleteDocument: (id: KnowledgeResourceId, documentId: number) =>
@@ -131,10 +149,12 @@ export const knowledgeKeys = {
   detail: (id: KnowledgeResourceId) => ["knowledge-bases", id] as const,
   stats: (id: KnowledgeResourceId) => ["knowledge-bases", id, "stats"] as const,
   documents: (id: KnowledgeResourceId) => ["knowledge-bases", id, "documents", "list"] as const,
-  documentList: (id: KnowledgeResourceId, params: KnowledgeListParams) =>
+  documentList: (id: KnowledgeResourceId, params: KnowledgeDocumentListParams) =>
     ["knowledge-bases", id, "documents", "list", params] as const,
   document: (id: KnowledgeResourceId, documentId: number) =>
     ["knowledge-bases", id, "documents", "detail", documentId] as const,
+  documentContent: (id: KnowledgeResourceId, documentId: number) =>
+    ["knowledge-bases", id, "documents", "content", documentId] as const,
   graph: (id: KnowledgeResourceId) => ["knowledge-bases", id, "graph"] as const,
   chunks: (kbId: KnowledgeResourceId, documentId: number) =>
     ["knowledge-bases", kbId, "chunks", documentId] as const
@@ -200,7 +220,10 @@ export function useKnowledgeBaseStats(id: KnowledgeResourceId) {
  * 图谱由后端异步投影到 Neo4j，文档 completed 时尚未写入；投影完成事件到达后再失效图谱。
  * 订阅放在页面常驻的本 hook 中，图谱 tab 未挂载时也能把缓存标记为过期，切换过去即重新拉取。
  */
-export function useKnowledgeDocuments(id: KnowledgeResourceId, params: KnowledgeListParams = {}) {
+export function useKnowledgeDocuments(
+  id: KnowledgeResourceId,
+  params: KnowledgeDocumentListParams = {}
+) {
   const queryClient = useQueryClient()
 
   useEventSubscription(KNOWLEDGE_GRAPH_EVENT_PREFIX, (event) => {
@@ -234,6 +257,24 @@ export function useKnowledgeDocument(id: KnowledgeResourceId, documentId: number
     queryKey: knowledgeKeys.document(id, documentId),
     queryFn: () => knowledgeApi.document(id, documentId),
     enabled: enabled && id !== ""
+  })
+}
+
+/**
+ * 知识库文档原文件（3D 资产预览用）。原文件不变，会话内不重复拉取；
+ * 关闭预览即不再观察，gcTime 为 0 立即释放大文件。
+ */
+export function useKnowledgeDocumentContent(
+  id: KnowledgeResourceId,
+  documentId: number,
+  enabled = true
+) {
+  return useQuery({
+    queryKey: knowledgeKeys.documentContent(id, documentId),
+    queryFn: () => knowledgeApi.documentContent(id, documentId),
+    enabled: enabled && id !== "",
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0
   })
 }
 

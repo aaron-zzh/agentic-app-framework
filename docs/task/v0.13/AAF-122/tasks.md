@@ -277,6 +277,16 @@ M1-M5 → #12218 → #12219
 
 > 开发过程中发现需要新增的任务，由开发者提出，协调者评估后写入
 
+1. [ ] #12222 系统本体片段登记与确定性抽取来源（developer-service，来源 AAF-131，人类已确认方向 12-05）
+   - 依赖：#12205（版本生成）、#12206（抽取契约）、#12209（实例写入与类型 ID 消歧）
+   - `OntologyRegistrationPort.ensure(knowledgeBaseId, OntologyFragment)`：编码不存在则登记为生效项并产生新本体版本；已有同编码生效项则复用、不改定义与约束；同编码为 MERGED/DELETED 等非生效状态或约束冲突则失败并提示管理员；受容量上限约束；只登记，不投递回填或 EVOLVE 任务；不经候选计数与提案
+   - 候选冲突：登记新项时，把同类且 `normalized_name` 或 `code_suggestion` 相同的 OBSERVING 候选置为 MAPPED（填 `mapped_target_id`），与登记同一事务，避免之后 EVOLVE 插入同编码撞唯一约束
+   - 并发与重试：先对 `ai_knowledge_ontology` 行 `FOR UPDATE` 再检查与插入；冲突与容量超限抛不可重试异常
+   - 与 #12207 约定：`beginRun` 直接使用管道计算 fingerprint 时读到的本体 `versionId`，不再单独读取
+   - 来源标记 `ExtractionOrigin`（`LLM` / `DETERMINISTIC`）带到 `EntityMention`；`IncrementalEntityResolver` 对确定性提及只做同类型同名称精确匹配（多命中取最早创建者并告警）或新建，不走向量召回与 LLM；确定性实体照常写实体向量
+   - 背景：AAF-131 GLB 结构关系由导入器确定性生成，默认本体不预置关系类型，未归类事实不投影
+   verify: 单测覆盖新登记、重复登记不产生新版本、非生效同编码失败、约束冲突失败、容量超限失败、已有同编码候选登记后变为 MAPPED 且 EVOLVE 不报错、确定性提及不调用向量与 LLM；并发登记由 tester IT 覆盖
+
 ## 评审状态（🔴 高风险适用）
 
 | 阶段 | 执行次数 | 最后执行 | 状态 | 必须 |

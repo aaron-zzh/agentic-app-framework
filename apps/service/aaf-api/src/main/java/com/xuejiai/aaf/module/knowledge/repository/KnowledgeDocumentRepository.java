@@ -1,6 +1,7 @@
 package com.xuejiai.aaf.module.knowledge.repository;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -18,6 +19,17 @@ import com.xuejiai.aaf.module.knowledge.domain.KnowledgeDocument;
 public interface KnowledgeDocumentRepository extends CrudEntityRepository<KnowledgeDocument> {
 
     Page<KnowledgeDocument> findByKnowledgeBaseId(Long knowledgeBaseId, Pageable pageable);
+
+    Page<KnowledgeDocument> findByKnowledgeBaseIdAndFileTypeIn(
+            Long knowledgeBaseId, Collection<String> fileTypes, Pageable pageable);
+
+    /** 排除指定文件类型的文档分页；文件类型为空的文档视为未排除。 */
+    @Query(
+            "SELECT d FROM KnowledgeDocument d WHERE d.knowledgeBaseId = :knowledgeBaseId AND d.deleted = false AND (d.fileType IS NULL OR d.fileType NOT IN :fileTypes)")
+    Page<KnowledgeDocument> findByKnowledgeBaseIdExcludingFileTypes(
+            @Param("knowledgeBaseId") Long knowledgeBaseId,
+            @Param("fileTypes") Collection<String> fileTypes,
+            Pageable pageable);
 
     Optional<KnowledgeDocument> findByIdAndKnowledgeBaseId(Long id, Long knowledgeBaseId);
 

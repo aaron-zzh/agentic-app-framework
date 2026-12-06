@@ -31,6 +31,7 @@ import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeIngestConfigu
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.TrustedKnowledgeStore;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.TrustedKnowledgeStore.RunContext;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.TrustedKnowledgeStore.StoredChunk;
+import com.xuejiai.aaf.framework.engine.meta.runtime.NonRetryableTaskException;
 import com.xuejiai.aaf.framework.engine.meta.runtime.TaskExecutionInProgressException;
 import com.xuejiai.aaf.framework.org.OrgContext;
 import com.xuejiai.aaf.framework.security.PermissionExecutionContextHolder;
@@ -50,6 +51,9 @@ public class KnowledgePipelineService {
     private static final String NORMALIZATION_VERSION = "v1";
     private static final int EXTRACTION_CONTEXT_BUDGET = 12_000;
     private static final int MAX_ERROR_LENGTH = 2_000;
+
+    /** 无导入器的文件类型的固定失败原因；前端据此对 3D 资产显示"解析待上线"，修改须同步前端。 */
+    public static final String UNSUPPORTED_FILE_TYPE_ERROR = "暂不支持解析该文件类型";
 
     private final ImporterFactory importerFactory;
     private final SectionOutlineBuilder outlineBuilder;
@@ -83,11 +87,14 @@ public class KnowledgePipelineService {
             executionGuard.run();
             updateDocumentStatus(documentId, DocumentStatusEnum.PROCESSING.getCode(), 0, null);
             updateProgress(documentId, PipelineStep.IMPORT, 0, startTime);
+            // 无导入器属于确定性失败，重试不会改变结果，直接以固定原因不可重试失败
             var importer =
                     importerFactory
                             .getImporter(filename)
                             .orElseThrow(
-                                    () -> new IllegalArgumentException("不支持的文件类型: " + filename));
+                                    () ->
+                                            new NonRetryableTaskException(
+                                                    UNSUPPORTED_FILE_TYPE_ERROR));
             var importResult = importer.importDocument(input, filename);
             executionGuard.run();
             var fullText =
@@ -215,10 +222,7 @@ public class KnowledgePipelineService {
                     documentId,
                     run == null ? null : run.runId(),
                     failure);
-            if (failure
-                    instanceof
-                    com.xuejiai.aaf.framework.engine.meta.runtime.NonRetryableTaskException
-                            nonRetryable) {
+            if (failure instanceof NonRetryableTaskException nonRetryable) {
                 throw nonRetryable;
             }
             return new PipelineResult(

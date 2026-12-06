@@ -15,6 +15,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.xuejiai.aaf.framework.storage.StorageClient;
 import com.xuejiai.aaf.framework.storage.StorageException;
+import com.xuejiai.aaf.framework.storage.UploadLimits;
 import com.xuejiai.aaf.framework.storage.UploadPolicy;
 import com.xuejiai.aaf.module.system.file.api.FileReference;
 import com.xuejiai.aaf.module.system.file.api.FileStoragePort;
@@ -42,8 +43,14 @@ public class FileUploadService implements FileStoragePort {
 
     @Override
     public StoredFile uploadCurrent(MultipartFile file, FileStoragePurpose storagePurpose) {
+        return uploadCurrent(file, storagePurpose, storageProperties.uploadLimits());
+    }
+
+    @Override
+    public StoredFile uploadCurrent(
+            MultipartFile file, FileStoragePurpose storagePurpose, UploadLimits limits) {
         var target = uploadTarget(storagePurpose);
-        var policy = uploadPolicy();
+        var policy = new UploadPolicy(limits);
         policy.validate(file.getOriginalFilename(), file.getContentType(), file.getSize());
         try {
             var bytes = file.getBytes();

@@ -15,13 +15,45 @@ import {
   knowledgeApi
 } from "@/lib/api/rest/knowledge/knowledge"
 import { cn } from "@/lib/utils/cn"
+import { MODEL_3D_FILE_TYPES } from "../document-status"
 
-const SUPPORTED_EXTENSIONS = new Set(["pdf", "docx", "md", "markdown", "html", "htm", "txt"])
+const SUPPORTED_EXTENSIONS = new Set([
+  "pdf",
+  "docx",
+  "md",
+  "markdown",
+  "html",
+  "htm",
+  "txt",
+  "glb",
+  "gltf"
+])
 const ACCEPT = Array.from(SUPPORTED_EXTENSIONS, (extension) => `.${extension}`).join(",")
 
+/** 3D 模型上限，与后端 aaf.knowledge.model-max-size-bytes 默认值一致；后端仍会校验。 */
+const MODEL_MAX_BYTES = 50 * 1024 * 1024
+
+function fileExtension(file: File): string | undefined {
+  return file.name.split(".").pop()?.toLowerCase()
+}
+
 function isSupportedDocument(file: File): boolean {
-  const extension = file.name.split(".").pop()?.toLowerCase()
+  const extension = fileExtension(file)
   return extension !== undefined && SUPPORTED_EXTENSIONS.has(extension)
+}
+
+/** 上传前的本地校验，返回失败原因；通过返回 null。 */
+function validateFile(file: File): string | null {
+  if (!isSupportedDocument(file)) return "不支持的文件格式"
+  const extension = fileExtension(file)
+  if (
+    extension !== undefined &&
+    MODEL_3D_FILE_TYPES.has(extension) &&
+    file.size > MODEL_MAX_BYTES
+  ) {
+    return "3D 模型最大 50 MB"
+  }
+  return null
 }
 
 interface UploadItem {
@@ -45,7 +77,8 @@ export function DocumentUpload({ knowledgeBaseId }: DocumentUploadProps) {
   const uploadFile = useCallback(
     async (file: File) => {
       const id = `${Date.now()}-${file.name}`
-      if (!isSupportedDocument(file)) {
+      const invalidReason = validateFile(file)
+      if (invalidReason) {
         setUploads((prev) => [
           ...prev,
           {
@@ -53,7 +86,7 @@ export function DocumentUpload({ knowledgeBaseId }: DocumentUploadProps) {
             name: file.name,
             progress: 0,
             status: "failed",
-            error: "不支持的文件格式"
+            error: invalidReason
           }
         ])
         return
@@ -125,6 +158,9 @@ export function DocumentUpload({ knowledgeBaseId }: DocumentUploadProps) {
         <Upload className="mb-2 size-8 text-muted-foreground" />
         <p className="font-medium text-sm">拖拽文件到此处，或点击选择</p>
         <p className="text-muted-foreground text-xs">支持 PDF、Word（DOCX）、Markdown、HTML、TXT</p>
+        <p className="text-muted-foreground text-xs">
+          3D 模型（GLB、glTF）仅支持直接上传，最大 50 MB
+        </p>
       </div>
       <input
         ref={inputRef}

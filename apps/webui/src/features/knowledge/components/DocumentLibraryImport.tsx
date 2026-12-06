@@ -95,7 +95,8 @@ export function DocumentLibraryImport({ knowledgeBaseId }: DocumentLibraryImport
           <DialogHeader>
             <DialogTitle>从文档库导入</DialogTitle>
             <DialogDescription>
-              按文档当前版本导入；同一版本不会重复导入，文档更新后再次导入会替换旧版本。
+              按文档当前版本导入；同一版本不会重复导入，文档更新后再次导入会替换旧版本。 不支持 3D
+              模型（GLB、glTF），请在文档区直接上传。
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3">

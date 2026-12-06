@@ -17,7 +17,12 @@ const backendApiMock = vi.hoisted(() => ({
   put: vi.fn()
 }))
 
-vi.mock("../backend-client", () => ({ backendApi: backendApiMock }))
+const backendClientMock = vi.hoisted(() => ({ get: vi.fn() }))
+
+vi.mock("../backend-client", () => ({
+  backendApi: backendApiMock,
+  backendClient: backendClientMock
+}))
 
 import { knowledgeApi, useDeleteKnowledgeDocument } from "./knowledge"
 
@@ -60,6 +65,35 @@ describe("knowledgeApi", () => {
     expect(backendApiMock.get).toHaveBeenCalledWith("/knowledge-bases/12/documents/31")
     expect(backendApiMock.delete).toHaveBeenCalledWith("/knowledge-bases/12/documents/31")
     expect(backendApiMock.post).toHaveBeenCalledWith("/knowledge-bases/12/documents/31/retry")
+  })
+
+  it("文档列表应透传 fileCategory 筛选参数，缺省不带参数", async () => {
+    backendApiMock.get.mockResolvedValue({ list: [], total: 0 })
+
+    await knowledgeApi.documents(12, { fileCategory: "MODEL_3D" })
+    await knowledgeApi.documents(12, { pageNo: 1, fileCategory: "DOCUMENT" })
+    await knowledgeApi.documents(12)
+
+    expect(backendApiMock.get).toHaveBeenNthCalledWith(
+      1,
+      "/knowledge-bases/12/documents?fileCategory=MODEL_3D"
+    )
+    expect(backendApiMock.get).toHaveBeenNthCalledWith(
+      2,
+      "/knowledge-bases/12/documents?pageNo=1&fileCategory=DOCUMENT"
+    )
+    expect(backendApiMock.get).toHaveBeenNthCalledWith(3, "/knowledge-bases/12/documents")
+  })
+
+  it("原文件应以 blob 方式读取 content 端点并关闭自动错误提示", async () => {
+    const blob = new Blob(["glTF"])
+    backendClientMock.get.mockResolvedValue({ data: blob })
+
+    await expect(knowledgeApi.documentContent(12, 41)).resolves.toBe(blob)
+    expect(backendClientMock.get).toHaveBeenCalledWith("/knowledge-bases/12/documents/41/content", {
+      responseType: "blob",
+      showError: false
+    })
   })
 
   it("检索应发送授权多库 wire contract 并默认包含公共库", async () => {

@@ -33,7 +33,7 @@ class MarkdownImporterTest {
     @DisplayName("Given 总字符数超过限制 When 导入 Markdown Then 抛出 IOException")
     void should_throw_when_characters_exceed_limit() {
         // 准备参数：限制总字符数为 5，实际正文远超此长度
-        var limitedImporter = new MarkdownImporter(new DocumentImportLimits(0, 0, 5, 0));
+        var limitedImporter = new MarkdownImporter(new DocumentImportLimits(0, 0, 5, 0, 0));
         var content = "这是一段超过五个字符限制的正文内容";
         var input = new ByteArrayInputStream(content.getBytes(StandardCharsets.UTF_8));
 

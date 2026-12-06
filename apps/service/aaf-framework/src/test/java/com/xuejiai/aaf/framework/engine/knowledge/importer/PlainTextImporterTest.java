@@ -38,7 +38,7 @@ class PlainTextImporterTest {
     @DisplayName("Given 总字符数超过限制 When 导入 TXT Then 抛出 IOException")
     void should_throw_when_content_exceeds_max_characters() {
         // 准备参数
-        var limitedImporter = new PlainTextImporter(new DocumentImportLimits(0, 0, 10, 0));
+        var limitedImporter = new PlainTextImporter(new DocumentImportLimits(0, 0, 10, 0, 0));
         var content = "这段内容长度超过十个字符的安全限制";
         var input = new ByteArrayInputStream(content.getBytes(StandardCharsets.UTF_8));
 

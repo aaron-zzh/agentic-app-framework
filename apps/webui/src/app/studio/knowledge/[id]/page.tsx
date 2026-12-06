@@ -6,10 +6,8 @@
 "use client"
 
 import {
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Clock,
   Database,
   Edit2,
   ExternalLink,
@@ -17,11 +15,10 @@ import {
   HardDrive,
   Layers,
   Loader2,
-  type LucideIcon,
   RefreshCw,
-  Trash2,
-  XCircle
+  Trash2
 } from "lucide-react"
+import dynamic from "next/dynamic"
 import Link from "next/link"
 import { use, useId, useState } from "react"
 import { PageContainer } from "@/components/common/PageContainer"
@@ -43,6 +40,12 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { TypographyH1 } from "@/components/ui/typography"
+import { Asset3dCard } from "@/features/knowledge/components/Asset3dCard"
+import {
+  type DocumentCategory,
+  DocumentCategoryFilter,
+  toDocumentListParams
+} from "@/features/knowledge/components/DocumentCategoryFilter"
 import { DocumentLibraryImport } from "@/features/knowledge/components/DocumentLibraryImport"
 import { DocumentUpload } from "@/features/knowledge/components/DocumentUpload"
 import { KnowledgeGraph } from "@/features/knowledge/components/KnowledgeGraph"
@@ -52,6 +55,7 @@ import {
   KNOWLEDGE_AI_SUMMARY_COPY,
   KNOWLEDGE_DESCRIPTION_COPY
 } from "@/features/knowledge/constants"
+import { documentStatusDisplay, isModel3dDocument } from "@/features/knowledge/document-status"
 import { useStudioHeader } from "@/layouts/studio/header-store"
 import {
   useDeleteKnowledgeDocument,
@@ -67,40 +71,16 @@ import {
 } from "@/lib/api/rest/knowledge/knowledge"
 import { paths } from "@/lib/constants/paths"
 import { notify } from "@/lib/notification"
-import type {
-  KnowledgeChunk,
-  KnowledgeDocument,
-  KnowledgeDocumentStatus
-} from "@/lib/types/knowledge"
+import type { KnowledgeChunk, KnowledgeDocument } from "@/lib/types/knowledge"
 import { cn } from "@/lib/utils/index"
 import { formatTimeAgo } from "@/lib/utils/time"
 
-const STATUS_MAP: Record<
-  KnowledgeDocumentStatus,
-  { label: string; icon: LucideIcon; spin?: boolean; className: string }
-> = {
-  0: {
-    label: "待处理",
-    icon: Clock,
-    className: "bg-muted text-muted-foreground"
-  },
-  1: {
-    label: "处理中",
-    icon: Loader2,
-    spin: true,
-    className: "bg-sky-500/10 text-sky-600 dark:text-sky-400"
-  },
-  2: {
-    label: "已完成",
-    icon: CheckCircle2,
-    className: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-  },
-  3: {
-    label: "失败",
-    icon: XCircle,
-    className: "bg-destructive/10 text-destructive"
-  }
-}
+// three 相关组件仅客户端渲染，打开预览时再加载
+const AssetPreviewDialog = dynamic(
+  () =>
+    import("@/features/knowledge/components/AssetPreviewDialog").then((m) => m.AssetPreviewDialog),
+  { ssr: false }
+)
 
 function ChunkRow({
   kbId,
@@ -171,7 +151,7 @@ function DocumentRow({ doc, kbId }: { doc: KnowledgeDocument; kbId: string }) {
   const detail = documentDetail ?? doc
   const chunks = chunkData?.list ?? []
   const chunkTotal = chunkData?.total ?? 0
-  const status = STATUS_MAP[doc.status]
+  const status = documentStatusDisplay(doc)
 
   function handleDelete() {
     deleteDocument(doc.id, {
@@ -361,12 +341,43 @@ function DocumentRow({ doc, kbId }: { doc: KnowledgeDocument; kbId: string }) {
   )
 }
 
+/** 3D 资产卡片的删除操作。 */
+function AssetDeleteAction({ doc, kbId }: { doc: KnowledgeDocument; kbId: string }) {
+  const [open, setOpen] = useState(false)
+  const { mutate: deleteDocument, isPending: deleting } = useDeleteKnowledgeDocument(kbId)
+
+  return (
+    <>
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label={`删除 ${doc.title}`}
+        disabled={deleting}
+        onClick={() => setOpen(true)}
+      >
+        <Trash2 className="text-destructive" />
+      </Button>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title="删除 3D 资产"
+        description={`确定删除「${doc.title}」吗？关联分块、向量和图谱数据将同步清理。`}
+        confirmText="删除"
+        variant="destructive"
+        onConfirm={() => deleteDocument(doc.id, { onSuccess: () => notify.success("文档已删除") })}
+      />
+    </>
+  )
+}
+
 export default function KnowledgeDetailPage({ params }: { params: Promise<{ id: string }> }) {
   useStudioHeader({ back: { href: "/studio/knowledge", label: "返回知识库列表" } })
   const { id } = use(params)
+  const [category, setCategory] = useState<DocumentCategory>("ALL")
+  const [previewDocument, setPreviewDocument] = useState<KnowledgeDocument | null>(null)
   const { data: knowledgeBase, isLoading } = useKnowledgeBase(id)
   const { data: stats } = useKnowledgeBaseStats(id)
-  const { data: documentData } = useKnowledgeDocuments(id)
+  const { data: documentData } = useKnowledgeDocuments(id, toDocumentListParams(category))
   const { mutate: updateKnowledgeBase, isPending: saving } = useUpdateKnowledgeBase()
   const { mutate: rebuildGraph, isPending: rebuildingGraph } = useRebuildKnowledgeGraph(id)
 
@@ -377,6 +388,8 @@ export default function KnowledgeDetailPage({ params }: { params: Promise<{ id: 
   const descriptionId = useId()
 
   const documents = documentData?.list ?? []
+  const assets = documents.filter(isModel3dDocument)
+  const textDocuments = documents.filter((document) => !isModel3dDocument(document))
 
   function startEdit() {
     setEditName(knowledgeBase?.name ?? "")
@@ -542,32 +555,62 @@ export default function KnowledgeDetailPage({ params }: { params: Promise<{ id: 
 
         <TabsContent value="documents" className="mt-4 flex flex-col gap-4">
           <DocumentUpload knowledgeBaseId={id} />
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>文件名</TableHead>
-                <TableHead>类型</TableHead>
-                <TableHead>大小</TableHead>
-                <TableHead>分块数</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>上传时间</TableHead>
-                <TableHead className="text-right">操作</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {documents.length > 0 ? (
-                documents.map((document) => (
-                  <DocumentRow key={document.id} doc={document} kbId={id} />
-                ))
-              ) : (
+          <DocumentCategoryFilter value={category} onChange={setCategory} />
+          {assets.length > 0 ? (
+            <section className="flex flex-col gap-2" aria-label="3D 资产">
+              {category === "ALL" ? <h2 className="font-medium text-sm">3D 资产</h2> : null}
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {assets.map((asset) => (
+                  <Asset3dCard
+                    key={asset.id}
+                    document={asset}
+                    onOpen={() => setPreviewDocument(asset)}
+                    action={<AssetDeleteAction doc={asset} kbId={id} />}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : category === "MODEL_3D" ? (
+            <p className="py-8 text-center text-muted-foreground text-sm">暂无 3D 资产</p>
+          ) : null}
+          {category === "MODEL_3D" ||
+          (category === "ALL" && textDocuments.length === 0 && assets.length > 0) ? null : (
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
-                    暂无文档
-                  </TableCell>
+                  <TableHead>文件名</TableHead>
+                  <TableHead>类型</TableHead>
+                  <TableHead>大小</TableHead>
+                  <TableHead>分块数</TableHead>
+                  <TableHead>状态</TableHead>
+                  <TableHead>上传时间</TableHead>
+                  <TableHead className="text-right">操作</TableHead>
                 </TableRow>
-              )}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {textDocuments.length > 0 ? (
+                  textDocuments.map((document) => (
+                    <DocumentRow key={document.id} doc={document} kbId={id} />
+                  ))
+                ) : (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
+                      暂无文档
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          )}
+          {previewDocument ? (
+            <AssetPreviewDialog
+              knowledgeBaseId={id}
+              document={previewDocument}
+              onOpenChange={(open) => {
+                if (!open) setPreviewDocument(null)
+              }}
+            />
+          ) : null}
         </TabsContent>
 
         <TabsContent value="graph" className="mt-4">

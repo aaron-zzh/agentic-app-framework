@@ -9,6 +9,9 @@ export type KnowledgeBaseStatus = 0 | 1
 /** 知识文档处理状态：待处理、处理中、已完成、失败。 */
 export type KnowledgeDocumentStatus = 0 | 1 | 2 | 3
 
+/** 知识文档文件类别筛选：3D 模型（glb/gltf）或其余文档；不传为全部。 */
+export type KnowledgeDocumentFileCategory = "MODEL_3D" | "DOCUMENT"
+
 /** 知识检索模式。 */
 export type KnowledgeSearchMode = "vector" | "keyword" | "graph" | "hybrid"
 

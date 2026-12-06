@@ -129,6 +129,12 @@ aaf:
         access-key-secret: ${OSS_ACCESS_KEY_SECRET:}
     upload:
       max-size-bytes: ${AAF_FILE_MAX_SIZE_BYTES:10485760}
+  knowledge:
+    # 知识库直传 glTF 模型（.glb/.gltf）大小上限，默认 50 MB；只作用于知识库上传，其他上传入口仍用 storage.upload 限制
+    model-max-size-bytes: ${AAF_KNOWLEDGE_MODEL_MAX_SIZE_BYTES:52428800}
+    document-import:
+      # glTF 模型解析上限，与上传上限保持一致（二期 GltfImporter 使用）
+      max-model-bytes: ${aaf.knowledge.model-max-size-bytes}
   cors:
     allowed-origin-patterns:
       - ${AAF_WEB_ORIGIN:http://localhost:3000}

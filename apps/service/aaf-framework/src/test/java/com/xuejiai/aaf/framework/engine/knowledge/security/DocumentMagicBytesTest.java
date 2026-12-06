@@ -3,6 +3,7 @@ package com.xuejiai.aaf.framework.engine.knowledge.security;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -79,5 +80,68 @@ class DocumentMagicBytesTest {
 
         // 调用 + 断言
         assertThat(DocumentMagicBytes.matches(content, "exe")).isFalse();
+    }
+
+    @Test
+    @DisplayName("Given magic 为 glTF 且版本为 2 的 12 字节头 When 校验 glb Then 返回 true")
+    void should_return_true_when_glb_header_valid() {
+        // 调用 + 断言
+        assertThat(DocumentMagicBytes.matches(glbHeader(2), "glb")).isTrue();
+        assertThat(DocumentMagicBytes.matches(glbHeader(2), "GLB")).isTrue();
+    }
+
+    @Test
+    @DisplayName("Given glb 头版本不是 2、magic 不符或不足 12 字节 When 校验 glb Then 返回 false")
+    void should_return_false_when_glb_header_invalid() {
+        // 准备参数
+        var wrongMagic = glbHeader(2);
+        wrongMagic[0] = 'x';
+        var truncated = Arrays.copyOf(glbHeader(2), 8);
+
+        // 调用 + 断言
+        assertThat(DocumentMagicBytes.matches(glbHeader(1), "glb")).isFalse();
+        assertThat(DocumentMagicBytes.matches(wrongMagic, "glb")).isFalse();
+        assertThat(DocumentMagicBytes.matches(truncated, "glb")).isFalse();
+        assertThat(
+                        DocumentMagicBytes.matches(
+                                "%PDF-1.7 伪造".getBytes(StandardCharsets.UTF_8), "glb"))
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("Given asset.version 为 2.0 的 JSON When 校验 gltf Then 返回 true")
+    void should_return_true_when_gltf_json_valid() {
+        // 准备参数
+        var content =
+                """
+                {"asset":{"version":"2.0","generator":"测试"},"nodes":[]}
+                """
+                        .getBytes(StandardCharsets.UTF_8);
+
+        // 调用 + 断言
+        assertThat(DocumentMagicBytes.matches(content, "gltf")).isTrue();
+    }
+
+    @Test
+    @DisplayName("Given 版本非 2.0、缺 asset、非法 JSON 或二进制 When 校验 gltf Then 返回 false")
+    void should_return_false_when_gltf_json_invalid() {
+        // 调用 + 断言
+        assertThat(DocumentMagicBytes.matches(utf8("{\"asset\":{\"version\":\"1.0\"}}"), "gltf"))
+                .isFalse();
+        assertThat(DocumentMagicBytes.matches(utf8("{\"asset\":{\"version\":2.0}}"), "gltf"))
+                .isFalse();
+        assertThat(DocumentMagicBytes.matches(utf8("{\"nodes\":[]}"), "gltf")).isFalse();
+        assertThat(DocumentMagicBytes.matches(utf8("不是 JSON"), "gltf")).isFalse();
+        assertThat(DocumentMagicBytes.matches(utf8("[1,2]"), "gltf")).isFalse();
+        assertThat(DocumentMagicBytes.matches(glbHeader(2), "gltf")).isFalse();
+    }
+
+    private static byte[] glbHeader(int version) {
+        // magic "glTF" + 小端 uint32 版本 + 小端 uint32 总长度
+        return new byte[] {'g', 'l', 'T', 'F', (byte) version, 0, 0, 0, 0x64, 0, 0, 0};
+    }
+
+    private static byte[] utf8(String text) {
+        return text.getBytes(StandardCharsets.UTF_8);
     }
 }
