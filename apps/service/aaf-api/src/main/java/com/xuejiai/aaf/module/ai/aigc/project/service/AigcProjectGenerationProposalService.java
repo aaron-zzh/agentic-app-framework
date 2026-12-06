@@ -741,8 +741,10 @@ public class AigcProjectGenerationProposalService implements AigcGenerationPropo
     }
 
     /**
-     * 上下文摘要按作用域取不同锚点：项目域锚定项目版本、快照与 graphRevision；草稿域锚定 owner 与已发布 Blueprint 版本。
-     * 两者都纳入目标键集合，任一变化都要求重新提议。
+     * 上下文摘要只锚定结构：项目域锚定项目与配置快照；草稿域锚定 owner 与已发布 Blueprint 版本。两者都纳入目标键集合，任一变化都要求重新提议。
+     *
+     * <p>项目版本与 graphRevision 不进入摘要：同批目标执行、登记候选与默认采用都会推进它们，纳入后同批只能成功一个目标。确认时的版本一致由
+     * {@code approve} 的 expectedProjectVersion CAS 保证；执行时依赖是否就绪由动作提交的 readiness 校验保证。
      */
     private String contextHashForTargetKeys(ResolvedScope scope, List<String> targetKeys) {
         var context = new LinkedHashMap<String, Object>();
@@ -754,8 +756,6 @@ public class AigcProjectGenerationProposalService implements AigcGenerationPropo
         } else {
             var project = scope.project();
             context.put("projectId", project.getId());
-            context.put("projectVersion", project.getVersion());
-            context.put("graphRevision", project.getGraphRevision().longValue());
             context.put("configurationSnapshotId", project.getConfigSnapshotId());
             context.put("configurationSnapshotHash", snapshotHash(project));
         }

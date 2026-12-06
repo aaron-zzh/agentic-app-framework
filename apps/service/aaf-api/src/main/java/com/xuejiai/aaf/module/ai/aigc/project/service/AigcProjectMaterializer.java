@@ -136,7 +136,8 @@ public class AigcProjectMaterializer {
         project.setBlueprintCode(plan.blueprintCode());
         project.setBlueprintVersion(plan.blueprintVersion());
         project.setProductionMode(specification.productionMode());
-        project.setGenerationMode("manual");
+        // 一键生成提交的是用户已确认的目标集合，auto 让助理在集合内连续推进；确认、采用、审核门不因此放宽，用户可随时切回 manual
+        project.setGenerationMode("auto");
         project.setStatus(AigcProjectLifecycle.CREATING);
         project.setGraphRevision(1);
         project.setPrimaryBrandProfileId(
