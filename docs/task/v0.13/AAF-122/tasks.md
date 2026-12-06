@@ -213,7 +213,7 @@ related:
     - 验证：AC-15（投影与重建一致）；更新 `KnowledgeGraphProjectionServiceTest`：Cypher 参数包含 typeId、relationTypeId、relationCode，`predicate` 为显示名，并先删除旧边；#12220 的 `searchFactKeys` 断言不变
     - 负责：developer-service | 风险：🟡
 
-14. [ ] #12214 按类型与关系类型查询事实（P1）
+14. ✅ #12214 按类型与关系类型查询事实（P1）
     - 范围：
       - `KnowledgeFactQueryService`、`OntologyFilter`：子类型展开与 redirect 旧类型并集，返回当前断言版本集合。
       - aaf-api 新增 `GET /api/knowledge-bases/{id}/facts`，复用知识库读授权。
@@ -224,7 +224,7 @@ related:
 
 ### M5 管理后台
 
-15. [ ] #12215 🔶 本体后台资源与动作端点
+15. 🚫 #12215 🔶 本体后台资源与动作端点（12-06 阻塞：TenantScope 不支持经 knowledge_base_id 继承，待协调者决定方案，见 dev-log）
     - 范围：
       - 注册六个 CRUD 资源：`knowledge.ontology-version`、`entity-type`、`relation-type`、`ontology-candidate`、`ontology-proposal`、`ontology-backfill`。除提案外均只读，提案可创建，`reviewComment` 仅在 PENDING 时可改。
       - 动作端点：提案 approve / reject、候选 reject、回填 retry，均要求 `system:knowledge-base:update` 与知识库对象级授权。
@@ -234,7 +234,7 @@ related:
     - 验证：AC-13、AC-25（权限）；不写单测，权限与动作由 #12218 验收覆盖
     - 负责：developer-service | 风险：🔴（权限、≥5 文件）
 
-16. [ ] #12216 本体 EntityDef 种子
+16. 🚫 #12216 本体 EntityDef 种子（随 #12215 阻塞）
     - 范围：在 `v108__knowledge_entity_def.sql` 追加六个 EntityDef（slug 与 config 见 design"管理后台"），包括字段、listView、actions 与 confirmMessage；类型与关系类型的 `source` 选项含"系统登记"
     - 涉及文件：`res/seed/view/v108__knowledge_entity_def.sql`
     - 依赖：#12215

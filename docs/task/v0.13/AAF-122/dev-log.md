@@ -256,3 +256,42 @@ ame/definition/inverseName，CHANGE_CONSTRAINT 键 subjectTypeCodes/objectTypeCo
 > - 步骤 g 不比对旧约束，按当前约束复核全部"有限制"关系的已归类事实；h 对全部对称关系排序（`COLLATE "C"` 文本比较）；重投影另含类型被改写实体的事实与 `changed_version_no = 目标版本号` 的生效项的事实。MAPPED 关系候选若写法为反向同义词，转正时交换主客体，字面值则保持未归类。
 > - 删除关系转未归类时 `predicate_text` 不改（即首条断言 raw_predicate 的规范化写法）。outbox 事件键 `fact:{id}:backfill:{backfillId}:w{水位}`，run_id 为空。
 > - j2 社区挂点：AAF-130 社区表未合入，仅在 `OntologyBackfillService.converge` 步骤 c 后留注释，由后合入者补内联 SQL。投递失败只告警，回填保持 PENDING，手动重试端点属 #12215；合入前需跑 `pnpm nx run service:fix` 与 `pnpm nx test service`。
+
+## #12214 按类型与关系类型查询事实
+
+✅ 12-06 — developer-service
+
+- 快照增过滤展开纯函数：子类型与重定向旧编码并集
+- 新增 OntologyFilter 与 KnowledgeFactQueryService，按事实 ID 键集分页
+- 只取当前断言，带本体版本号与证据 ID
+- 新增 GET /api/knowledge-bases/{id}/facts，复用 requireEntity 读授权
+- 未编译、未运行测试（用户要求）；未写 OntologySnapshotTest 用例
+
+> **注意**：
+> - 实体类型过滤匹配主体或客体，与关系类型过滤取交集；按编码比对实例当前类型（编码永不变），回填前仍挂旧类型的实例经重定向旧编码命中，返回的 typeCode/relationCode 已映射为生效编码。
+> - 包含未归类与字面值事实（relationCode/object 为 null）；请求编码全部非生效时直接返回空页，不报错。FactQuery/FactView/EntityRef/FactPage 内嵌于服务，FactPage 另带当前本体版本号。
+> - 合入前需跑 `pnpm nx run service:fix` 与 `pnpm nx test service`，并补 OntologySnapshotTest 的 includeSubtypes 开关与 redirect 用例。
+
+## #12215 本体后台资源与动作端点
+
+🚫 12-06 — developer-service（按 tasks 约定回到协调者，未改代码）
+
+- 结论：现有 TenantScope 无法经 knowledge_base_id 继承知识库范围
+- CRUD 链路要求 E extends BaseEntity：Long 自增 id、org_id/workspace_id、deleted、version
+- tenantSpec 直接读 root.get("orgId")/("workspaceId")；本体六表为 UUID 主键且无这些列
+- kind=code 的 EntityDef 启动时经 EntityDefService.validateCodeResource 校验资源在 CRUD 目录中，资源缺失即启动失败
+- 未编译、未运行测试（用户要求）；无代码改动
+
+> **问题**：设计"复用 CrudResourceDefinitions + EntityDef 通用渲染"与本体表结构（UUID 主键、无租户列）冲突。可选方案：
+> - A 改 schema：六表补 BaseEntity 列与 Long 主键。与全链路 UUID 外键冲突，OntologyStore/回填 SQL 大面积改写，不推荐。
+> - B 扩 CRUD 框架：新增"父资源继承"范围（按 knowledgeBaseId 子查询知识库 org/workspace）并支持非 BaseEntity、UUID 主键。改 aaf-framework crud 与授权，🔴 架构变更。
+> - C 记录级 customView：本体六视图挂在 `knowledge-base` EntityDef 的 customViews 下，后端提供 `/api/knowledge-bases/{id}/ontology/...` 查询与动作端点，读复用 `requireEntity`、动作要求 update 与对象级授权（同 #12214 模式）。需 designer/developer-webui 做前端组件，且需改 design"不需要 customViews"的结论。
+> 建议 C（不改框架与 schema，权限不扩大）；须协调者/人类确认后再开发。
+
+## #12216 本体 EntityDef 种子
+
+🚫 12-06 — developer-service（随 #12215 阻塞，未改 v108）
+
+- kind=code 依赖 #12215 注册的六个资源，资源不存在时种子导致启动审计失败
+- 若选方案 C，本任务改为在 knowledge-base 的 customViews 追加本体视图项
+- 未编译、未运行测试（用户要求）

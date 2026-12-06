@@ -169,6 +169,44 @@ public record OntologySnapshot(
         return Set.copyOf(result);
     }
 
+    /**
+     * 实体类型过滤集合展开：生效编码（includeSubtypes 时含全部后代），再并上重定向到这些类型的旧类型编码，使回填收敛前仍挂旧类型的实例也能命中。非生效或未知编码忽略。
+     */
+    public Set<String> entityTypeFilterCodes(Set<String> codes, boolean includeSubtypes) {
+        var expanded = new HashSet<String>();
+        for (var code : codes) {
+            if (includeSubtypes) {
+                expanded.addAll(withDescendants(code));
+            } else if (entityType(code).isPresent()) {
+                expanded.add(code);
+            }
+        }
+        return withRedirectSources(expanded, entityTypeRedirects);
+    }
+
+    /** 关系类型过滤集合展开：生效编码并上已合并到这些关系的旧编码；关系类型无层级，非生效或未知编码忽略。 */
+    public Set<String> relationTypeFilterCodes(Set<String> codes) {
+        var active = new HashSet<String>();
+        for (var code : codes) {
+            if (relationType(code).isPresent()) {
+                active.add(code);
+            }
+        }
+        return withRedirectSources(active, relationTypeRedirects);
+    }
+
+    private static Set<String> withRedirectSources(
+            Set<String> targets, Map<String, String> redirects) {
+        var result = new HashSet<String>(targets);
+        redirects.forEach(
+                (source, target) -> {
+                    if (targets.contains(target)) {
+                        result.add(source);
+                    }
+                });
+        return Set.copyOf(result);
+    }
+
     /** 判断 typeCode 是否为 allowedCode 本身或其后代；两者任一不是生效类型时返回 false。 */
     public boolean isSubtypeOf(String typeCode, String allowedCode) {
         if (entityType(allowedCode).isEmpty()) {

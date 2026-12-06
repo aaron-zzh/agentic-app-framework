@@ -34,10 +34,13 @@ import com.xuejiai.aaf.framework.engine.knowledge.embedding.EmbeddingProperties;
 import com.xuejiai.aaf.framework.engine.knowledge.graph.GraphService;
 import com.xuejiai.aaf.framework.engine.knowledge.pipeline.KnowledgePipelineService;
 import com.xuejiai.aaf.framework.engine.knowledge.rag.HybridSearchService;
+import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeFactQueryService;
+import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeFactQueryService.FactQuery;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeGraphProjectionService;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeSearchContracts.AuthorizedQuery;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeSearchContracts.ChannelWeights;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeSearchContracts.Response;
+import com.xuejiai.aaf.framework.engine.knowledge.trusted.OntologyFilter;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.TrustedKnowledgeStore;
 import com.xuejiai.aaf.framework.engine.meta.runtime.TaskExecutionInProgressException;
 import com.xuejiai.aaf.framework.org.OrgContext;
@@ -64,6 +67,8 @@ import com.xuejiai.aaf.module.knowledge.vo.KnowledgeChunkVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeDocumentLibraryImportVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeDocumentLibraryImportVO.SkippedDocumentVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeDocumentVO;
+import com.xuejiai.aaf.module.knowledge.vo.KnowledgeFactPageVO;
+import com.xuejiai.aaf.module.knowledge.vo.KnowledgeFactQueryDTO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeGraphVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeGraphVO.GraphProjectionStatusVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeSearchDTO;
@@ -116,6 +121,7 @@ public class KnowledgeBaseService
     private final KnowledgeDocumentExecutionLeaseService executionLeaseService;
     private final HybridSearchService hybridSearchService;
     private final GraphService graphService;
+    private final KnowledgeFactQueryService factQueryService;
     private final KnowledgeGraphProjectionService graphProjectionService;
     private final TrustedKnowledgeStore truthStore;
     private final KnowledgePipelineService pipelineService;
@@ -447,6 +453,46 @@ public class KnowledgeBaseService
                                                 edge.confidence(),
                                                 edge.evidenceIds()))
                         .toList());
+    }
+
+    /** 按实体类型与关系类型查询当前事实；与图谱查询相同，按知识库读授权校验。 */
+    public KnowledgeFactPageVO queryFacts(Long id, KnowledgeFactQueryDTO request) {
+        var knowledgeBase = requireEntity(id);
+        var page =
+                factQueryService.query(
+                        new FactQuery(
+                                knowledgeBase.getStableId(),
+                                new OntologyFilter(
+                                        request.effectiveEntityTypes(),
+                                        request.effectiveRelationTypes(),
+                                        request.effectiveIncludeSubtypes()),
+                                request.keyword(),
+                                request.effectiveLimit(),
+                                request.cursor()));
+        return new KnowledgeFactPageVO(
+                page.ontologyVersionNo(),
+                page.items().stream()
+                        .map(
+                                fact ->
+                                        new KnowledgeFactPageVO.FactVO(
+                                                fact.factId(),
+                                                toEntityRefVO(fact.subject()),
+                                                fact.relationCode(),
+                                                fact.predicateText(),
+                                                toEntityRefVO(fact.object()),
+                                                fact.literal(),
+                                                fact.confidence(),
+                                                fact.ontologyVersionNos(),
+                                                fact.evidenceIds()))
+                        .toList(),
+                page.nextCursor());
+    }
+
+    private static KnowledgeFactPageVO.EntityRefVO toEntityRefVO(
+            KnowledgeFactQueryService.EntityRef entity) {
+        return entity == null
+                ? null
+                : new KnowledgeFactPageVO.EntityRefVO(entity.id(), entity.name(), entity.typeCode());
     }
 
     public GraphProjectionStatusVO getGraphProjectionStatus(Long id) {

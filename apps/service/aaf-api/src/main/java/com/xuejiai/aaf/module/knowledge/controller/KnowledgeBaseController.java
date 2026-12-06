@@ -45,6 +45,8 @@ import com.xuejiai.aaf.module.knowledge.vo.KnowledgeChunkVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeDocumentLibraryImportDTO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeDocumentLibraryImportVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeDocumentVO;
+import com.xuejiai.aaf.module.knowledge.vo.KnowledgeFactPageVO;
+import com.xuejiai.aaf.module.knowledge.vo.KnowledgeFactQueryDTO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeGraphVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeGraphVO.GraphProjectionStatusVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeSearchDTO;
@@ -146,6 +148,14 @@ public class KnowledgeBaseController
     @GetMapping("/{id}/graph")
     public Result<KnowledgeGraphVO> graph(@PathVariable Long id) {
         return Result.success(knowledgeBaseService.getGraph(id));
+    }
+
+    @Operation(summary = "按实体类型与关系类型查询当前事实（PostgreSQL 真理源，键集分页）")
+    @PreAuthorize("isAuthenticated()")
+    @GetMapping("/{id}/facts")
+    public Result<KnowledgeFactPageVO> facts(
+            @PathVariable Long id, @Valid KnowledgeFactQueryDTO request) {
+        return Result.success(knowledgeBaseService.queryFacts(id, request));
     }
 
     @Operation(summary = "知识库所有者重建知识图投影")
