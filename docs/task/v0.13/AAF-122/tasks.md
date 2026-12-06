@@ -265,7 +265,7 @@ related:
     - 验证：`test-report.md` 含 AC 覆盖矩阵；`pnpm acceptance:affected` 全绿
     - 负责：tester | 风险：🟡
 
-19. [ ] #12219 同步技术设计文档
+19. ✅ #12219 同步技术设计文档（12-07 architect；requirement.md 链接留协调者，见 dev-log）
     - 范围：
       - 在 `nexus-knowledge-tech.md` 的"增量实体消歧""Neo4j outbox 投影""v20 schema 与 v21 seed 已实现"等章节补充本体层、系统片段登记与确定性消歧分支。
       - 在 requirement.md"相关设计"中把"待 architect 输出"替换为 design.md 链接（由协调者执行，本次按指示未修改）。

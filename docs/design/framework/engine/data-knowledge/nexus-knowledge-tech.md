@@ -3,8 +3,8 @@ level: Practice
 layer: Product
 purpose: 定义 NexusKB 可信知识架构的接口、数据模型、投影、检索、计费和迁移方案
 status: published
-version: 1.3.6
-date: 2026-11-04
+version: 1.4.0
+date: 2026-12-07
 author: AaronZZH
 tags:
   - NexusKB
@@ -13,11 +13,13 @@ tags:
   - Neo4j
   - 双时态
   - 图投影
+  - 领域本体
 dependencies:
   - ./nexus-knowledge.md
   - ../../../../reference/dev/architecture-constraints.md
 related:
   - ../../intelligent/cognition/cognition.md
+  - ../../../../task/v0.13/AAF-122/design.md
 scope:
   includes:
     - 实际 REST、Java 组件与端口映射
@@ -27,6 +29,7 @@ scope:
     - 图遍历、结构候选与历史图能力边界
     - 授权多库 weighted RRF 与纯图模式
     - v20 schema、v21 seed 及后续调整方案
+    - 领域本体层的跨模块合同（AAF-122）
   excludes:
     - 知识管理 UI 布局细节
     - 模型供应商协议细节
@@ -39,6 +42,7 @@ gains:
   - 能按当前事实或显式时间点执行证据支持的可信检索
   - 能验证多库检索不会越过 ACL 并能稳定融合结果
 changelog:
+  - 2026-12-07 v1.4.0 | AAF-122 #12219：补本体层（实体类型、关系类型、版本快照、候选、提案、回填）、抽取契约 v9、run 冻结本体版本、类型 ID 消歧与确定性分支、系统片段登记、事实键 v2、Neo4j 类型属性投影与只投影已归类事实、v20/v12/v108 本体落地清单；修正已过时的抽取/消歧组件签名与迁移文件名
   - 2026-11-04 v1.3.6 | 补社区（community）检索能力清单：定位全局层、global/local/drift 三种用法、PG 真理 + Neo4j GDS 计算投影的存储职责与前提门槛
   - 2026-08-02 v1.3.5 | 知识库默认图谱切换为独立 Nx Three.js 引擎，支持 2D/2.5D/3D、批量渲染、基础布局和节点卡片
   - 2026-08-02 v1.3.4 | 前台收口到 /studio/knowledge，新增租户约束的 /admin/knowledge 运维入口与 ADMIN_MAINTENANCE 权限 seed
@@ -65,6 +69,7 @@ v20 schema 与 v21 seed 已完成从旧 Neo4j 真理路径到可信知识基线�
 - `HybridSearchService` 接收授权多库查询，以稳定 chunk key 融合 VECTOR、KEYWORD、GRAPH，并在返回前重新授权和回 PostgreSQL 复核。
 - 文档保留 uploader，run 创建时冻结 payer；`KnowledgeUsagePort` 统一预检、调用预留、供应商结果持久化和幂等结算。
 - Neo4j 当前 `FACT` 由 outbox 投影，支持状态、重建、直接事实优先与有界相邻事实候选；不提供直接图 CRUD。
+- 每个知识库有一份版本化领域本体（AAF-122）：抽取按 run 冻结的本体快照约束实体类型与关系类型，新类型先成为候选、达阈值后自动生效，结构性变更经提案审核，版本变化后异步回填实例。见[领域本体层](#领域本体层)。
 
 本版补齐 `mode=graph` 的 REST 与 WebUI 接线，复用现有可信图检索闭环。仍未实现且不得误标为当前合同的能力包括：知识专用 Reranker、通用路径/探索 API、外部 as-of API、历史 `FACT_ASSERTION` 图、Episode 投影和自动事实冲突裁决。
 
@@ -218,8 +223,9 @@ public interface KnowledgeUsagePort {
 | 能力 | 实际实现 | 边界 |
 |------|----------|------|
 | 授权范围 | framework 的 `KnowledgeAccessScopePort`，api 的 `KnowledgeAccessScopeAdapter` | 先授权再检索，返回前重新授权 |
-| 事实抽取 | `EntityExtractionService.extractAndPersist(RunContext, FocusContext, Runnable)` | 固定 v2 输出契约，全响应校验后写 PostgreSQL |
-| 实体消歧 | `IncrementalEntityResolver.resolve(RunContext, EntityMention)` | 精确匹配加最多 5 个候选，不在 Neo4j 合并真理 |
+| 事实抽取 | `EntityExtractionService.extract(RunContext, FocusContext, Runnable)` 返回 `ChunkFacts`；`prepareDeterministic(RunContext, FocusContext, List<ExtractedTriple>)` 接收结构化导入器的确定性三元组；`persist(RunContext, List<ChunkFacts>, Runnable)` 文档级写入 | 输出契约 `knowledge-fact-schema-v9`，schema 与指令由 run 冻结的本体快照经 `ExtractionContract.forOntology` 生成；全响应校验后写 PostgreSQL |
+| 实体消歧 | `IncrementalEntityResolver.resolveAll(...)`，按 `(entityTypeId, normalizedAlias)` 去重 | 精确匹配加最多 5 个候选，不在 Neo4j 合并真理；确定性提及只做精确匹配 |
+| 本体 | `OntologyStore`、`OntologyCandidateNormalizer`、`OntologyEvolutionService`、`OntologyProposalService`、`OntologyBackfillService`、`OntologyRegistrationPort` | 见[领域本体层](#领域本体层) |
 | AI 用量 | `KnowledgeUsagePort` / `DefaultKnowledgeUsageService` | 委托 `AiCreditGuard.settleIdempotently`，不得直接写积分流水或另建知识账本 |
 
 未来如果抽取需要供应商可替换实现，可在 framework 内新增窄端口并由上层 adapter 实现；当前只有一个实现，不为对称性提前抽象。
@@ -267,8 +273,11 @@ ingestFingerprint = SHA-256(
     + entityResolutionModelId
     + normalizationVersion
     + embeddingModelId
+    + ontologyDigests
 )
 ```
+
+`ontologyDigests`（AAF-122）依次为：run 冻结的本体快照摘要、`ExtractionContract.schemaDigest()`、本体归一提示词摘要对、归一输出契约版本、归一配置摘要（`autoMapMaxDistance|judgeMaxDistance`）。抽取指令摘要改用 `ExtractionContract.instructionsDigest()`；`normalizationVersion` 为 `v2`。快照在计算指纹之前读取一次，同一份快照传入 `beginRun` 写入 run，因此指纹与 run 冻结的本体版本始终一致；本体版本变化后重新入库必定生成新 run。自动生效阈值不影响单次 run 输出，不计入指纹。
 
 同一文档与相同指纹只允许一个代际。重试返回已有代际；内容或任一影响产物的配置变化才创建下一代。
 
@@ -284,6 +293,8 @@ ingestFingerprint = SHA-256(
 ### 固定输出契约
 
 事实抽取 Prompt 中的格式说明允许配置，但后端事实契约固定并版本化。v2 要求基础字段集合完整，并只允许额外出现可选 `validAt / invalidAt / attributes`；解析时要求顶层为 JSON 数组、字段类型完整、枚举合法、业务时间区间正向、attributes 为受限标量对象且不超过 16 KiB、置信度为 `[0,1]` 有限数，且证据逐字命中焦点块。一次响应必须先全量验证，再持久化任何事实；任一元素不合法则代际失败，不截取 JSON、不移除代码围栏、不补业务时间、不跳过坏元素。
+
+当前契约为 `knowledge-fact-schema-v9`（AAF-122）。相对上述 v2 基线，v9 由 run 冻结的本体快照动态生成：`subjectType`、ENTITY 的 `objectType` 只能取生效实体类型编码，`relation` 只能取生效关系类型编码或 `__CANDIDATE__`，根字段 `candidates` 携带本块提出的新类型候选（每块 ≤ 20 个，证据必须来自 FOCUS）。本体校验按条执行：类型或关系编码不在快照中的事实、无事实引用的候选、ENTITY 客体缺类型的事实逐条丢弃，同块其他事实保留；LITERAL 短值（≤ 32 字符、无句子分隔符）沿用同一逐条丢弃规则。本体词表放在 user prompt 的 `<ONTOLOGY data="true">` 数据块中，经截断与转义，不进入 system prompt。schema、指令与词表块的完整定义见 [AAF-122 设计 #抽取契约动态化](../../../../task/v0.13/AAF-122/design.md#抽取契约动态化)。
 
 实体消歧 Prompt 同样允许配置，但后端契约固定为精确字段对象：`LINK` 返回 `{"action":"LINK","entityId":"<candidate-uuid>"}`，其他两种结果分别返回 `{"action":"CREATE","entityId":null}` 或 `{"action":"REVIEW","entityId":null}`。`LINK` 只接受当前候选集合中的 UUID；`CREATE` 和 `REVIEW` 要求 `entityId` 为 JSON null。顶层非对象、未知或缺失字段、错误类型、未知 action、候选外 UUID 均使代际失败，不得静默转为 CREATE。
 
@@ -351,6 +362,54 @@ IMPORT
 5. `REVIEW` 不自动破坏性合并，保存独立实体和待审标记。
 
 消歧不得读取或写入 Neo4j。已有实体合并在 PostgreSQL 事务中更新 alias 和 fact 引用，保留 `merged_into_id`，随后写 outbox。该流程消除当前整库 O(n²) 扫描。
+
+### 类型 ID 与确定性分支
+
+实体类型由自由文本改为本体实体类型 ID（AAF-122）：
+
+- 文档内去重键为 `MentionKey(entityTypeId, normalizedAlias)`；精确别名匹配与候选召回的类型条件为 `entity_type_id = ?`。同名同类型复用，同名不同类型分开；父子类型不视为同一类型。
+- `entity_key = sha256("v2|" + entity_type_id + "|" + alias)`。本体回填把实体改挂到新类型后重算 `entity_key`，与已有实体冲突即合并（败者 `merged_into_id` 指向幸存者，`entity_key` 改写为 `merged:{id}`）。
+- 提及带 `ExtractionOrigin`。LLM 提及走上面的五步流程。确定性提及（结构化导入器产生，如 AAF-131 GLB）只做同类型、同规范化名称的精确匹配：命中一个直接复用，命中多个取 `created_at` 最早者并告警，未命中新建；不召回候选、不调用向量分档与消歧模型，不产生消歧计费。新建的确定性实体照常写实体向量。
+- `persist` 在消歧之前先做候选归一（仅 LLM 块）与关系约束校验，被约束拒绝的事实不参与消歧，避免为它们新建实体。
+
+## 领域本体层
+
+每个知识库维护一份版本化领域本体，约束抽取可用的实体类型与关系类型。完整设计（表结构、状态机、执行语义、回填步骤）见 [AAF-122 设计](../../../../task/v0.13/AAF-122/design.md)，本节只列跨模块合同。
+
+### 数据与版本
+
+- 项表 `ai_knowledge_entity_type`、`ai_knowledge_relation_type`（含约束表与同义词表）表达当前状态；`ai_knowledge_ontology_version.snapshot` 是每个版本的不可变 JSON 快照，`snapshot_digest` 为规范化 JSON 的 sha256。项从不物理删除，合并与删除只改 `status` 和 `redirect_to_id`，实例外键始终有效。
+- `ai_knowledge_ontology` 每库一行，保存当前版本指针与知识库级阈值覆盖，同时是本体写操作的串行化锁行。片段登记、演进、提案审批、候选驳回与回填都先 `FOR UPDATE` 该行；入库 run 只读快照，不持锁。
+- 新知识库由 `ai_knowledge_base` 的 AFTER INSERT 触发器 `init_ai_knowledge_ontology_v20()` 写入 12 个默认根类型与版本 1，种子直插的知识库同样覆盖。默认不预置关系类型。
+- 同义词不进入版本，自动映射登记同义词不改变指纹。
+
+### 入库链路中的本体
+
+```text
+导入 → 结构化文档：OntologyRegistrationPort.ensure（系统片段登记，调用点由 AAF-131 接入）
+     → OntologyStore.currentSnapshot → ExtractionContract.forOntology → 指纹
+     → beginRun（写 ontology_version_id、快照摘要与归一提示词快照）
+     → 逐块 extract（LLM）或 prepareDeterministic（确定性）
+     → persist：候选归一 → 类型/关系改写 → 方向规范化与约束校验 → 实体消歧 → 写实体/事实/断言/候选支持行
+     → publish → 提交后投递 KNOWLEDGE_ONTOLOGY_EVOLVE；run 版本落后时登记追平回填
+```
+
+- **候选归一**：`OntologyCandidateNormalizer` 依次做精确/同义词匹配、向量分档（≤ 0.08 直接映射，≤ 0.20 送模型判断）与批量模型判断（SAME / SUSPECT / NEW）。缺向量的生效项在同一次批量调用中补齐，计入当次 run；计量阶段 `knowledge-ontology-normalization`，模型复用实体消歧模型。整批判断失败时候选按 NEW 处理，不丢事实。
+- **未归类事实**：关系不在本体中的事实以 `classification = UNCLASSIFIED` 入库，保留 `predicate_text` 与证据，参与向量与关键词检索，不投影 Neo4j；候选生效后由回填转正。
+- **断言版本**：每条断言写 `ontology_version_id` 与模型原始 `raw_predicate`，回填不改这两列。
+- **系统片段登记**：`ensure` 按编码判定，不存在则登记为 `source = SYSTEM` 的生效项，同编码 ACTIVE 复用（关系约束必须一致），同编码非生效、约束冲突、超出容量或片段非法时抛 `NonRetryableTaskException`，不部分登记。有新项时生成一个 `SYSTEM_REGISTERED` 版本；不投递回填与演进，不调用向量模型。
+
+### 演进、提案与回填
+
+| 能力 | 组件 | 合同 |
+|------|------|------|
+| 自动生效 | `OntologyEvolutionService`，任务 `KNOWLEDGE_ONTOLOGY_EVOLVE`，ID `knowledge-ontology-evolve:{kbId}:{runId}` | 按 `active_run_id` 下的支持行实时聚合出现次数与文档数，默认 ≥ 5 次且 ≥ min(2, 已发布文档数) 时生效；容量上限 64 实体类型 / 96 关系类型；一次演进最多生成一个版本 |
+| 结构性变更 | `OntologyProposalService` | MERGE / RENAME / DELETE / REPARENT / CHANGE_CONSTRAINT；通过前不生效；基线落后且涉及项已改时置 EXPIRED |
+| 回填 | `OntologyBackfillService`，任务 `KNOWLEDGE_ONTOLOGY_BACKFILL`，经 `OntologyBackfillQueue` 提交后投递 | 单事务把实例收敛到当前项表状态（实体改类型与合并、事实重指向与合并、未归类转正或降级、对称排序），写 FACT_UPSERT outbox 并推进投影水位；幂等，失败置 FAILED 后可重试 |
+| 查询 | `KnowledgeFactQueryService`，`GET /api/knowledge-bases/{id}/facts` | 按实体类型（默认含子类型与重定向旧类型）与关系类型过滤当前断言，返回断言的本体版本号 |
+| 后台 | 六个 EntityDef 与 CRUD 资源 `knowledge.knowledge-ontology-version` 等 | 只读为主；提案可创建、通过、驳回；候选可驳回；PENDING/FAILED 回填可同步重试；动作要求知识库 UPDATE 与对象级授权 |
+
+回填提交前 PostgreSQL 检索读完整旧状态，提交后整体切换；Neo4j 追平前图通道按投影就绪判断降级。社区分层（AAF-130）的社区失效挂在回填实体合并步骤之后，由 AAF-122 与 AAF-130 中后合入的一方补写。
 
 ## 时态事实与图能力分工
 
@@ -446,12 +505,14 @@ AND (expired_at IS NULL OR expired_at > :knownAt)
 默认且必须维护当前事实投影：
 
 ```text
-(:KnowledgeEntity)-[:FACT {
-  id, factKey, predicate, confidence,
+(:KnowledgeEntity {id, knowledgeBaseId, name, type, typeId, typeName, description})-[:FACT {
+  id, factKey, predicate, relationCode, relationTypeId, confidence,
   evidenceIds, sourceTypes, sourceKeys, documentIds,
   projectionVersion
 }]->(:KnowledgeEntity)
 ```
+
+标签与关系类型固定，本体类型作为属性投影（AAF-122）：节点 `type` 为实体类型编码，`typeId`、`typeName` 为类型 ID 与显示名；边 `predicate` 为关系类型**显示名**（`searchFactKeys` 的中文命中排序与前端边标签依赖它），`relationCode`、`relationTypeId` 另存编码与 ID。只投影 `classification = 'CLASSIFIED'` 且 `object_kind = 'ENTITY'` 的事实。
 
 它服务当前图快照、授权有界多跳、结构候选、路径和图算法。投影器只从 PostgreSQL 当前有效断言聚合 FACT；断言失效、来源撤销或换代后通过 outbox 删除或更新边。
 
@@ -497,15 +558,15 @@ Neo4j 可以因投影滞后产生假阳性，PostgreSQL 复核必须剔除；Neo
 |----|----------|--------------|
 | `ai_knowledge_base` | `id BIGINT`、`stable_id UUID`、`visibility`、`owner_id`、org/workspace、chunk/模型配置 | `UNIQUE(stable_id)`、`UNIQUE(stable_id, id)`；visibility 限 `PRIVATE/ORG/SYSTEM_PUBLIC`；SYSTEM_PUBLIC 仍走 ACL |
 | `ai_knowledge_document` | `stable_id`、`knowledge_base_id`、`source_type`、`source_key`、`source_uri`、`content_hash`、`uploaded_by`、`active_run_id`、`ingest_fence` | `UNIQUE(stable_id)`；有效行 `UNIQUE(knowledge_base_id, source_type, source_key)`；延迟约束触发器保证 active pointer 与同文档唯一 PUBLISHED run 双向一致 |
-| `ai_knowledge_ingest_run` | `id UUID`、document/base、`run_no`、`ingest_fingerprint`、`payer_user_id`、状态、两类 Prompt 快照/摘要、两类输出契约版本、抽取/消歧/Embedding 模型 ID、`expected_active_run_id`、`fencing_token`、时间 | `UNIQUE(document_id, run_no)`；v20 原生部分唯一索引对非 SUPERSEDED 行保持 `(document_id, ingest_fingerprint)` 唯一，旧代际回退必须创建新 run；每文档至多一个 PUBLISHED；延迟触发器保证 active pointer 与 PUBLISHED 双向一致 |
+| `ai_knowledge_ingest_run` | `id UUID`、document/base、`run_no`、`ingest_fingerprint`、`payer_user_id`、状态、两类 Prompt 快照/摘要、两类输出契约版本、抽取/消歧/Embedding 模型 ID、`ontology_version_id`、`ontology_snapshot_digest`、本体归一提示词快照/摘要/契约版本、`expected_active_run_id`、`fencing_token`、时间 | `UNIQUE(document_id, run_no)`；v20 原生部分唯一索引对非 SUPERSEDED 行保持 `(document_id, ingest_fingerprint)` 唯一，旧代际回退必须创建新 run；每文档至多一个 PUBLISHED；延迟触发器保证 active pointer 与 PUBLISHED 双向一致 |
 | `ai_knowledge_ingest_unit` | `id UUID`、run、stage、`unit_key`、`input_digest`、`output_json`、`invocation_id`、`usage_key`、状态、错误 | `UNIQUE(run_id, stage, unit_key)`；`UNIQUE(usage_key)` |
 | `ai_knowledge_chunk` | `id BIGINT`、`stable_id UUID`、run/document/base、`chunk_index`、content、`content_hash`、token、offset、metadata | `UNIQUE(run_id, chunk_index)`；`UNIQUE(stable_id)`；chunk 必须属于同一来源链 |
-| `ai_knowledge_entity` | `id UUID`、base、canonical name/type、`entity_key`、description、`merged_into_id` | `UNIQUE(knowledge_base_id, entity_key)`；merged_into 不得指向自身 |
+| `ai_knowledge_entity` | `id UUID`、base、canonical name、`entity_type_id`（本体实体类型）、`type_candidate_id`、`entity_key`、description、`merged_into_id` | `UNIQUE(knowledge_base_id, entity_key)`；类型复合外键 `(entity_type_id, knowledge_base_id)`；merged_into 不得指向自身 |
 | `ai_knowledge_entity_alias` | base、entity、`normalized_alias`、confidence、来源 generation | `UNIQUE(knowledge_base_id, normalized_alias, entity_id)` |
-| `ai_knowledge_fact` | `id UUID`、base、subject entity、predicate、object kind/entity/literal、`fact_key`、confidence | `UNIQUE(knowledge_base_id, fact_key)`；ENTITY 与 LITERAL 客体二选一 |
+| `ai_knowledge_fact` | `id UUID`、base、subject entity、`predicate_text`、`relation_type_id`、`relation_candidate_id`、`classification`、object kind/entity/literal、`fact_key`、confidence | `UNIQUE(knowledge_base_id, fact_key)`；ENTITY 与 LITERAL 客体二选一；`classification = 'CLASSIFIED'` 当且仅当 `relation_type_id` 非空 |
 | `ai_knowledge_evidence` | `id UUID`、run、`focus_chunk_id`、quote、quote hash、context chunk IDs、`reference_time` | `UNIQUE(run_id, focus_chunk_id, quote_hash)`；reference time 不得伪装为确定业务时间 |
 | `ai_knowledge_evidence_span` | evidence、`start_offset`、`end_offset` | `UNIQUE(evidence_id, start_offset, end_offset)`；offset 必须满足 `0 <= start < end` |
-| `ai_knowledge_fact_evidence` | `assertion_id UUID`、`fact_id`、`evidence_id`、extract confidence、`valid_at/invalid_at`、`recorded_at/expired_at`、`expiration_reason`、`attributes JSONB` | `PRIMARY KEY(fact_id, evidence_id)`；`UNIQUE(assertion_id)`；业务时间区间合法；发布前 recorded_at 为空；JSONB 受大小、键和值类型约束 |
+| `ai_knowledge_fact_evidence` | `assertion_id UUID`、`fact_id`、`evidence_id`、extract confidence、`valid_at/invalid_at`、`recorded_at/expired_at`、`expiration_reason`、`attributes JSONB`、`ontology_version_id`、`raw_predicate` | `PRIMARY KEY(fact_id, evidence_id)`；`UNIQUE(assertion_id)`；业务时间区间合法；发布前 recorded_at 为空；JSONB 受大小、键和值类型约束 |
 | `ai_knowledge_embedding` | chunk、run/document、`knowledge_base_id UUID`、`knowledge_base_pk BIGINT`、model、embedding version、vector、content hash | `UNIQUE(chunk_id, model_id, embedding_version)`；UUID/PK 复合外键必须指向同一知识库；它是投影，不是内容真理 |
 | `ai_knowledge_graph_outbox` | `event_id`、`event_key`、aggregate type/id、run、event type、状态、attempt、available time | `UNIQUE(event_key)`；状态限 `PENDING/PROCESSING/DONE/DEAD` |
 | `ai_knowledge_projection_checkpoint` | base、projection kind、desired/applied watermark、状态、错误 | `PRIMARY KEY(knowledge_base_id, projection_kind)` |
@@ -513,14 +574,11 @@ Neo4j 可以因投影滞后产生假阳性，PostgreSQL 复核必须剔除；Neo
 ### Fact 去重键
 
 ```text
-factKey = SHA-256(
-    normalizationVersion
-    + subjectEntityId
-    + normalizedPredicate
-    + objectKind
-    + (objectEntityId | normalizedLiteral)
-)
+已归类：factKey = SHA-256("v2|" + subjectEntityId + "|R:" + relationTypeId + "|" + objectKind + "|" + objectRef)
+未归类：factKey = SHA-256("v2|" + subjectEntityId + "|U:" + normalize(predicate_text) + "|" + objectKind + "|" + objectRef)
 ```
+
+`objectRef` 为客体实体 ID 或规范化字面量。对称关系在计算前按 UUID 字符串字典序排序主客体（与 PostgreSQL `uuid` 排序一致），A-B 与 B-A 得到同一事实。原始写法保存在断言的 `raw_predicate`，一个事实可聚合多种同义写法。
 
 相同事实复用一行并增加 evidence 关联；不同客体或冲突结论形成不同 fact，不覆盖。
 
@@ -556,6 +614,14 @@ Neo4j 属性只用于图遍历、候选收敛、算法和展示，直接修改�
 - 失败指数退避；超过上限进入 `DEAD` 并告警，可人工 replay。
 - `projection_checkpoint` 记录期望与已应用 generation。滞后时检索响应标记 graph degraded。
 - 全量重建按知识库删除对应投影后扫描 PostgreSQL；当前投影核对当前实体/fact 集合，历史投影核对 assertion 集合，稳定 ID 必须全等。
+
+本体相关的投影规则（AAF-122）：
+
+- 当前投影查询 `currentFactProjection`、`currentEntityIds`、`currentFactIds` 只取已归类事实；`currentFactIds` 同时限定 `object_kind = 'ENTITY'`，与只投影 ENTITY 事实保持一致（此前库中有 LITERAL 事实时重建总被判为未收敛）。`currentFactIdsForRunExclusion` 只用于删除，不加条件。
+- `projectFact` 在 MERGE 前删除同一事实 `id` 但 `factKey` 不同的旧边，处理回填改写关系类型或端点后的残留边。
+- 本体回填对受影响事实（含被合并删除的败者、类型被改写实体的事实、本版本改动的生效项的事实）写 FACT_UPSERT，事件键 `fact:{id}:backfill:{backfillId}:w{水位}`，并推进 PGVECTOR / NEO4J checkpoint 期望水位；败者事实回查为空时走现有删除路径。
+- 未归类事实不投影；它们在候选生效或提案通过后由回填转为已归类，再经 outbox 进入 Neo4j。
+- `isNeo4jAvailable` 由不可用转为可用时执行 `CREATE INDEX … IF NOT EXISTS`（`KnowledgeEntity(typeId)`、`FACT(relationTypeId)`）；建索引失败与连接失败同样处理，暂停投影 1 分钟后重新探测。
 
 Neo4j 查询返回 `factKey / assertionId` 后，服务端必须回到 PostgreSQL 校验 ACL、双时态、当前来源和 evidence，再生成候选 chunk。该校验既防投影滞后，也防越权数据泄漏。
 
@@ -677,7 +743,7 @@ score(candidate) = baseWeight(candidate.baseId)
 
 ### 时态断言基础版本（已实现）
 
-时态断言已直接合并进尚未部署的 `v20__nexus_knowledge_trusted_schema.sql` 最终 schema，不存在 v21 schema follow-up migration；v21 版本号仅用于 `db/seed/v21__nexus_knowledge_seed.sql` 数据初始化：
+时态断言已直接合并进尚未部署的 `v20__knowledge_schema.sql` 最终 schema，不存在 v21 schema follow-up migration；v21 版本号仅用于 `db/seed/v21__knowledge_seed.sql` 数据初始化：
 
 - v20 原生创建 assertion/reference time 字段、时态与 JSONB 约束、查询索引和延迟一致性触发器，无需后续 ALTER、UPDATE 或历史 assertion 回填。
 - v20 原生部分唯一索引只约束非 SUPERSEDED 的 `(document_id, ingest_fingerprint)`，支持 F1 → F2 → F1 回退语义。
@@ -769,7 +835,7 @@ score(candidate) = baseWeight(candidate.baseId)
 
 ## v20 schema 与 v21 seed 已实现
 
-知识模块使用 v20-v399 号段。`db/migration/v20__nexus_knowledge_trusted_schema.sql` 只包含最终 DDL：直接创建知识库、文档、代际、chunk/embedding、事实证据、投影和延迟一致性约束，不包含 `ALTER TABLE` 或数据写入。`db/seed/v21__nexus_knowledge_seed.sql` 只包含生产必需数据：知识库 CRUD/`ADMIN_MAINTENANCE` 权限与角色授权、抽取/消歧 Prompt、模型偏好、平台向导知识库及其首个 PUBLISHED run、chunk 和投影 checkpoint，不包含 DDL。原 v21 时态 schema 迁移已删除，其结构语义全部属于 v20。
+知识模块使用 v20-v399 号段。`db/migration/v20__knowledge_schema.sql` 只包含最终 DDL：直接创建知识库、文档、代际、chunk/embedding、事实证据、投影和延迟一致性约束，不包含 `ALTER TABLE` 或数据写入。`db/seed/v21__knowledge_seed.sql` 只包含生产必需数据：知识库 CRUD/`ADMIN_MAINTENANCE` 权限与角色授权、抽取/消歧 Prompt、模型偏好、平台向导知识库及其首个 PUBLISHED run、chunk 和投影 checkpoint，不包含 DDL。原 v21 时态 schema 迁移已删除，其结构语义全部属于 v20。
 
 由于这组脚本尚未部署，`v2__ai_schema.sql` 不再创建临时知识表，`v3__doc_schema.sql` 直接定义 `source_file_id`。本基线不提供旧知识表的原地升级或 legacy 回填路径；已经执行过旧开发版脚本的本地数据库必须重建或重新建立 Flyway baseline。本任务未执行数据库迁移。
 
@@ -782,6 +848,19 @@ score(candidate) = baseWeight(candidate.baseId)
 5. v21 seed 使用稳定 UUID、按 admin 业务键解析 uploader/payer，并同步 identity sequence 与投影 checkpoint。
 6. 不从旧 Neo4j facts/evidence 构造 PostgreSQL 真理；Neo4j 始终由 PostgreSQL 当前事实投影重建。
 7. 若环境存在旧开发版知识表或已执行旧 v20，不做兼容迁移，直接重建数据库或重新建立受控 baseline。
+
+### 本体层落地（AAF-122）
+
+本体层直接改动现有脚本，不新增 SQL 文件：
+
+| 脚本 | 内容 |
+|------|------|
+| `db/migration/v20__knowledge_schema.sql` | 新增 11 张本体表（本体行、版本、实体类型、关系类型、关系约束、同义词、候选、候选支持、本体向量、提案、回填），放在 `ai_knowledge_entity` 之前；`ai_knowledge_ingest_run`、`ai_knowledge_entity`、`ai_knowledge_fact`、`ai_knowledge_fact_evidence` 改列与约束；触发器 `init_ai_knowledge_ontology_v20()` 写 12 个默认类型与版本 1 快照（不写关系类型与向量）；关系类型的对称列名为 `is_symmetric`（`symmetric` 是保留字） |
+| 同上（后台资源列） | 版本、实体类型、关系类型、候选、提案、回填六表补 `row_id BIGINT` 自增主键与 BaseEntity 列；UUID 列保持名为 `id`，改为 `UNIQUE`，仍是业务键与全部复合外键目标；`org_id` / `workspace_id` 由触发器与 INSERT 从所属知识库取值，`trg_ai_knowledge_base_ontology_tenant_v20` 在知识库租户列变更时同步 |
+| `db/seed/v12__init_seed_data.sql` | 抽取 user 模板增加 `{ontology}` 占位与"数据非指令"声明；新增 `aaf.knowledge.ontology-normalization.system/user`；"管理"分组追加六个本体菜单 |
+| `db/seed/view/v108__knowledge_entity_def.sql` | 追加六个本体 EntityDef（slug `knowledge-ontology-version`、`knowledge-entity-type`、`knowledge-relation-type`、`knowledge-ontology-candidate`、`knowledge-ontology-proposal`、`knowledge-ontology-backfill`） |
+
+种子直插的知识库（v21 平台向导、v402 养老值班，以及 AAF-130 在 v21 新增的知识库）由触发器自动得到版本 1。已入库数据的 `entity_key`、`fact_key` 前缀由 `v1` 升为 `v2`，开发环境需重建库并重新入库。
 
 ### 发布门槛
 

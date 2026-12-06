@@ -324,3 +324,19 @@ ame/definition/inverseName，CHANGE_CONSTRAINT 键 subjectTypeCodes/objectTypeCo
 - 提案审核意见 PENDING 可编辑，驳回前先保存；来源含"系统登记"
 - v12"管理"分组追加六个 /module/{slug} 菜单，角色绑定沿用管理员全量
 - 未编译、未启动审计（用户要求）；人工冒烟由 tester 在 #12218 确认
+
+## #12219 同步技术设计文档
+
+✅ 12-07 — architect
+
+- nexus-knowledge-tech 升 1.4.0，增"领域本体层"章
+- 补指纹本体摘要、契约 v9、类型 ID 消歧、事实键 v2
+- Neo4j 类型属性、只投影已归类、v20/v12/v108 落地表
+- design 升 0.3.0：回写 #12204～#12216、#12222 偏差
+- 只改文档；requirement 相关设计链接留协调者
+
+> **问题**（提请协调者）：
+> - #12219 依赖的 #12218 未完成，文档按已提交代码同步，验收后若有偏差需再改。
+> - nexus-knowledge-tech 写"知识模块用 v20-v399 号段"，与 architecture-constraints 号段表（v300-v399 为 device）冲突，未改。
+> - nexus-knowledge-tech "固定输出契约"中 v2"任一元素不合法则代际失败"已被逐条丢弃规则替代，本次只补 v9 说明，旧段落待协调者决定是否重写。
+> - tasks.md"评审状态"表仍为 developer PENDING 等旧状态，未更新。
