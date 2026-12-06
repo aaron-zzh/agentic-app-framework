@@ -264,8 +264,10 @@ public class OntologyStore {
                 """
                 INSERT INTO ai_knowledge_ontology_version
                     (id, knowledge_base_id, version_no, status, trigger_type, trigger_ref_id,
-                     snapshot, snapshot_digest, change_summary)
-                VALUES (?, ?, ?, 'ACTIVE', ?, ?, CAST(? AS jsonb), ?, CAST(? AS jsonb))
+                     snapshot, snapshot_digest, change_summary, org_id, workspace_id)
+                VALUES (?, ?, ?, 'ACTIVE', ?, ?, CAST(? AS jsonb), ?, CAST(? AS jsonb),
+                        (SELECT org_id FROM ai_knowledge_base WHERE id = ?),
+                        (SELECT workspace_id FROM ai_knowledge_base WHERE id = ?))
                 """,
                 snapshot.versionId(),
                 knowledgeBaseId,
@@ -274,7 +276,9 @@ public class OntologyStore {
                 triggerRefId,
                 snapshot.canonicalJson(),
                 snapshot.digest(),
-                changeSummaryJson);
+                changeSummaryJson,
+                knowledgeBaseId,
+                knowledgeBaseId);
         jdbcTemplate.update(
                 """
                 UPDATE ai_knowledge_ontology
@@ -329,8 +333,10 @@ public class OntologyStore {
                 """
                 INSERT INTO ai_knowledge_entity_type
                     (knowledge_base_id, code, display_name, definition, parent_id, depth, source,
-                     status, introduced_version_no, changed_version_no)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
+                     status, introduced_version_no, changed_version_no, org_id, workspace_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?,
+                        (SELECT org_id FROM ai_knowledge_base WHERE id = ?),
+                        (SELECT workspace_id FROM ai_knowledge_base WHERE id = ?))
                 RETURNING id
                 """,
                 UUID.class,
@@ -342,7 +348,9 @@ public class OntologyStore {
                 depth,
                 source,
                 lock.nextVersionNo(),
-                lock.nextVersionNo());
+                lock.nextVersionNo(),
+                lock.knowledgeBaseId(),
+                lock.knowledgeBaseId());
     }
 
     /** 合并或删除：status 置为 MERGED / DELETED 并写重定向目标。 */
@@ -457,8 +465,10 @@ public class OntologyStore {
                         INSERT INTO ai_knowledge_relation_type
                             (knowledge_base_id, code, display_name, definition, allows_entity_object,
                              allows_literal_object, is_symmetric, inverse_display_name, source, status,
-                             introduced_version_no, changed_version_no)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
+                             introduced_version_no, changed_version_no, org_id, workspace_id)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?,
+                                (SELECT org_id FROM ai_knowledge_base WHERE id = ?),
+                                (SELECT workspace_id FROM ai_knowledge_base WHERE id = ?))
                         RETURNING id
                         """,
                         UUID.class,
@@ -472,7 +482,9 @@ public class OntologyStore {
                         draft.inverseDisplayName(),
                         source,
                         lock.nextVersionNo(),
-                        lock.nextVersionNo());
+                        lock.nextVersionNo(),
+                        lock.knowledgeBaseId(),
+                        lock.knowledgeBaseId());
         insertConstraints(lock.knowledgeBaseId(), id, draft);
         return id;
     }
@@ -661,8 +673,11 @@ public class OntologyStore {
                 """
                 INSERT INTO ai_knowledge_ontology_candidate
                     (knowledge_base_id, kind, normalized_name, display_name, code_suggestion,
-                     definition, parent_type_id, status, suspect_target_id, first_run_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'OBSERVING', ?, ?)
+                     definition, parent_type_id, status, suspect_target_id, first_run_id,
+                     org_id, workspace_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'OBSERVING', ?, ?,
+                        (SELECT org_id FROM ai_knowledge_base WHERE id = ?),
+                        (SELECT workspace_id FROM ai_knowledge_base WHERE id = ?))
                 ON CONFLICT (knowledge_base_id, kind, normalized_name) DO NOTHING
                 """,
                 knowledgeBaseId,
@@ -673,7 +688,9 @@ public class OntologyStore {
                 candidate.definition(),
                 candidate.parentTypeId(),
                 candidate.suspectTargetId(),
-                candidate.firstRunId());
+                candidate.firstRunId(),
+                knowledgeBaseId,
+                knowledgeBaseId);
         return findCandidate(knowledgeBaseId, candidate.kind(), candidate.normalizedName())
                 .orElseThrow(() -> new IllegalStateException("候选写入后不可见"));
     }
@@ -701,6 +718,23 @@ public class OntologyStore {
                         "OBSERVING".equals(status) ? blockedReason : null,
                         candidateId,
                         knowledgeBaseId),
+                candidateId);
+    }
+
+    /** 管理员驳回观察中的候选：置为 REJECTED（之后同写法出现不计数），记录审核人；需持本体行锁，与演进串行。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void rejectCandidate(OntologyLock lock, UUID candidateId, Long reviewedBy) {
+        requireUpdated(
+                jdbcTemplate.update(
+                        """
+                        UPDATE ai_knowledge_ontology_candidate
+                        SET status = 'REJECTED', blocked_reason = NULL, reviewed_by = ?,
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE id = ? AND knowledge_base_id = ? AND status = 'OBSERVING'
+                        """,
+                        reviewedBy,
+                        candidateId,
+                        lock.knowledgeBaseId()),
                 candidateId);
     }
 
@@ -898,8 +932,10 @@ public class OntologyStore {
                 INSERT INTO ai_knowledge_ontology_proposal
                     (knowledge_base_id, change_type, target_kind, source_item_id, target_item_id,
                      payload, reason, impact, base_version_id, base_version_no, origin, status,
-                     created_by_type, created_by)
-                VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), ?, CAST(? AS jsonb), ?, ?, ?, 'PENDING', ?, ?)
+                     created_by_type, created_by, org_id, workspace_id)
+                VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), ?, CAST(? AS jsonb), ?, ?, ?, 'PENDING', ?, ?,
+                        (SELECT org_id FROM ai_knowledge_base WHERE id = ?),
+                        (SELECT workspace_id FROM ai_knowledge_base WHERE id = ?))
                 RETURNING id
                 """,
                 UUID.class,
@@ -915,7 +951,9 @@ public class OntologyStore {
                 proposal.baseVersionNo(),
                 proposal.origin(),
                 proposal.createdByType(),
-                proposal.createdBy());
+                proposal.createdBy(),
+                knowledgeBaseId,
+                knowledgeBaseId);
     }
 
     @Transactional(readOnly = true)
@@ -1002,15 +1040,20 @@ public class OntologyStore {
                 .queryForList(
                         """
                         INSERT INTO ai_knowledge_ontology_backfill
-                            (knowledge_base_id, target_version_id, trigger_key, status)
-                        VALUES (?, ?, ?, 'PENDING')
+                            (knowledge_base_id, target_version_id, trigger_key, status,
+                             org_id, workspace_id)
+                        VALUES (?, ?, ?, 'PENDING',
+                                (SELECT org_id FROM ai_knowledge_base WHERE id = ?),
+                                (SELECT workspace_id FROM ai_knowledge_base WHERE id = ?))
                         ON CONFLICT (knowledge_base_id, target_version_id, trigger_key) DO NOTHING
                         RETURNING id
                         """,
                         UUID.class,
                         knowledgeBaseId,
                         targetVersionId,
-                        triggerKey)
+                        triggerKey,
+                        knowledgeBaseId,
+                        knowledgeBaseId)
                 .stream()
                 .findFirst();
     }

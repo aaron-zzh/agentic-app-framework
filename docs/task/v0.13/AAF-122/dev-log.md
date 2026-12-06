@@ -295,3 +295,32 @@ ame/definition/inverseName，CHANGE_CONSTRAINT 键 subjectTypeCodes/objectTypeCo
 - kind=code 依赖 #12215 注册的六个资源，资源不存在时种子导致启动审计失败
 - 若选方案 C，本任务改为在 knowledge-base 的 customViews 追加本体视图项
 - 未编译、未运行测试（用户要求）
+
+## #12215 本体后台资源与动作端点
+
+✅ 12-07 — developer-service（方案 A，人类已选）
+
+- v20 六表补 row_id 主键与 BaseEntity 列，UUID id 改 UNIQUE
+- org/workspace 随知识库：触发器、六处 INSERT、变更同步触发器
+- 注册六个资源，读取固定 ADMIN_MAINTENANCE，租户同知识库
+- 动作：提案通过/驳回、候选驳回、回填重试，均校验知识库 UPDATE
+- 未编译、未运行测试、未格式化（用户要求）；未新增单测
+
+> **决策**：UUID 列保持原名 `id`（业务键与全部复合外键目标），新增 `row_id` 作 CRUD 主键，JPA 以 `@AttributeOverride` 映射 `BaseEntity.id → row_id`、UUID 映射为只读 `stableId`；时间与提案创建者复用已有 `created_at / updated_at / created_by(_type)`。相比改名 `stable_id`，OntologyStore、回填、投影与事实查询 SQL 全部不动，只改六处 INSERT。代价：物理列 `id` 不是 JPA 主键，BaseCrudService 批量软删除的原生 SQL（`WHERE id IN`）不适用，因此六个资源都不开放 DELETE / ARCHIVE。
+>
+> **注意**：
+> - 资源键带 `knowledge-` 前缀（如 `knowledge.knowledge-ontology-proposal`）：validateCodeResource 要求 EntityDef slug 等于资源键末段，design 原写的 `knowledge.ontology-proposal` 无法通过，design 已同步。
+> - 资源 PersonalScope 为 none，若允许 DEFAULT 读取，同组织成员可看到他人私有知识库的本体，因此 Service 覆写 page/queryWindow/getById 固定走 ADMIN_MAINTENANCE，且不暴露 REFERENCE / OPTIONS / EXPORT。
+> - approve 返回 EXPIRED 时提案服务已置失效并提交，Controller 再返回 `Result.error(BAD_REQUEST, 提案已失效…)` 由动作组件提示；reject 以已保存的 reviewComment 为 comment，为空先拒绝。提案创建委托 `OntologyProposalService.propose`，不经 JPA 插入。
+> - 候选驳回新增 `OntologyStore.rejectCandidate`（持本体行锁，仅 OBSERVING）；回填重试为 sync（PENDING/FAILED），提交后按原任务 ID 重新投递，与 design 原写的 async、仅 FAILED 不同（异步跟踪需任务事件归属用户，当前投递无此信息）。
+> - 合入前需跑 `pnpm nx run service:fix`、`pnpm nx test service` 与 `check:affected`；Hibernate `ddl-auto=validate` 与 CRUD 资源编译在启动期校验，需本地重建库后确认启动通过。
+
+## #12216 本体 EntityDef 种子
+
+✅ 12-07 — developer-service（随 #12215，方案 A）
+
+- v108 追加六个 EntityDef：字段、listView、actions、confirmMessage
+- 字段名按 VO 与资源快照，relationship 指向 knowledge.knowledge-base
+- 提案审核意见 PENDING 可编辑，驳回前先保存；来源含"系统登记"
+- v12"管理"分组追加六个 /module/{slug} 菜单，角色绑定沿用管理员全量
+- 未编译、未启动审计（用户要求）；人工冒烟由 tester 在 #12218 确认

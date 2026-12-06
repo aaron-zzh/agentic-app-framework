@@ -528,6 +528,11 @@ public class KnowledgeBaseService
         return projectionStatus(knowledgeBase, "PGVECTOR");
     }
 
+    /** 本体后台动作的知识库对象级授权：按 UPDATE 与 ADMIN_MAINTENANCE 校验当前用户可维护该知识库。 */
+    public void requireOntologyMaintainable(Long id) {
+        requireEntity(id, CrudOperation.UPDATE, AccessMode.ADMIN_MAINTENANCE);
+    }
+
     private GraphProjectionStatusVO graphProjectionStatus(KnowledgeBase knowledgeBase) {
         return projectionStatus(knowledgeBase, "NEO4J");
     }
