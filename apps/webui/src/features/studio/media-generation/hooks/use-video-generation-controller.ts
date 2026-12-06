@@ -305,22 +305,25 @@ export function useVideoGenerationController({
     [resolveUploadedAttachment]
   )
 
-  const addProjectReferenceImage = useCallback((attachment: MediaImageAttachment) => {
-    setReferenceImages((current) => {
-      if (
-        attachment.mediaVersionId !== undefined &&
-        current.some((image) => image.mediaVersionId === attachment.mediaVersionId)
-      ) {
-        toast.info("该项目素材已添加")
-        return current
-      }
-      if (current.length >= maxReferenceImages) {
-        toast.info(`参考图最多上传 ${maxReferenceImages} 张`)
-        return current
-      }
-      return [...current, attachment]
-    })
-  }, [maxReferenceImages])
+  const addProjectReferenceImage = useCallback(
+    (attachment: MediaImageAttachment) => {
+      setReferenceImages((current) => {
+        if (
+          attachment.mediaVersionId !== undefined &&
+          current.some((image) => image.mediaVersionId === attachment.mediaVersionId)
+        ) {
+          toast.info("该项目素材已添加")
+          return current
+        }
+        if (current.length >= maxReferenceImages) {
+          toast.info(`参考图最多上传 ${maxReferenceImages} 张`)
+          return current
+        }
+        return [...current, attachment]
+      })
+    },
+    [maxReferenceImages]
+  )
 
   const selectProjectFirstFrameImage = useCallback((attachment: MediaImageAttachment) => {
     setPendingImage(null)

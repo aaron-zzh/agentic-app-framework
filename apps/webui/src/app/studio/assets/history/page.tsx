@@ -214,7 +214,9 @@ export default function StudioAssetsHistoryPage() {
     <div className="mx-auto max-w-5xl space-y-4 p-6">
       <header>
         <h1 className="font-semibold text-xl">生成历史</h1>
-        <p className="mt-1 text-muted-foreground text-sm">所有生成任务，可查看提示词、再次生成或复用提示词</p>
+        <p className="mt-1 text-muted-foreground text-sm">
+          所有生成任务，可查看提示词、再次生成或复用提示词
+        </p>
       </header>
 
       {isLoading ? (

@@ -1,6 +1,7 @@
 package com.xuejiai.aaf.module.ai.aigc.configuration.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -23,18 +24,24 @@ class AigcSnippetProvisioningListenerTest extends BaseMockitoUnitTest {
     @InjectMocks private AigcSnippetProvisioningListener listener;
 
     @Test
-    @DisplayName("Given 新组织 When 初始化内置片段 Then 创建五条组织级公开只读片段")
-    void should_provision_builtin_snippets_for_new_organization() {
+    @DisplayName("Given 组织已有部分内置片段 When 初始化内置片段 Then 只创建未存在的组织级公开只读片段")
+    void should_provision_only_missing_builtin_snippets() {
+        // 组织 10 已有 cinematic-lighting；组织 11 一条都没有，作为全量内置片段的基准，避免写死片段数量
         when(repository.existsByOrgIdAndBuiltinCodeAndDeletedFalse(10L, "cinematic-lighting"))
                 .thenReturn(true);
 
         listener.provision(new OrganizationCreatedEvent(10L));
+        listener.provision(new OrganizationCreatedEvent(11L));
 
         @SuppressWarnings("unchecked")
         var captor = ArgumentCaptor.forClass((Class<List<AigcSnippet>>) (Class<?>) List.class);
-        verify(repository).saveAll(captor.capture());
-        assertThat(captor.getValue())
-                .hasSize(4)
+        verify(repository, times(2)).saveAll(captor.capture());
+        var partial = captor.getAllValues().get(0);
+        var full = captor.getAllValues().get(1);
+
+        var fullCodes = full.stream().map(AigcSnippet::getBuiltinCode).toList();
+        assertThat(fullCodes).doesNotHaveDuplicates().contains("cinematic-lighting");
+        assertThat(partial)
                 .allSatisfy(
                         snippet -> {
                             assertThat(snippet.getOrgId()).isEqualTo(10L);
@@ -44,6 +51,9 @@ class AigcSnippetProvisioningListenerTest extends BaseMockitoUnitTest {
                             assertThat(snippet.getBuiltinCode()).isNotBlank();
                         })
                 .extracting(AigcSnippet::getBuiltinCode)
-                .doesNotContain("cinematic-lighting");
+                .containsExactlyElementsOf(
+                        fullCodes.stream()
+                                .filter(code -> !"cinematic-lighting".equals(code))
+                                .toList());
     }
 }

@@ -72,11 +72,9 @@ function buildBaseSchema(field: DataFieldDef): z.ZodTypeAny {
       return z.string()
     case "json":
       // 字符串契约须为合法 JSON；对象/数组契约由编辑器解析后回写
-      return z
-        .unknown()
-        .refine((value) => typeof value !== "string" || isValidJsonText(value), {
-          message: "JSON 格式无效"
-        })
+      return z.unknown().refine((value) => typeof value !== "string" || isValidJsonText(value), {
+        message: "JSON 格式无效"
+      })
     case "number": {
       let s = z.number()
       if (field.min !== undefined) s = s.min(field.min)

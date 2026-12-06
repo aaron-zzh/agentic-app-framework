@@ -236,9 +236,9 @@ public class SecurityConfig {
                         oauth2 ->
                                 oauth2.bearerTokenResolver(bearerTokenResolver)
                                         .jwt(
-                                        jwt ->
-                                                jwt.jwtAuthenticationConverter(
-                                                        jwtAuthenticationConverter)))
+                                                jwt ->
+                                                        jwt.jwtAuthenticationConverter(
+                                                                jwtAuthenticationConverter)))
                 .addFilterBefore(
                         sseTokenFilter,
                         org.springframework.security.oauth2.server.resource.web.authentication

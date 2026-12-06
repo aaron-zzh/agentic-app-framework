@@ -61,8 +61,8 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { buildReusePromptPath, readGenerationPrompt } from "@/features/aigc/generation-info"
 import { PromptDetailPopover } from "@/features/aigc/generation/PromptDetailPopover"
+import { buildReusePromptPath, readGenerationPrompt } from "@/features/aigc/generation-info"
 import type { AigcAsset, AigcAssetTag, AigcMedia, AigcMediaType } from "@/features/aigc/types"
 import {
   type AssetCategoryOption,
