@@ -53,7 +53,8 @@ import { ExecutionRunTree } from "./ExecutionRunTree"
 import { OBJECT_STATUS_LABELS, OBJECT_TYPE_LABELS } from "./graph/graph-projection"
 import { ObjectWorkPanel } from "./ObjectWorkPanel"
 import { isAutoDefaultDecision } from "./object-default-instruction"
-import { planConfirmButtonLabel, planConfirmedMessage } from "./one-click-copy"
+import { ONE_CLICK_ADOPT_HINT, ONE_CLICK_ADOPT_LABEL } from "./one-click-copy"
+import { useOneClickSession } from "./one-click-session-store"
 import { TimelinePanel } from "./TimelinePanel"
 
 const VERSION_STATUS_LABELS: Record<AigcObjectVersionStatus, string> = {
@@ -81,11 +82,6 @@ export interface ObjectDetailPanelProps {
   canTimelineCreate: boolean
   canTimelineUpdate: boolean
   canTimelineDelete: boolean
-  /**
-   * 当前对象是交付物依赖的规划对象且可发起生成时提供：采用候选即「确认规划并生成交付物」，
-   * 采用成功后调用 onConfirm 自动生成全部一键交付物。
-   */
-  planConfirm?: { pending: boolean; onConfirm: () => void }
   onOpenChange: (open: boolean) => void
 }
 
@@ -101,9 +97,10 @@ export function ObjectDetailPanel({
   canTimelineCreate,
   canTimelineUpdate,
   canTimelineDelete,
-  planConfirm,
   onOpenChange
 }: ObjectDetailPanelProps) {
+  /** 一键生成会话开启时，首次采用一键生效，采用后由事件驱动继续生成下游。 */
+  const oneClickActive = useOneClickSession(project.id, (state) => state.active)
   const [compareIds, setCompareIds] = useState<number[]>([])
   const [compareOpen, setCompareOpen] = useState(false)
   const [adoptId, setAdoptId] = useState<number | null>(null)
@@ -233,11 +230,6 @@ export function ObjectDetailPanel({
         onSuccess: () => {
           setAdoptId(null)
           setReason("")
-          if (planConfirm) {
-            notify.success(planConfirmedMessage(object))
-            planConfirm.onConfirm()
-            return
-          }
           notify.success(isReplacement ? "已替换采用版本" : "候选版本已采用")
         },
         onError: conflict
@@ -249,7 +241,7 @@ export function ObjectDetailPanel({
   function requestAdopt(versionId: number) {
     if (!canAdoptCandidate || !object) return
     const isReplacement = object.adoptedVersionId != null && object.adoptedVersionId !== versionId
-    const oneClick = (isReplacement && adoptedIsAutoDefault) || (planConfirm && !isReplacement)
+    const oneClick = (isReplacement && adoptedIsAutoDefault) || (oneClickActive && !isReplacement)
     setReason("")
     if (oneClick) {
       submitAdopt(versionId)
@@ -259,8 +251,7 @@ export function ObjectDetailPanel({
   }
 
   function adoptButtonLabel(): string {
-    if (planConfirm && object) return planConfirmButtonLabel(object)
-    if (!object?.adoptedVersionId) return "采用"
+    if (!object?.adoptedVersionId) return oneClickActive ? ONE_CLICK_ADOPT_LABEL : "采用"
     return adoptedIsAutoDefault ? "换用此候选" : "替换采用"
   }
 
@@ -507,20 +498,13 @@ export function ObjectDetailPanel({
                               <Badge variant="secondary">默认采用</Badge>
                             ) : null}
                           </div>
-                          {version.status === "adopted" &&
-                          planConfirm &&
-                          isAutoDefaultDecision(version) ? (
-                            <Button
-                              type="button"
-                              size="xs"
-                              disabled={planConfirm.pending}
-                              onClick={planConfirm.onConfirm}
-                            >
-                              确认规划并生成全部页面
-                            </Button>
-                          ) : null}
                           {version.status === "candidate" && canAdopt ? (
-                            <div className="flex gap-2">
+                            <div className="flex flex-wrap items-center justify-end gap-2">
+                              {oneClickActive && !object.adoptedVersionId ? (
+                                <span className="text-muted-foreground text-xs">
+                                  {ONE_CLICK_ADOPT_HINT}
+                                </span>
+                              ) : null}
                               <Button
                                 type="button"
                                 variant="outline"
@@ -537,9 +521,7 @@ export function ObjectDetailPanel({
                               <Button
                                 type="button"
                                 size="xs"
-                                disabled={
-                                  !canAdoptCandidate || adopt.isPending || planConfirm?.pending
-                                }
+                                disabled={!canAdoptCandidate || adopt.isPending}
                                 onClick={() => requestAdopt(version.id)}
                               >
                                 {adoptButtonLabel()}
@@ -675,7 +657,7 @@ export function ObjectDetailPanel({
                 if (adoptId !== null) submitAdopt(adoptId)
               }}
             >
-              {planConfirm ? "确认规划并生成全部页面" : "确认采用"}
+              确认采用
             </Button>
           </DialogFooter>
         </DialogContent>

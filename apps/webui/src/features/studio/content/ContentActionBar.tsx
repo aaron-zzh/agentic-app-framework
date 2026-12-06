@@ -58,13 +58,9 @@ import {
 import { useMediaList } from "@/lib/api/rest/media"
 import { notify } from "@/lib/notification"
 import { useChatterStore } from "@/lib/store/chatter-store"
-import {
-  buildOneClickProposalPreset,
-  getObjectDefaultInstruction,
-  nextPrefilledInstruction,
-  type OneClickProposalPreset
-} from "./object-default-instruction"
-import { oneClickButtonLabel } from "./one-click-copy"
+import { getObjectDefaultInstruction, nextPrefilledInstruction } from "./object-default-instruction"
+import { ONE_CLICK_BUTTON_LABEL } from "./one-click-copy"
+import { useOneClickSession } from "./one-click-session-store"
 
 const CONTENT_CONFIRMATION_REQUIRED = 8_000_022
 
@@ -142,10 +138,12 @@ export interface ContentActionBarProps {
   /** 是否允许提议并批准项目级批量生成（项目更新权限 + 生命周期可写）。 */
   canPropose: boolean
   proposalDisabledReason?: string
-  /** 打开项目生成 Proposal Sheet；批量生成与查看提议共用同一入口，一键生成时携带预置草稿。 */
-  onOpenProposals: (preset?: OneClickProposalPreset) => void
-  /** 项目全部对象；用于推导一键生成规划 / 交付物的预置。 */
-  objects?: AigcProjectObject[]
+  /** 打开项目生成 Proposal Sheet；批量生成与查看提议共用同一入口。 */
+  onOpenProposals: () => void
+  /** 是否存在可一键生成的对象（含权限判定）；为 false 时隐藏一键生成入口。 */
+  oneClickAvailable: boolean
+  /** 开启一键生成会话：按依赖自动分批生成，失败时才打开提议面板。 */
+  onStartOneClick: () => void
 }
 
 export function ContentActionBar({
@@ -158,7 +156,8 @@ export function ContentActionBar({
   canPropose,
   proposalDisabledReason,
   onOpenProposals,
-  objects = []
+  oneClickAvailable,
+  onStartOneClick
 }: ContentActionBarProps) {
   const promptId = useId()
   const disabledReasonId = useId()
@@ -228,7 +227,8 @@ export function ContentActionBar({
     ? (proposalDisabledReason ?? "无项目更新权限")
     : BATCH_HINT[taskUiState]
   const batchDisabled = !canPropose || taskUiState !== "IDLE"
-  const oneClickPreset = buildOneClickProposalPreset(objects)
+  const oneClickActive = useOneClickSession(project.id, (state) => state.active)
+  const oneClickDisabled = !canPropose || oneClickActive
   const allowedActionKeys = new Set(readiness?.allowedActions ?? [])
   const availableActions = focusedObject
     ? actions.filter(
@@ -472,17 +472,17 @@ export function ContentActionBar({
                   {unavailableMessage}
                 </p>
               ) : null}
-              {oneClickPreset ? (
+              {oneClickAvailable ? (
                 <Button
                   type="button"
-                  disabled={batchDisabled}
+                  disabled={oneClickDisabled}
                   aria-describedby={batchHintId}
                   onClick={() => {
-                    if (!batchDisabled) onOpenProposals(oneClickPreset)
+                    if (!oneClickDisabled) onStartOneClick()
                   }}
                 >
-                  <WandSparkles />
-                  {oneClickButtonLabel(oneClickPreset.stage)}
+                  {oneClickActive ? <LoaderCircle className="animate-spin" /> : <WandSparkles />}
+                  {oneClickActive ? "自动生成中…" : ONE_CLICK_BUTTON_LABEL}
                 </Button>
               ) : null}
               <Button

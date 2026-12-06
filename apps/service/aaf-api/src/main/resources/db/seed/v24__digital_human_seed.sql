@@ -4,7 +4,7 @@
 --
 -- Blueprint 约定（与 AigcCatalogBlueprintCompiler 一致）：
 --   - 动作只声明 actionKey 与槽位关系，执行目标由 aigc_execution_binding 按 action_key 解析
---   - 项目初始化字段只能使用平台固定字段（description / styleGuidance / deliveryRequirements 等）
+--   - 项目初始化字段只能使用平台固定字段（description / styleGuidance / deliveryRequirements 等），只写与平台基础字段的差异
 --   - 槽位 semanticRole 取 STRUCTURE / WORKING_ARTIFACT / DELIVERABLE / EVIDENCE / REFERENCE
 --   - 交付集合的根槽位使用 COMPOSITE_MANIFEST，成员槽位以它为 parentTemplateKey
 -- ============================================================
@@ -33,8 +33,8 @@ VALUES
   ]}'::jsonb,
  '{"reviewRequired":false,"publicationPolicy":"NONE","autoActionKeys":["image.generate"],"confirmationGateKeys":["avatar_image.adopt"]}'::jsonb,
  '{"fields":[
-    {"key":"description","label":"形象描述","description":"描述越详细，生成效果越好。包括年龄、性别、发型、服装、表情等；参考图在生成动作中作为附件上传","valueType":"TEXTAREA","required":true,"aiAssist":true,"orderNo":10,"validation":{"minLength":10,"maxLength":500}},
-    {"key":"deliveryRequirements","label":"数字人设置","description":"JSON 对象：presetVoiceId（预设音色 ID，必填）、gender（female / male / neutral，可选）、age（18 ~ 65，可选）","valueType":"JSON","required":true,"orderNo":20}
+    {"key":"description","label":"形象描述","description":"描述越详细，生成效果越好。包括年龄、性别、发型、服装、表情等；参考图在生成动作中作为附件上传","validation":{"minLength":10,"maxLength":500}},
+    {"key":"deliveryRequirements","label":"数字人设置","description":"JSON 对象：presetVoiceId（预设音色 ID，必填）、gender（female / male / neutral，可选）、age（18 ~ 65，可选）","required":true,"aiAssist":false,"affectsStructure":false,"orderNo":20}
   ],"documents":[]}'::jsonb)
 ON CONFLICT DO NOTHING;
 
@@ -66,9 +66,9 @@ VALUES
   ]}'::jsonb,
  '{"reviewRequired":false,"publicationPolicy":"NONE","autoActionKeys":[],"confirmationGateKeys":["script.adopt"]}'::jsonb,
  '{"fields":[
-    {"key":"description","label":"视频主题","description":"描述视频要表达的主题内容","valueType":"TEXTAREA","required":true,"aiAssist":true,"orderNo":10,"validation":{"minLength":10,"maxLength":500}},
-    {"key":"styleGuidance","label":"视频风格","description":"professional（专业）/ casual（休闲）/ energetic（活力）","valueType":"TEXT","orderNo":20},
-    {"key":"deliveryRequirements","label":"视频设置","description":"JSON 对象：digitalHumanId（数字人 ID，必填）、targetDuration（目标总时长，5 ~ 600 秒）、aspectRatio（16:9 / 9:16 / 1:1，缺省 16:9）","valueType":"JSON","required":true,"orderNo":30}
+    {"key":"description","label":"视频主题","description":"描述视频要表达的主题内容","validation":{"minLength":10,"maxLength":500}},
+    {"key":"styleGuidance","label":"视频风格","description":"professional（专业）/ casual（休闲）/ energetic（活力）","valueType":"TEXT","aiAssist":false,"orderNo":20},
+    {"key":"deliveryRequirements","label":"视频设置","description":"JSON 对象：digitalHumanId（数字人 ID，必填）、targetDuration（目标总时长，5 ~ 600 秒）、aspectRatio（16:9 / 9:16 / 1:1，缺省 16:9）","required":true,"aiAssist":false,"affectsStructure":false,"orderNo":30}
   ],"documents":[]}'::jsonb)
 ON CONFLICT DO NOTHING;
 

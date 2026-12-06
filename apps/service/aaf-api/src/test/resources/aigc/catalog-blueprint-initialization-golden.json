@@ -1,0 +1,197 @@
+{
+  "new-product-standard": {
+    "fields": [
+      {"key":"description","label":"项目简介","description":"项目目标与简要说明","valueType":"TEXTAREA","required":true,"aiAssist":true,"affectsStructure":false,"orderNo":10,"validation":{}},
+      {"key":"background","label":"项目背景","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":20,"validation":{}},
+      {"key":"targetAudience","label":"目标受众","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":30,"validation":{}},
+      {"key":"requirements","label":"项目要求","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":true,"orderNo":40,"validation":{}},
+      {"key":"constraints","label":"限制条件","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":50,"validation":{}},
+      {"key":"keyFacts","label":"关键事实","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":60,"validation":{}},
+      {"key":"keyMessages","label":"关键信息","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":70,"validation":{}},
+      {"key":"styleGuidance","label":"风格要求","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":80,"validation":{}},
+      {"key":"successCriteria","label":"成功标准","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":90,"validation":{}},
+      {"key":"deliveryRequirements","label":"交付要求","description":null,"valueType":"JSON","required":false,"aiAssist":false,"affectsStructure":true,"orderNo":100,"validation":{"selects":[{"key":"styleSnippetId","label":"视觉风格","source":"STYLE_SNIPPET","brandRuleKey":"defaultStyleSnippetId"}]}},
+      {"key":"locale","label":"语言地区","description":null,"valueType":"TEXT","required":false,"aiAssist":false,"affectsStructure":false,"orderNo":110,"validation":{}},
+      {"key":"additionalContext","label":"补充上下文","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":120,"validation":{}}
+    ],
+    "documents": [
+      {"key":"brief","role":"brief","label":"项目简报","description":null,"referenceType":"PROJECT_DOCUMENT","required":false,"minCount":0,"maxCount":1,"aiAssist":true,"contextPolicy":{"mode":"AUTO","priority":0,"maxTokens":0},"orderNo":10},
+      {"key":"references","role":"reference","label":"参考资料","description":null,"referenceType":"EXTERNAL_REFERENCE","required":false,"minCount":0,"maxCount":20,"aiAssist":false,"contextPolicy":{"mode":"AUTO","priority":0,"maxTokens":0},"orderNo":20}
+    ]
+  },
+  "promotion-standard": {
+    "fields": [
+      {"key":"description","label":"项目简介","description":"项目目标与简要说明","valueType":"TEXTAREA","required":true,"aiAssist":true,"affectsStructure":false,"orderNo":10,"validation":{}},
+      {"key":"background","label":"项目背景","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":20,"validation":{}},
+      {"key":"targetAudience","label":"目标受众","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":30,"validation":{}},
+      {"key":"requirements","label":"项目要求","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":true,"orderNo":40,"validation":{}},
+      {"key":"constraints","label":"限制条件","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":50,"validation":{}},
+      {"key":"keyFacts","label":"关键事实","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":60,"validation":{}},
+      {"key":"keyMessages","label":"关键信息","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":70,"validation":{}},
+      {"key":"styleGuidance","label":"风格要求","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":80,"validation":{}},
+      {"key":"successCriteria","label":"成功标准","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":90,"validation":{}},
+      {"key":"deliveryRequirements","label":"交付要求","description":null,"valueType":"JSON","required":false,"aiAssist":false,"affectsStructure":true,"orderNo":100,"validation":{"selects":[{"key":"styleSnippetId","label":"视觉风格","source":"STYLE_SNIPPET","brandRuleKey":"defaultStyleSnippetId"}]}},
+      {"key":"locale","label":"语言地区","description":null,"valueType":"TEXT","required":false,"aiAssist":false,"affectsStructure":false,"orderNo":110,"validation":{}},
+      {"key":"additionalContext","label":"补充上下文","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":120,"validation":{}}
+    ],
+    "documents": [
+      {"key":"brief","role":"brief","label":"项目简报","description":null,"referenceType":"PROJECT_DOCUMENT","required":false,"minCount":0,"maxCount":1,"aiAssist":true,"contextPolicy":{"mode":"AUTO","priority":0,"maxTokens":0},"orderNo":10},
+      {"key":"references","role":"reference","label":"参考资料","description":null,"referenceType":"EXTERNAL_REFERENCE","required":false,"minCount":0,"maxCount":20,"aiAssist":false,"contextPolicy":{"mode":"AUTO","priority":0,"maxTokens":0},"orderNo":20}
+    ]
+  },
+  "brand-visual-standard": {
+    "fields": [
+      {"key":"description","label":"项目简介","description":"项目目标与简要说明","valueType":"TEXTAREA","required":true,"aiAssist":true,"affectsStructure":false,"orderNo":10,"validation":{}},
+      {"key":"background","label":"项目背景","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":20,"validation":{}},
+      {"key":"targetAudience","label":"目标受众","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":30,"validation":{}},
+      {"key":"requirements","label":"项目要求","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":true,"orderNo":40,"validation":{}},
+      {"key":"constraints","label":"限制条件","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":50,"validation":{}},
+      {"key":"keyFacts","label":"关键事实","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":60,"validation":{}},
+      {"key":"keyMessages","label":"关键信息","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":70,"validation":{}},
+      {"key":"styleGuidance","label":"风格要求","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":80,"validation":{}},
+      {"key":"successCriteria","label":"成功标准","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":90,"validation":{}},
+      {"key":"deliveryRequirements","label":"交付要求","description":null,"valueType":"JSON","required":false,"aiAssist":false,"affectsStructure":true,"orderNo":100,"validation":{"selects":[{"key":"styleSnippetId","label":"视觉风格","source":"STYLE_SNIPPET","brandRuleKey":"defaultStyleSnippetId"}]}},
+      {"key":"locale","label":"语言地区","description":null,"valueType":"TEXT","required":false,"aiAssist":false,"affectsStructure":false,"orderNo":110,"validation":{}},
+      {"key":"additionalContext","label":"补充上下文","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":120,"validation":{}}
+    ],
+    "documents": [
+      {"key":"brief","role":"brief","label":"项目简报","description":null,"referenceType":"PROJECT_DOCUMENT","required":false,"minCount":0,"maxCount":1,"aiAssist":true,"contextPolicy":{"mode":"AUTO","priority":0,"maxTokens":0},"orderNo":10},
+      {"key":"references","role":"reference","label":"参考资料","description":null,"referenceType":"EXTERNAL_REFERENCE","required":false,"minCount":0,"maxCount":20,"aiAssist":false,"contextPolicy":{"mode":"AUTO","priority":0,"maxTokens":0},"orderNo":20}
+    ]
+  },
+  "store-standard": {
+    "fields": [
+      {"key":"description","label":"项目简介","description":"项目目标与简要说明","valueType":"TEXTAREA","required":true,"aiAssist":true,"affectsStructure":false,"orderNo":10,"validation":{}},
+      {"key":"background","label":"项目背景","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":20,"validation":{}},
+      {"key":"targetAudience","label":"目标受众","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":30,"validation":{}},
+      {"key":"requirements","label":"项目要求","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":true,"orderNo":40,"validation":{}},
+      {"key":"constraints","label":"限制条件","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":50,"validation":{}},
+      {"key":"keyFacts","label":"关键事实","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":60,"validation":{}},
+      {"key":"keyMessages","label":"关键信息","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":70,"validation":{}},
+      {"key":"styleGuidance","label":"风格要求","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":80,"validation":{}},
+      {"key":"successCriteria","label":"成功标准","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":90,"validation":{}},
+      {"key":"deliveryRequirements","label":"交付要求","description":null,"valueType":"JSON","required":false,"aiAssist":false,"affectsStructure":true,"orderNo":100,"validation":{"selects":[{"key":"styleSnippetId","label":"视觉风格","source":"STYLE_SNIPPET","brandRuleKey":"defaultStyleSnippetId"}]}},
+      {"key":"locale","label":"语言地区","description":null,"valueType":"TEXT","required":false,"aiAssist":false,"affectsStructure":false,"orderNo":110,"validation":{}},
+      {"key":"additionalContext","label":"补充上下文","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":120,"validation":{}}
+    ],
+    "documents": [
+      {"key":"brief","role":"brief","label":"项目简报","description":null,"referenceType":"PROJECT_DOCUMENT","required":false,"minCount":0,"maxCount":1,"aiAssist":true,"contextPolicy":{"mode":"AUTO","priority":0,"maxTokens":0},"orderNo":10},
+      {"key":"references","role":"reference","label":"参考资料","description":null,"referenceType":"EXTERNAL_REFERENCE","required":false,"minCount":0,"maxCount":20,"aiAssist":false,"contextPolicy":{"mode":"AUTO","priority":0,"maxTokens":0},"orderNo":20}
+    ]
+  },
+  "social-standard": {
+    "fields": [
+      {"key":"description","label":"项目简介","description":"项目目标与简要说明","valueType":"TEXTAREA","required":true,"aiAssist":true,"affectsStructure":false,"orderNo":10,"validation":{}},
+      {"key":"background","label":"项目背景","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":20,"validation":{}},
+      {"key":"targetAudience","label":"目标受众","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":30,"validation":{}},
+      {"key":"requirements","label":"项目要求","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":true,"orderNo":40,"validation":{}},
+      {"key":"constraints","label":"限制条件","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":50,"validation":{}},
+      {"key":"keyFacts","label":"关键事实","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":60,"validation":{}},
+      {"key":"keyMessages","label":"关键信息","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":70,"validation":{}},
+      {"key":"styleGuidance","label":"风格要求","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":80,"validation":{}},
+      {"key":"successCriteria","label":"成功标准","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":90,"validation":{}},
+      {"key":"deliveryRequirements","label":"交付要求","description":null,"valueType":"JSON","required":false,"aiAssist":false,"affectsStructure":true,"orderNo":100,"validation":{"selects":[{"key":"styleSnippetId","label":"视觉风格","source":"STYLE_SNIPPET","brandRuleKey":"defaultStyleSnippetId"}]}},
+      {"key":"locale","label":"语言地区","description":null,"valueType":"TEXT","required":false,"aiAssist":false,"affectsStructure":false,"orderNo":110,"validation":{}},
+      {"key":"additionalContext","label":"补充上下文","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":120,"validation":{}}
+    ],
+    "documents": [
+      {"key":"brief","role":"brief","label":"项目简报","description":null,"referenceType":"PROJECT_DOCUMENT","required":false,"minCount":0,"maxCount":1,"aiAssist":true,"contextPolicy":{"mode":"AUTO","priority":0,"maxTokens":0},"orderNo":10},
+      {"key":"references","role":"reference","label":"参考资料","description":null,"referenceType":"EXTERNAL_REFERENCE","required":false,"minCount":0,"maxCount":20,"aiAssist":false,"contextPolicy":{"mode":"AUTO","priority":0,"maxTokens":0},"orderNo":20}
+    ]
+  },
+  "personal-ip-standard": {
+    "fields": [
+      {"key":"description","label":"项目简介","description":"项目目标与简要说明","valueType":"TEXTAREA","required":true,"aiAssist":true,"affectsStructure":false,"orderNo":10,"validation":{}},
+      {"key":"background","label":"项目背景","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":20,"validation":{}},
+      {"key":"targetAudience","label":"目标受众","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":30,"validation":{}},
+      {"key":"requirements","label":"项目要求","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":true,"orderNo":40,"validation":{}},
+      {"key":"constraints","label":"限制条件","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":50,"validation":{}},
+      {"key":"keyFacts","label":"关键事实","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":60,"validation":{}},
+      {"key":"keyMessages","label":"关键信息","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":70,"validation":{}},
+      {"key":"styleGuidance","label":"风格要求","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":80,"validation":{}},
+      {"key":"successCriteria","label":"成功标准","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":90,"validation":{}},
+      {"key":"deliveryRequirements","label":"交付要求","description":null,"valueType":"JSON","required":false,"aiAssist":false,"affectsStructure":true,"orderNo":100,"validation":{"selects":[{"key":"styleSnippetId","label":"视觉风格","source":"STYLE_SNIPPET","brandRuleKey":"defaultStyleSnippetId"}]}},
+      {"key":"locale","label":"语言地区","description":null,"valueType":"TEXT","required":false,"aiAssist":false,"affectsStructure":false,"orderNo":110,"validation":{}},
+      {"key":"additionalContext","label":"补充上下文","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":120,"validation":{}}
+    ],
+    "documents": [
+      {"key":"brief","role":"brief","label":"项目简报","description":null,"referenceType":"PROJECT_DOCUMENT","required":false,"minCount":0,"maxCount":1,"aiAssist":true,"contextPolicy":{"mode":"AUTO","priority":0,"maxTokens":0},"orderNo":10},
+      {"key":"references","role":"reference","label":"参考资料","description":null,"referenceType":"EXTERNAL_REFERENCE","required":false,"minCount":0,"maxCount":20,"aiAssist":false,"contextPolicy":{"mode":"AUTO","priority":0,"maxTokens":0},"orderNo":20}
+    ]
+  },
+  "narrative-series-short-drama": {
+    "fields": [
+      {"key":"description","label":"项目简介","description":"项目目标与简要说明","valueType":"TEXTAREA","required":true,"aiAssist":true,"affectsStructure":false,"orderNo":10,"validation":{}},
+      {"key":"background","label":"项目背景","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":20,"validation":{}},
+      {"key":"targetAudience","label":"目标受众","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":30,"validation":{}},
+      {"key":"requirements","label":"项目要求","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":true,"orderNo":40,"validation":{}},
+      {"key":"constraints","label":"限制条件","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":50,"validation":{}},
+      {"key":"keyFacts","label":"关键事实","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":60,"validation":{}},
+      {"key":"keyMessages","label":"关键信息","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":70,"validation":{}},
+      {"key":"styleGuidance","label":"风格要求","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":80,"validation":{}},
+      {"key":"successCriteria","label":"成功标准","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":90,"validation":{}},
+      {"key":"deliveryRequirements","label":"交付要求","description":null,"valueType":"JSON","required":false,"aiAssist":false,"affectsStructure":true,"orderNo":100,"validation":{"selects":[{"key":"styleSnippetId","label":"视觉风格","source":"STYLE_SNIPPET","brandRuleKey":"defaultStyleSnippetId"}]}},
+      {"key":"locale","label":"语言地区","description":null,"valueType":"TEXT","required":false,"aiAssist":false,"affectsStructure":false,"orderNo":110,"validation":{}},
+      {"key":"additionalContext","label":"补充上下文","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":120,"validation":{}}
+    ],
+    "documents": [
+      {"key":"brief","role":"brief","label":"项目简报","description":null,"referenceType":"PROJECT_DOCUMENT","required":false,"minCount":0,"maxCount":1,"aiAssist":true,"contextPolicy":{"mode":"AUTO","priority":0,"maxTokens":0},"orderNo":10},
+      {"key":"references","role":"reference","label":"参考资料","description":null,"referenceType":"EXTERNAL_REFERENCE","required":false,"minCount":0,"maxCount":20,"aiAssist":false,"contextPolicy":{"mode":"AUTO","priority":0,"maxTokens":0},"orderNo":20}
+    ]
+  },
+  "ai-blog-standard": {
+    "fields": [
+      {"key":"description","label":"项目简介","description":"文章目标与简要说明","valueType":"TEXTAREA","required":true,"aiAssist":true,"affectsStructure":false,"orderNo":10,"validation":{}},
+      {"key":"background","label":"创作背景","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":20,"validation":{}},
+      {"key":"targetAudience","label":"目标读者","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":30,"validation":{}},
+      {"key":"requirements","label":"文章要求","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":true,"orderNo":40,"validation":{}},
+      {"key":"constraints","label":"限制条件","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":50,"validation":{}},
+      {"key":"keyFacts","label":"关键事实","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":60,"validation":{}},
+      {"key":"keyMessages","label":"核心观点","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":70,"validation":{}},
+      {"key":"styleGuidance","label":"文风要求","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":80,"validation":{}},
+      {"key":"successCriteria","label":"成功标准","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":90,"validation":{}},
+      {"key":"deliveryRequirements","label":"交付要求","description":null,"valueType":"JSON","required":false,"aiAssist":true,"affectsStructure":true,"orderNo":100,"validation":{}},
+      {"key":"locale","label":"语言地区","description":null,"valueType":"TEXT","required":false,"aiAssist":false,"affectsStructure":false,"orderNo":110,"validation":{}},
+      {"key":"additionalContext","label":"补充上下文","description":null,"valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":120,"validation":{}}
+    ],
+    "documents": [
+      {"key":"brief","role":"brief","label":"项目简报","description":null,"referenceType":"PROJECT_DOCUMENT","required":false,"minCount":0,"maxCount":1,"aiAssist":true,"contextPolicy":{"mode":"AUTO","priority":0,"maxTokens":0},"orderNo":10},
+      {"key":"references","role":"source","label":"来源资料","description":null,"referenceType":"EXTERNAL_REFERENCE","required":false,"minCount":0,"maxCount":20,"aiAssist":false,"contextPolicy":{"mode":"AUTO","priority":0,"maxTokens":0},"orderNo":20}
+    ]
+  },
+  "service-promo-carousel": {
+    "fields": [
+      {"key":"description","label":"主推产品 / 服务","description":"本次宣传的产品或服务，可多项，每项一行：名称 + 一句话介绍","valueType":"TEXTAREA","required":true,"aiAssist":true,"affectsStructure":false,"orderNo":10,"validation":{}},
+      {"key":"targetAudience","label":"目标客户","description":"谁会买、在什么场景下需要","valueType":"TEXTAREA","required":true,"aiAssist":true,"affectsStructure":false,"orderNo":20,"validation":{}},
+      {"key":"keyMessages","label":"核心卖点","description":"每行一项，页面标题与要点从这里提炼","valueType":"STRING_LIST","required":true,"aiAssist":true,"affectsStructure":false,"orderNo":30,"validation":{}},
+      {"key":"keyFacts","label":"价格与关键事实","description":"价格、周期、资质、案例数据等必须准确的事实，每行一项；AI 只从品牌资料、项目资料或你填写的内容中摘录，未提供的事实不会出现在页面中","valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":40,"validation":{}},
+      {"key":"requirements","label":"页面要求","description":"每行一项，如：需要案例页、需要交易须知、不要价格","valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":true,"orderNo":50,"validation":{}},
+      {"key":"additionalContext","label":"行动引导","description":"咨询方式与 CTA，如：私信咨询、预约演示、点击购买","valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":60,"validation":{}},
+      {"key":"styleGuidance","label":"风格补充","description":"在所选风格之外的视觉要求","valueType":"TEXTAREA","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":70,"validation":{}},
+      {"key":"deliveryRequirements","label":"宣传设置","description":"宣传场景与视觉风格；风格优先取品牌资料中的默认风格，未选品牌时默认使用暗黑科技紫","valueType":"JSON","required":false,"aiAssist":false,"affectsStructure":true,"orderNo":80,"validation":{"selects":[{"key":"scenario","label":"宣传场景","default":"xiaohongshu_lead","options":[{"value":"xiaohongshu_lead","label":"小红书获客"},{"value":"taobao_main","label":"淘宝主图"},{"value":"case_collection","label":"案例合集"},{"value":"full_intro","label":"完整介绍"}]},{"key":"styleSnippetId","label":"视觉风格","source":"STYLE_SNIPPET","brandRuleKey":"defaultStyleSnippetId","default":"promo-dark-tech-purple"}]}},
+      {"key":"constraints","label":"限制条件","description":null,"valueType":"STRING_LIST","required":false,"aiAssist":true,"affectsStructure":false,"orderNo":90,"validation":{}},
+      {"key":"locale","label":"语言地区","description":null,"valueType":"TEXT","required":false,"aiAssist":false,"affectsStructure":false,"orderNo":100,"validation":{}}
+    ],
+    "documents": [
+      {"key":"brief","role":"brief","label":"项目简报","description":null,"referenceType":"PROJECT_DOCUMENT","required":false,"minCount":0,"maxCount":1,"aiAssist":true,"contextPolicy":{"mode":"AUTO","priority":0,"maxTokens":0},"orderNo":10},
+      {"key":"references","role":"reference","label":"产品服务资料","description":null,"referenceType":"EXTERNAL_REFERENCE","required":false,"minCount":0,"maxCount":10,"aiAssist":false,"contextPolicy":{"mode":"AUTO","priority":0,"maxTokens":0},"orderNo":20}
+    ]
+  },
+  "digital-human-asset-generation": {
+    "fields": [
+      {"key":"description","label":"形象描述","description":"描述越详细，生成效果越好。包括年龄、性别、发型、服装、表情等；参考图在生成动作中作为附件上传","valueType":"TEXTAREA","required":true,"aiAssist":true,"affectsStructure":false,"orderNo":10,"validation":{"minLength":10,"maxLength":500}},
+      {"key":"deliveryRequirements","label":"数字人设置","description":"JSON 对象：presetVoiceId（预设音色 ID，必填）、gender（female / male / neutral，可选）、age（18 ~ 65，可选）","valueType":"JSON","required":true,"aiAssist":false,"affectsStructure":false,"orderNo":20,"validation":{}}
+    ],
+    "documents": [
+    ]
+  },
+  "digital-human-marketing-video": {
+    "fields": [
+      {"key":"description","label":"视频主题","description":"描述视频要表达的主题内容","valueType":"TEXTAREA","required":true,"aiAssist":true,"affectsStructure":false,"orderNo":10,"validation":{"minLength":10,"maxLength":500}},
+      {"key":"styleGuidance","label":"视频风格","description":"professional（专业）/ casual（休闲）/ energetic（活力）","valueType":"TEXT","required":false,"aiAssist":false,"affectsStructure":false,"orderNo":20,"validation":{}},
+      {"key":"deliveryRequirements","label":"视频设置","description":"JSON 对象：digitalHumanId（数字人 ID，必填）、targetDuration（目标总时长，5 ~ 600 秒）、aspectRatio（16:9 / 9:16 / 1:1，缺省 16:9）","valueType":"JSON","required":true,"aiAssist":false,"affectsStructure":false,"orderNo":30,"validation":{}}
+    ],
+    "documents": [
+    ]
+  }
+}

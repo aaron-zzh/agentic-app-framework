@@ -3,6 +3,8 @@ package com.xuejiai.aaf.module.ai.aigc.project.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -13,6 +15,7 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.springframework.context.ApplicationEventPublisher;
@@ -26,12 +29,14 @@ import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcProjectInitializatio
 import com.xuejiai.aaf.module.ai.aigc.event.service.AigcEventPublisher;
 import com.xuejiai.aaf.module.ai.aigc.media.api.AigcMediaApi;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcBlueprintSourceType;
+import com.xuejiai.aaf.module.ai.aigc.project.api.AigcDeliverableSetEvaluateCommand;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcDeliverableSetManifestFreezeCommand;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcObjectVersionAdoptCommand;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcProjectBlueprintSnapshotPayload;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcProjectLifecycle;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcProjectSpecification;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcReviewDecisionCommand;
+import com.xuejiai.aaf.module.ai.aigc.project.api.AigcReviewSubmitCommand;
 import com.xuejiai.aaf.module.ai.aigc.project.api.CompletionEvidencePort;
 import com.xuejiai.aaf.module.ai.aigc.project.domain.AigcObjectVersion;
 import com.xuejiai.aaf.module.ai.aigc.project.domain.AigcProject;
@@ -325,6 +330,201 @@ class AigcProjectDeliveryServiceTest extends BaseMockitoUnitTest {
         assertThat(desired.getStatus()).isEqualTo("candidate");
     }
 
+    @Test
+    @DisplayName("Given 免审交付包 When 冻结清单 Then 项目直接进入 DELIVERING 并发布交付开始活动")
+    void should_enter_delivering_when_freeze_without_review() {
+        // 准备参数
+        var project = stubDeliverableSet(false, "NONE");
+
+        // 调用
+        service.freeze(freezeCommand(project, "freeze-none"));
+
+        // 断言
+        assertThat(project.getStatus()).isEqualTo(AigcProjectLifecycle.DELIVERING);
+        verify(activityEventService)
+                .publish(
+                        any(),
+                        eq("delivery.started"),
+                        eq(1L),
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        any());
+    }
+
+    @Test
+    @DisplayName("Given 需审核交付包 When 冻结清单 Then 项目阶段不变")
+    void should_keep_status_when_freeze_with_review() {
+        // 准备参数
+        var project = stubDeliverableSet(true, "PROJECT");
+
+        // 调用
+        service.freeze(freezeCommand(project, "freeze-review"));
+
+        // 断言
+        assertThat(project.getStatus()).isEqualTo(AigcProjectLifecycle.CREATING);
+        verify(activityEventService, never())
+                .publish(
+                        any(),
+                        eq("delivery.started"),
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        any());
+    }
+
+    @Test
+    @DisplayName("Given 免审交付包已冻结 When 以相同幂等键重放冻结 Then 不改项目阶段")
+    void should_not_change_status_when_freeze_replayed() {
+        // 准备参数
+        var project = stubDeliverableSet(false, "NONE");
+        var command = freezeCommand(project, "freeze-replay");
+        service.freeze(command);
+        var captor = ArgumentCaptor.forClass(AigcObjectVersion.class);
+        verify(versionRepository).saveAndFlush(captor.capture());
+        project.setStatus(AigcProjectLifecycle.CREATING);
+        when(versionRepository.findByObjectIdAndIdempotencyKey(3L, "freeze-replay"))
+                .thenReturn(Optional.of(captor.getValue()));
+
+        // 调用
+        service.freeze(command);
+
+        // 断言
+        assertThat(project.getStatus()).isEqualTo(AigcProjectLifecycle.CREATING);
+    }
+
+    @Test
+    @DisplayName("Given 免审交付包 When 送审 Then 拒绝并提示无需审核")
+    void should_reject_submit_review_when_review_not_required() {
+        // 准备参数
+        var project = stubDeliverableSet(false, "NONE");
+        var command = new AigcReviewSubmitCommand(1L, 3L, 70L, project.getVersion(), "submit-1");
+
+        // 调用 + 断言
+        assertThatThrownBy(() -> service.submitReview(command))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("该交付包无需审核");
+    }
+
+    @Test
+    @DisplayName("Given 免审交付包当前清单证据未变 When 校验可交付清单 Then 通过且 reviewObjectId 为空")
+    void should_accept_manifest_without_review_when_review_not_required() {
+        // 准备参数
+        stubDeliverableSet(false, "NONE");
+        var manifest = currentManifest();
+
+        // 调用
+        var view = service.requireDeliverableManifest(1L, 3L, manifest.getId());
+
+        // 断言
+        assertThat(view.reviewObjectId()).isNull();
+        assertThat(view.evidenceHash()).isEqualTo(manifest.getContentPayload().get("evidenceHash"));
+    }
+
+    @Test
+    @DisplayName("Given 免审交付包清单证据已变化 When 校验可交付清单 Then 拒绝")
+    void should_reject_stale_manifest_when_review_not_required() {
+        // 准备参数
+        stubDeliverableSet(false, "NONE");
+        var manifest = currentManifest();
+        var payload = new java.util.LinkedHashMap<>(manifest.getContentPayload());
+        payload.put("evidenceHash", "stale");
+        manifest.setContentPayload(payload);
+
+        // 调用 + 断言
+        assertThatThrownBy(() -> service.requireDeliverableManifest(1L, 3L, manifest.getId()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("manifest evidence 已变化");
+    }
+
+    @Test
+    @DisplayName("Given 需审核交付包无已批准 Review When 校验可交付清单 Then 拒绝")
+    void should_reject_manifest_without_approved_review_when_review_required() {
+        // 准备参数
+        stubDeliverableSet(true, "PROJECT");
+        var manifest = currentManifest();
+
+        // 调用 + 断言
+        assertThatThrownBy(() -> service.requireDeliverableManifest(1L, 3L, manifest.getId()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("尚未通过审核");
+    }
+
+    /** 空交付包：无子对象即完整，便于走通冻结与清单校验。 */
+    private AigcProject stubDeliverableSet(boolean reviewRequired, String reviewMode) {
+        var project = project(4, 5L, AigcProjectLifecycle.CREATING);
+        project.setConfigSnapshotId(5L);
+        var setObject = object(3L, "deliverable_set");
+        setObject.setOutputContract("COMPOSITE_MANIFEST");
+        setObject.setBlueprintTemplateKey("package");
+        var snapshot = new AigcProjectConfigSnapshot();
+        snapshot.setProjectId(1L);
+        snapshot.setSnapshot(
+                snapshot(
+                        List.of(
+                                new AigcDeliverableSetSpec(
+                                        "package",
+                                        List.of(),
+                                        List.of(),
+                                        "OPTIONAL",
+                                        "ALL_REQUIRED",
+                                        reviewMode,
+                                        "OPTIONAL")),
+                        reviewRequired));
+        lenient().when(projectRepository.findLockedById(1L)).thenReturn(Optional.of(project));
+        lenient().when(projectRepository.findById(1L)).thenReturn(Optional.of(project));
+        lenient().when(objectRepository.findLockedById(3L)).thenReturn(Optional.of(setObject));
+        lenient().when(objectRepository.findById(3L)).thenReturn(Optional.of(setObject));
+        lenient().when(snapshotRepository.findById(5L)).thenReturn(Optional.of(snapshot));
+        lenient().when(operatorContext.currentOperatorType()).thenReturn(OperatorType.HUMAN);
+        lenient()
+                .when(revisionRepository.save(any(AigcProjectRevision.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        return project;
+    }
+
+    private AigcDeliverableSetManifestFreezeCommand freezeCommand(
+            AigcProject project, String idempotencyKey) {
+        var evaluation =
+                service.evaluate(new AigcDeliverableSetEvaluateCommand(1L, 3L, List.of(), 5L));
+        return new AigcDeliverableSetManifestFreezeCommand(
+                1L,
+                3L,
+                List.of(),
+                5L,
+                evaluation.evidenceHash(),
+                project.getVersion(),
+                idempotencyKey);
+    }
+
+    private AigcObjectVersion currentManifest() {
+        var evaluation =
+                service.evaluate(new AigcDeliverableSetEvaluateCommand(1L, 3L, List.of(), 5L));
+        var manifest = new AigcObjectVersion();
+        manifest.setId(70L);
+        manifest.setProjectId(1L);
+        manifest.setObjectId(3L);
+        manifest.setStatus("adopted");
+        manifest.setContentPayload(
+                Map.of(
+                        "kind",
+                        "DELIVERABLE_SET_MANIFEST",
+                        "evidenceHash",
+                        evaluation.evidenceHash(),
+                        "slots",
+                        List.of()));
+        objectRepository.findById(3L).orElseThrow().setAdoptedVersionId(70L);
+        when(versionRepository.findById(70L)).thenReturn(Optional.of(manifest));
+        return manifest;
+    }
+
     private void stubAdoptInternal(AigcProject project) {
         when(operatorContext.currentOperatorType()).thenReturn(OperatorType.HUMAN);
         when(operatorContext.currentOperatorId()).thenReturn(Optional.empty());
@@ -346,6 +546,11 @@ class AigcProjectDeliveryServiceTest extends BaseMockitoUnitTest {
 
     private AigcProjectBlueprintSnapshotPayload snapshot(
             List<AigcDeliverableSetSpec> deliverableSets) {
+        return snapshot(deliverableSets, false);
+    }
+
+    private AigcProjectBlueprintSnapshotPayload snapshot(
+            List<AigcDeliverableSetSpec> deliverableSets, boolean reviewRequired) {
         return new AigcProjectBlueprintSnapshotPayload(
                 AigcBlueprintSourceType.CATALOG,
                 "blueprint:1@1.0.0",
@@ -376,7 +581,7 @@ class AigcProjectDeliveryServiceTest extends BaseMockitoUnitTest {
                 List.of(),
                 deliverableSets,
                 new AigcBlueprintProcessPolicy(
-                        false, "ALL_SELECTED_CHANNELS", List.of(), List.of()),
+                        reviewRequired, "ALL_SELECTED_CHANNELS", List.of(), List.of()),
                 2);
     }
 

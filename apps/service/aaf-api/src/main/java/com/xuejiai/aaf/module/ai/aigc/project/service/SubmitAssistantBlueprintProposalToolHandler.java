@@ -244,7 +244,7 @@ public final class SubmitAssistantBlueprintProposalToolHandler implements Contex
                           "allowedCustomObjectTypes": {"type": "array", "items": {"type": "string", "minLength": 1}},
                           "defaultUserAddedContractRole": {"type": "string", "minLength": 1},
                           "completionMode": {"type": "string", "minLength": 1},
-                          "reviewMode": {"type": "string", "minLength": 1},
+                          "reviewMode": {"type": "string", "enum": ["PROJECT", "NONE"], "description": "PROJECT 需要项目审核；processPolicy.reviewRequired 为 false 时必须为 NONE"},
                           "publicationPolicy": {"type": "string", "enum": ["NONE", "OPTIONAL", "AT_LEAST_ONE_SUCCESS", "ALL_SELECTED_CHANNELS"]}
                         }
                       }

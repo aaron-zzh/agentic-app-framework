@@ -13,6 +13,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import com.xuejiai.aaf.common.exception.BusinessException;
 import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcBlueprintActionSpec;
 import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcBlueprintProcessPolicy;
+import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcDeliverableSetSpec;
 import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcExecutionBindingVersionRef;
 import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcProjectInitializationSpec;
 import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcResolvedObjectSpec;
@@ -59,8 +60,49 @@ class BlueprintSnapshotValidatorTest {
                 .hasMessageContaining("autoActionKeys");
     }
 
+    @Test
+    @DisplayName("Given reviewRequired=false 但清单要求 PROJECT 审核 When 校验快照 Then 拒绝")
+    void should_reject_project_review_mode_when_review_not_required() {
+        // 调用 + 断言
+        assertThatThrownBy(() -> validator.validate(snapshotWithSet(false, "PROJECT")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("reviewRequired=false");
+    }
+
+    @ParameterizedTest
+    @DisplayName("Given 审核开关与清单审核模式一致 When 校验快照 Then 通过")
+    @org.junit.jupiter.params.provider.CsvSource({"true,PROJECT", "true,NONE", "false,NONE"})
+    void should_accept_consistent_review_policy(boolean reviewRequired, String reviewMode) {
+        // 调用 + 断言
+        assertThatCode(() -> validator.validate(snapshotWithSet(reviewRequired, reviewMode)))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("Given 非法 reviewMode When 校验快照 Then 拒绝")
+    void should_reject_unknown_review_mode() {
+        // 调用 + 断言
+        assertThatThrownBy(() -> validator.validate(snapshotWithSet(true, "MANUAL")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("reviewMode");
+    }
+
     private AigcProjectBlueprintSnapshotPayload snapshot(
             List<String> autoActionKeys, List<String> confirmationGateKeys) {
+        return snapshot(autoActionKeys, confirmationGateKeys, true, null);
+    }
+
+    private AigcProjectBlueprintSnapshotPayload snapshotWithSet(
+            boolean reviewRequired, String reviewMode) {
+        return snapshot(List.of(), List.of(), reviewRequired, reviewMode);
+    }
+
+    /** reviewMode 非空时追加一个 COMPOSITE_MANIFEST 交付包根及其 DeliverableSet。 */
+    private AigcProjectBlueprintSnapshotPayload snapshot(
+            List<String> autoActionKeys,
+            List<String> confirmationGateKeys,
+            boolean reviewRequired,
+            String reviewMode) {
         var object =
                 new AigcResolvedObjectSpec(
                         "page.01",
@@ -78,6 +120,44 @@ class BlueprintSnapshotValidatorTest {
                         null,
                         "{}",
                         null);
+        var objects = new java.util.ArrayList<>(List.of(object));
+        var outputContracts =
+                new java.util.ArrayList<>(
+                        List.of(
+                                new AigcProjectBlueprintSnapshotPayload.OutputContractSpec(
+                                        "page.01", "MEDIA_VERSION")));
+        var deliverableSets = new java.util.ArrayList<AigcDeliverableSetSpec>();
+        if (reviewMode != null) {
+            objects.add(
+                    new AigcResolvedObjectSpec(
+                            "package",
+                            "package",
+                            1,
+                            "deliverable_set",
+                            "交付包",
+                            null,
+                            5,
+                            "REQUIRED",
+                            "DELIVERABLE",
+                            "COMPOSITE_MANIFEST",
+                            "MANUAL",
+                            null,
+                            null,
+                            "{}",
+                            null));
+            outputContracts.add(
+                    new AigcProjectBlueprintSnapshotPayload.OutputContractSpec(
+                            "package", "COMPOSITE_MANIFEST"));
+            deliverableSets.add(
+                    new AigcDeliverableSetSpec(
+                            "package",
+                            List.of(),
+                            List.of(),
+                            "OPTIONAL",
+                            "ALL_REQUIRED",
+                            reviewMode,
+                            "OPTIONAL"));
+        }
         var action =
                 new AigcBlueprintActionSpec(
                         "image.generate", "page", List.of(), List.of(), "OPTIONAL", true, null);
@@ -105,15 +185,13 @@ class BlueprintSnapshotValidatorTest {
                         List.of()),
                 AigcProjectInitializationSpec.empty(),
                 List.of(),
-                List.of(object),
+                objects,
                 List.of(),
-                List.of(
-                        new AigcProjectBlueprintSnapshotPayload.OutputContractSpec(
-                                "page.01", "MEDIA_VERSION")),
+                outputContracts,
                 List.of(action),
-                List.of(),
+                deliverableSets,
                 new AigcBlueprintProcessPolicy(
-                        true, "OPTIONAL", autoActionKeys, confirmationGateKeys),
+                        reviewRequired, "OPTIONAL", autoActionKeys, confirmationGateKeys),
                 2);
     }
 }

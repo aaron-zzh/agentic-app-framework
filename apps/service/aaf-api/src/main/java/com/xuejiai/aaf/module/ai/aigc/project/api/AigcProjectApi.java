@@ -114,7 +114,8 @@ public interface AigcProjectApi {
 
     List<AigcReviewView> reviews(Long projectId);
 
-    AigcApprovedManifestView requireApprovedManifest(
+    /** 当前清单可收录：需审核时要求已批准 Review，免审时只校验清单为当前且证据未变化。 */
+    AigcDeliverableManifestView requireDeliverableManifest(
             Long projectId, Long deliverableSetObjectId, Long manifestObjectVersionId);
 
     AigcCompletionEvaluationView completionEvidence(Long projectId);

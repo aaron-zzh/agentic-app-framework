@@ -4,6 +4,8 @@ import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 
+import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcProjectInitializationSpec;
+
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /** 项目蓝图响应。 */
@@ -25,4 +27,6 @@ public record AigcProjectBlueprintVO(
         Map<String, Object> actionSpec,
         Map<String, Object> deliverableSpec,
         Map<String, Object> processPolicy,
-        Map<String, Object> projectInitialization) {}
+        Map<String, Object> projectInitialization,
+        @Schema(description = "平台基础字段叠加蓝图覆盖项后的初始化定义；蓝图 JSON 非法时为空")
+                AigcProjectInitializationSpec effectiveProjectInitialization) {}

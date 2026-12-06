@@ -76,6 +76,7 @@ export const READINESS_LABELS: Record<AigcObjectReadinessState, string> = {
   SATISFIED: "已满足",
   READY: "可执行",
   BLOCKED_BY_DEPENDENCY: "依赖阻断",
+  BLOCKED_BY_CONTEXT: "缺少上下文",
   BLOCKED_BY_POLICY: "策略阻断",
   ACTIVE_RUN: "Run 执行中",
   PENDING_CANDIDATE: "等待候选",

@@ -47,8 +47,8 @@ import com.xuejiai.aaf.module.ai.aigc.event.service.AigcEventPublisher;
 import com.xuejiai.aaf.module.ai.aigc.media.api.AigcMediaApi;
 import com.xuejiai.aaf.module.ai.aigc.media.api.AigcMediaType;
 import com.xuejiai.aaf.module.ai.aigc.media.api.AigcUploadedMediaCommand;
-import com.xuejiai.aaf.module.ai.aigc.project.api.AigcApprovedManifestView;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcCompletionEvaluationView;
+import com.xuejiai.aaf.module.ai.aigc.project.api.AigcDeliverableManifestView;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcDeliverableSetCompletionView;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcDeliverableSetEvaluateCommand;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcDeliverableSetManifestFreezeCommand;
@@ -2042,10 +2042,10 @@ public class AigcProjectService
     }
 
     @Override
-    public AigcApprovedManifestView requireApprovedManifest(
+    public AigcDeliverableManifestView requireDeliverableManifest(
             Long projectId, Long deliverableSetObjectId, Long manifestObjectVersionId) {
         requireEntity(projectId);
-        return deliveryService.requireApprovedManifest(
+        return deliveryService.requireDeliverableManifest(
                 projectId, deliverableSetObjectId, manifestObjectVersionId);
     }
 

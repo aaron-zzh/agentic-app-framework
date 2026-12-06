@@ -89,6 +89,7 @@ public class AigcSnippetService
                 entity.getUseCount(),
                 entity.getIsPublic(),
                 entity.getOwnerId() == null,
+                entity.getBuiltinCode(),
                 Objects.equals(entity.getOwnerId(), currentOwnerId));
     }
 

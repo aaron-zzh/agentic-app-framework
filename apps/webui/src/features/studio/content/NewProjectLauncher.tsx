@@ -105,7 +105,8 @@ import {
   hasAnyMaterialSource,
   type MaterialSources,
   pickDefaultStyleSnippetId,
-  resolveCreatedDocumentSlot
+  resolveCreatedDocumentSlot,
+  visibleStyleSnippets
 } from "./new-project-materials"
 import {
   type AigcInitializationResultEntry,
@@ -114,6 +115,7 @@ import {
   newProjectSchema,
   parseAigcInitializationResults
 } from "./new-project-schema"
+import { AUTOSTART_GENERATE, AUTOSTART_QUERY_KEY } from "./one-click-generation"
 import {
   type InitializationSelectSpec,
   parseInitializationSelects
@@ -1112,9 +1114,9 @@ export function NewProjectLauncher({
     preselectedBlueprintId !== undefined &&
     Number.isFinite(preselectedBlueprintId) &&
     preselectedBlueprintId > 0
-  const initializationFields = (selectedBlueprint?.projectInitialization?.fields ?? []).toSorted(
-    (left, right) => (left.orderNo ?? 0) - (right.orderNo ?? 0)
-  )
+  const initializationFields = (
+    selectedBlueprint?.effectiveProjectInitialization?.fields ?? []
+  ).toSorted((left, right) => (left.orderNo ?? 0) - (right.orderNo ?? 0))
   const aiAssistedInitializationFields = initializationFields.filter(
     (field) => field.aiAssist === true && CREATION_DRAFT_FIELD_KEYS.has(field.key)
   )
@@ -1141,12 +1143,12 @@ export function NewProjectLauncher({
   const missingRequiredAdvancedFieldCount = advancedInitializationFields.filter(
     (field) => field.required && !hasAigcInitializationValue(formValues[field.key])
   ).length
-  const referenceDocumentSpec = selectedBlueprint?.projectInitialization?.documents?.find(
+  const referenceDocumentSpec = selectedBlueprint?.effectiveProjectInitialization?.documents?.find(
     (document) => document.referenceType === "EXTERNAL_REFERENCE"
   )
   const briefDocumentSpec =
     structureSource === "CATALOG"
-      ? selectedBlueprint?.projectInitialization?.documents?.find(
+      ? selectedBlueprint?.effectiveProjectInitialization?.documents?.find(
           (document) => document.referenceType === "PROJECT_DOCUMENT"
         )
       : undefined
@@ -1294,11 +1296,9 @@ export function NewProjectLauncher({
   const brandVersionId = selectedProfile?.currentVersionId
   const { data: brandVersions } = useAigcBrandVersions(selectedProfile?.id ?? null)
   const brandRules = brandVersions?.find((version) => version.id === brandVersionId)?.rules
-  const { data: styleSnippetPage } = useAigcSnippets({
-    category: STYLE_SNIPPET_CATEGORY,
-    projectTypeCode: projectTypeCode || undefined
-  })
-  const styleSnippets = styleSnippetPage?.list ?? []
+  // 风格片段按分类查询全部共享与同类型片段，本地过滤不属于当前类型的片段并排序
+  const { data: styleSnippetPage } = useAigcSnippets({ category: STYLE_SNIPPET_CATEGORY })
+  const styleSnippets = visibleStyleSnippets(styleSnippetPage?.list ?? [], projectTypeCode)
   const styleSnippetSignature = styleSnippets.map((snippet) => snippet.id).join(",")
   /** 用户手动改过的下拉项（`字段键.下拉键`）；品牌默认值不再覆盖这些项。 */
   const touchedSelectKeysRef = useRef(new Set<string>())
@@ -1312,7 +1312,7 @@ export function NewProjectLauncher({
     initializationFields.find((field) => field.key === "deliveryRequirements") ?? {}
   )
 
-  // 下拉默认值：空值用模板 default（风格下拉无 default 时取当前类型首条风格片段），品牌 rules[brandRuleKey] 优先；用户改过的项保持不变。
+  // 下拉默认值：品牌 rules[brandRuleKey] 优先，其次模板 default（风格下拉的 default 是片段内置编码），否则留空；用户改过的项保持不变。
   // biome-ignore lint/correctness/useExhaustiveDependencies: deliverySelects 与 styleSnippets 每次渲染重建，以蓝图 id、片段 id 签名作为其变化信号
   useEffect(() => {
     if (structureSource !== "CATALOG" || deliverySelects.length === 0) return
@@ -1322,12 +1322,11 @@ export function NewProjectLauncher({
     for (const select of deliverySelects) {
       if (touchedSelectKeysRef.current.has(`deliveryRequirements.${select.key}`)) continue
       const brandValue = select.brandRuleKey ? brandRules?.[select.brandRuleKey] : undefined
-      // 无品牌规则、无模板默认值的风格下拉，取当前项目类型的第一条风格片段（存为数字，与手动选择一致）。
+      // 风格下拉按内置编码匹配片段（存为数字，与手动选择一致）；未声明或未命中时不使用风格
       const fallbackValue =
-        select.default ??
-        (select.source === "STYLE_SNIPPET"
-          ? pickDefaultStyleSnippetId(styleSnippets, projectTypeCode)
-          : undefined)
+        select.source === "STYLE_SNIPPET"
+          ? pickDefaultStyleSnippetId(styleSnippets, select.default)
+          : select.default
       const value =
         typeof brandValue === "number" || typeof brandValue === "string"
           ? brandValue
@@ -1576,9 +1575,9 @@ export function NewProjectLauncher({
                 ? "创建上下文已变化，请重新规划或明确采用当前 Proposal 的冻结上下文。"
                 : null
 
-  /** 创建成功后进入项目工作台并自动开始生成页面规划。 */
+  /** 创建成功后进入项目工作台并自动开启一键生成（按依赖分批推进）。 */
   function openCreatedProject(projectId: number) {
-    router.push(`${paths.studio.project(projectId)}?autostart=plan`)
+    router.push(`${paths.studio.project(projectId)}?${AUTOSTART_QUERY_KEY}=${AUTOSTART_GENERATE}`)
   }
 
   function onSubmit(values: NewProjectFormValues) {

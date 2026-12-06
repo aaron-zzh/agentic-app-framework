@@ -18,4 +18,5 @@ public record AigcSnippetVO(
         Integer useCount,
         Boolean isPublic,
         boolean builtin,
+        String builtinCode,
         boolean ownedByCurrentUser) {}

@@ -56,4 +56,24 @@ class AigcSnippetProvisioningListenerTest extends BaseMockitoUnitTest {
                                 .filter(code -> !"cinematic-lighting".equals(code))
                                 .toList());
     }
+
+    @Test
+    @DisplayName("Given 新组织 When 初始化内置片段 Then 宣传页风格不绑定项目类型供视觉类模板共享")
+    void should_provision_promo_styles_without_project_type() {
+        // 调用
+        listener.provision(new OrganizationCreatedEvent(12L));
+
+        // 断言
+        @SuppressWarnings("unchecked")
+        var captor = ArgumentCaptor.forClass((Class<List<AigcSnippet>>) (Class<?>) List.class);
+        verify(repository).saveAll(captor.capture());
+        assertThat(captor.getValue())
+                .filteredOn(snippet -> snippet.getBuiltinCode().startsWith("promo-"))
+                .hasSize(4)
+                .allSatisfy(
+                        snippet -> {
+                            assertThat(snippet.getCategory()).isEqualTo("风格");
+                            assertThat(snippet.getProjectTypeCode()).isNull();
+                        });
+    }
 }

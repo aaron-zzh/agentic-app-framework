@@ -149,16 +149,37 @@ export function deriveProjectNameFromDescription(description: string | undefined
 /** 风格片段的最小形状；与片段库返回结构一致。 */
 export interface StyleSnippetCandidate {
   id: number
-  projectTypeCode?: string
+  projectTypeCode?: string | null
+  builtin: boolean
+  builtinCode: string | null
 }
 
-/** 无品牌规则、无模板默认值时的默认风格：第一条匹配当前项目类型的风格片段 id。 */
+/**
+ * 当前项目类型可见的风格片段：保留不绑定类型（共享）或等于当前类型的片段；
+ * 排序为同类型优先、内置优先、id 升序。
+ *
+ * @example
+ * visibleStyleSnippets(snippets, "service_promo")
+ */
+export function visibleStyleSnippets<T extends StyleSnippetCandidate>(
+  snippets: T[],
+  projectTypeCode: string
+): T[] {
+  const rank = (snippet: T) =>
+    (snippet.projectTypeCode && snippet.projectTypeCode === projectTypeCode ? 0 : 2) +
+    (snippet.builtin ? 0 : 1)
+  return snippets
+    .filter((snippet) => !snippet.projectTypeCode || snippet.projectTypeCode === projectTypeCode)
+    .toSorted((left, right) => rank(left) - rank(right) || left.id - right.id)
+}
+
+/** 无品牌规则时的默认风格：按风格下拉声明的内置编码匹配片段；未声明或未命中时返回 undefined（不使用风格）。 */
 export function pickDefaultStyleSnippetId(
   snippets: StyleSnippetCandidate[],
-  projectTypeCode: string
+  defaultBuiltinCode: string | undefined
 ): number | undefined {
-  if (!projectTypeCode) return undefined
-  return snippets.find((snippet) => snippet.projectTypeCode === projectTypeCode)?.id
+  if (!defaultBuiltinCode) return undefined
+  return snippets.find((snippet) => snippet.builtinCode === defaultBuiltinCode)?.id
 }
 
 export type CreatedDocumentSlot = "brief" | "references"

@@ -47,6 +47,15 @@ describe("项目工作台主路径接线", () => {
     expect(structureSource).not.toContain("ProjectObjectGenerationDialog")
   })
 
+  it("一键生成由页面级唯一推进 hook 驱动，不保留两阶段跳转入口", () => {
+    expect(occurrences(pageSource, "useOneClickAdvance({")).toBe(1)
+    expect(pageSource).toContain("<OneClickAdvanceStatus")
+    expect(pageSource).toContain("onStartOneClick={oneClick.start}")
+    expect(`${pageSource}\n${detailSource}\n${actionBarSource}`).not.toContain("planConfirm")
+    expect(`${pageSource}\n${actionBarSource}`).not.toContain("buildOneClickProposalPreset")
+    expect(detailSource).toContain("useOneClickSession(project.id")
+  })
+
   it("创建到生命周期主路径不自建或回退默认 Assistant 对话", () => {
     expect(pageSource).toContain("ProjectGraphView")
     expect(pageSource).toContain("ProjectObjectGenerationDialog")

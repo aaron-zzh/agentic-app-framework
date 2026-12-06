@@ -299,6 +299,7 @@ export type AigcObjectReadinessState =
   | "SATISFIED"
   | "READY"
   | "BLOCKED_BY_DEPENDENCY"
+  | "BLOCKED_BY_CONTEXT"
   | "BLOCKED_BY_POLICY"
   | "ACTIVE_RUN"
   | "PENDING_CANDIDATE"
@@ -321,6 +322,21 @@ export interface AigcProjectSlotTemplateSpec {
   outputContract: AigcOutputContract
 }
 
+/** 冻结快照中的交付包策略；`reviewMode=NONE` 表示该交付包无需审核。 */
+export interface AigcDeliverableSetPolicy {
+  setTemplateKey: string
+  completionMode: string
+  reviewMode: "PROJECT" | "NONE"
+  publicationPolicy: AigcPublicationPolicy
+}
+
+/** 冻结快照中的项目流程策略。 */
+export interface AigcProcessPolicy {
+  reviewRequired: boolean
+  publicationPolicy: AigcPublicationPolicy
+  confirmationGateKeys: string[]
+}
+
 export interface AigcProjectConfigSnapshot {
   id: number
   revisionNo: number
@@ -329,6 +345,8 @@ export interface AigcProjectConfigSnapshot {
   snapshotHash: string
   snapshot: {
     slotTemplates: AigcProjectSlotTemplateSpec[]
+    deliverableSets: AigcDeliverableSetPolicy[]
+    processPolicy: AigcProcessPolicy
   }
 }
 
@@ -1588,11 +1606,20 @@ export function useAigcProjectReadiness(
     enabled: id !== null
   })
 }
-export function useAigcProjectProgress(id: number | null) {
+/** 一键生成会话期间 progress 的兜底轮询间隔；事件通道正常时由 Task 状态事件即时刷新。 */
+const PROGRESS_TASK_POLL_MS = 10_000
+
+export function useAigcProjectProgress(
+  id: number | null,
+  options: { pollWhileTaskActive?: boolean } = {}
+) {
+  const pollWhileTaskActive = options.pollWhileTaskActive === true
   return useQuery({
     queryKey: aigcProjectKeys.progress(id ?? 0),
     queryFn: () => aigcProjectApi.progress(id as number),
-    enabled: id !== null
+    enabled: id !== null,
+    refetchInterval: (query) =>
+      pollWhileTaskActive && query.state.data?.currentTask != null ? PROGRESS_TASK_POLL_MS : false
   })
 }
 export function useAigcProjectGenerationProposals(id: number | null) {

@@ -34,6 +34,7 @@ import type {
 } from "@/lib/api/rest/ai/aigc"
 import {
   useAigcCompletionEvidence,
+  useAigcProjectConfiguration,
   useAigcProjectLifecycle,
   useAigcReviews,
   useAigcWorks,
@@ -49,9 +50,12 @@ import { notify } from "@/lib/notification"
 import {
   DELIVERY_STEP_LABELS,
   type DeliveryStep,
+  deliveryStepsFor,
   deliveryStepsFrom,
+  isDeliveryReviewRequired,
   missingDeliveryPermissions,
-  resolveDeliveryStartStep
+  resolveDeliveryStartStep,
+  selectedOptionalIds
 } from "./delivery-completion"
 
 const REVIEW_LABEL: Record<AigcReview["status"], string> = {
@@ -96,7 +100,7 @@ export function DeliveryWorkflowPanel({
   /** 项目生命周期（完成项目）权限；一键完成交付的最后一步。 */
   canComplete: boolean
 }) {
-  const [optionalIds, setOptionalIds] = useState<number[]>([])
+  const [optionalOverrides, setOptionalOverrides] = useState<Record<number, boolean>>({})
   const [evaluation, setEvaluation] = useState<AigcDeliverableSetCompletion | null>(null)
   const [comment, setComment] = useState("")
   const [deliveryRun, setDeliveryRun] = useState<DeliveryRunState | null>(null)
@@ -108,6 +112,15 @@ export function DeliveryWorkflowPanel({
         (object) => object.parentId === setObject?.id && object.contractRole === "OPTIONAL"
       ),
     [objects, setObject?.id]
+  )
+  // 已采用的 OPTIONAL 对象默认纳入；用户改过的勾选以用户为准
+  const optionalIds = selectedOptionalIds(optionalObjects, optionalOverrides)
+  const { data: configuration, isSuccess: configurationLoaded } = useAigcProjectConfiguration(
+    project.id
+  )
+  const reviewRequired = isDeliveryReviewRequired(
+    configuration?.snapshot,
+    setObject?.blueprintTemplateKey ?? null
   )
   const { data: reviews = [] } = useAigcReviews(project.id)
   const { data: completion } = useAigcCompletionEvidence(project.id)
@@ -140,17 +153,24 @@ export function DeliveryWorkflowPanel({
     canEvaluate && ["MATERIALIZED", "CREATING", "EXECUTING", "ADOPTING"].includes(project.status)
   const freezeEnabled =
     canFreeze && ["MATERIALIZED", "CREATING", "EXECUTING", "ADOPTING"].includes(project.status)
-  const submitReviewEnabled = canSubmitReview && ["CREATING", "ADOPTING"].includes(project.status)
-  const decideReviewEnabled = canDecideReview && project.status === "REVIEWING"
+  const submitReviewEnabled =
+    reviewRequired && canSubmitReview && ["CREATING", "ADOPTING"].includes(project.status)
+  const decideReviewEnabled = reviewRequired && canDecideReview && project.status === "REVIEWING"
   const collectWorkEnabled = canCollect && project.status === "DELIVERING"
   const deliveryStartStep = resolveDeliveryStartStep({
     status: project.status,
+    reviewRequired,
     hasPendingReview: review?.status === "PENDING",
     hasApprovedReview: review?.status === "APPROVED",
     hasWork: work !== undefined
   })
-  const deliverySteps = deliveryStartStep ? deliveryStepsFrom(deliveryStartStep) : []
+  const deliveryAllSteps = deliveryStepsFor(reviewRequired)
+  const deliverySteps = deliveryStartStep
+    ? deliveryStepsFrom(deliveryAllSteps, deliveryStartStep)
+    : []
+  // 审核策略来自冻结快照，快照就绪前不提供一键入口
   const deliveryPermitted =
+    configurationLoaded &&
     deliverySteps.length > 0 &&
     missingDeliveryPermissions(deliverySteps, {
       evaluate: canEvaluate,
@@ -180,7 +200,7 @@ export function DeliveryWorkflowPanel({
    */
   async function runCompleteDelivery() {
     if (!deliveryStartStep || !deliveryPermitted || deliveryRunning) return
-    const steps = deliveryStepsFrom(deliveryStartStep)
+    const steps = deliveryStepsFrom(deliveryAllSteps, deliveryStartStep)
     let evaluated: AigcDeliverableSetCompletion | null = null
     let manifestVersionId: number | null = manifestId
     let currentReview: AigcReview | undefined = review
@@ -244,7 +264,7 @@ export function DeliveryWorkflowPanel({
           }
           case "collect": {
             const manifestToCollect = currentReview?.subjectObjectVersionId ?? manifestVersionId
-            if (manifestToCollect === null) throw new Error("没有已通过审核的交付清单")
+            if (manifestToCollect === null) throw new Error("没有可收录的交付清单")
             await collect.mutateAsync({
               projectId: project.id,
               deliverableSetObjectId: setObjectId,
@@ -315,7 +335,11 @@ export function DeliveryWorkflowPanel({
       {
         onSuccess: () => {
           setEvaluation(null)
-          notify.success("Manifest 已冻结；后续证据变化会使旧 Review stale")
+          notify.success(
+            reviewRequired
+              ? "Manifest 已冻结；后续证据变化会使旧 Review stale"
+              : "交付清单已冻结，项目进入交付"
+          )
         },
         onError: (error) =>
           notify.error(
@@ -424,11 +448,7 @@ export function DeliveryWorkflowPanel({
                 disabled={!evaluateEnabled}
                 onCheckedChange={(checked) => {
                   setEvaluation(null)
-                  setOptionalIds((current) =>
-                    checked === true
-                      ? [...current, object.id]
-                      : current.filter((id) => id !== object.id)
-                  )
+                  setOptionalOverrides((current) => ({ ...current, [object.id]: checked === true }))
                 }}
               />
               {object.title || object.stableKey}{" "}
@@ -436,7 +456,8 @@ export function DeliveryWorkflowPanel({
             </label>
           ))}
           <p className="text-muted-foreground text-xs">
-            选择只存在于本次 UI 会话；服务端 evaluate 会规范化 REQUIRED/OPTIONAL/EXCLUDED。
+            已采用的可选内容默认纳入；选择只存在于本次 UI 会话，服务端 evaluate 会规范化
+            REQUIRED/OPTIONAL/EXCLUDED。
           </p>
         </div>
       ) : null}
@@ -469,7 +490,7 @@ export function DeliveryWorkflowPanel({
                 onClick={runFreeze}
               >
                 <FileLock2 />
-                冻结 Manifest
+                {reviewRequired ? "冻结 Manifest" : "冻结并进入交付"}
               </Button>
             ) : null}
             {manifestId && !review && submitReviewEnabled ? (
@@ -582,7 +603,9 @@ export function DeliveryWorkflowPanel({
         </Alert>
       ) : null}
 
-      {review?.status === "APPROVED" && project.status === "DELIVERING" ? (
+      {(review?.status === "APPROVED" || !reviewRequired) &&
+      project.status === "DELIVERING" &&
+      manifestId !== null ? (
         work ? (
           <Alert>
             <Library />
@@ -603,12 +626,20 @@ export function DeliveryWorkflowPanel({
                 {
                   projectId: project.id,
                   deliverableSetObjectId: setObject.id,
-                  manifestObjectVersionId: review.subjectObjectVersionId,
+                  manifestObjectVersionId:
+                    reviewRequired && review ? review.subjectObjectVersionId : manifestId,
                   expectedProjectVersion: project.version,
                   visibility: "PRIVATE",
                   idempotencyKey: crypto.randomUUID()
                 },
-                { onSuccess: () => notify.success("已按 approved non-stale Manifest 收录 Work") }
+                {
+                  onSuccess: () =>
+                    notify.success(
+                      reviewRequired
+                        ? "已按 approved non-stale Manifest 收录 Work"
+                        : "已按当前交付清单收录 Work"
+                    )
+                }
               )
             }}
           >

@@ -18,6 +18,7 @@ import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcBlueprintSlotTemplat
 import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcCatalogBlueprintDefinition;
 import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcCatalogBlueprintDefinition.AigcBlueprintRelationSpecDraft;
 import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcDeliverableSetSpec;
+import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcProjectInitializationFieldCatalog;
 import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcProjectInitializationSpec;
 import com.xuejiai.aaf.module.ai.aigc.configuration.domain.AigcProjectBlueprint;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcProjectRelationSemantics;
@@ -36,9 +37,9 @@ public class AigcCatalogBlueprintCompiler {
         var templates = slotTemplates(blueprint);
         var relations = relationDrafts(blueprint);
         var actions = actionSpecs(blueprint);
-        var deliverableSets = deliverableSets(blueprint);
         var processPolicy = processPolicy(blueprint);
-        var projectInitialization = projectInitialization(blueprint);
+        var deliverableSets = deliverableSets(blueprint, processPolicy.reviewRequired());
+        var projectInitialization = compileProjectInitialization(blueprint);
         return new AigcCatalogBlueprintDefinition(
                 blueprint.getProjectTypeCode(),
                 blueprint.getBlueprintVersion(),
@@ -115,6 +116,19 @@ public class AigcCatalogBlueprintCompiler {
             }
         }
         for (var deliverableSet : definition.deliverableSets()) {
+            if (!java.util.Set.of("PROJECT", "NONE").contains(deliverableSet.reviewMode())) {
+                throw exception(
+                        CONFIGURATION_INCOMPATIBLE,
+                        "DeliverableSet reviewMode 只支持 PROJECT 或 NONE: "
+                                + deliverableSet.setTemplateKey());
+            }
+            if (!definition.processPolicy().reviewRequired()
+                    && "PROJECT".equals(deliverableSet.reviewMode())) {
+                throw exception(
+                        CONFIGURATION_INCOMPATIBLE,
+                        "processPolicy.reviewRequired=false 时 DeliverableSet 不能要求 PROJECT 审核: "
+                                + deliverableSet.setTemplateKey());
+            }
             var root = templatesByKey.get(deliverableSet.setTemplateKey());
             if (root == null || !"COMPOSITE_MANIFEST".equals(root.outputContract())) {
                 throw exception(
@@ -265,7 +279,9 @@ public class AigcCatalogBlueprintCompiler {
                 .toList();
     }
 
-    private List<AigcDeliverableSetSpec> deliverableSets(AigcProjectBlueprint blueprint) {
+    /** {@code reviewMode} 缺省跟随项目级 {@code reviewRequired}：需要审核取 PROJECT，否则取 NONE。 */
+    private List<AigcDeliverableSetSpec> deliverableSets(
+            AigcProjectBlueprint blueprint, boolean reviewRequired) {
         return mapList(blueprint.getDeliverableSpec(), "sets").stream()
                 .map(
                         item ->
@@ -276,7 +292,10 @@ public class AigcCatalogBlueprintCompiler {
                                         defaultText(
                                                 item, "defaultUserAddedContractRole", "OPTIONAL"),
                                         defaultText(item, "completionMode", "ALL_REQUIRED"),
-                                        defaultText(item, "reviewMode", "PROJECT"),
+                                        defaultText(
+                                                item,
+                                                "reviewMode",
+                                                reviewRequired ? "PROJECT" : "NONE"),
                                         defaultText(item, "publicationPolicy", "OPTIONAL")))
                 .toList();
     }
@@ -290,14 +309,30 @@ public class AigcCatalogBlueprintCompiler {
                 policy == null ? List.of() : stringList(policy.get("confirmationGateKeys")));
     }
 
-    private AigcProjectInitializationSpec projectInitialization(AigcProjectBlueprint blueprint) {
+    /** 平台基础字段叠加蓝图覆盖项，编译为完整初始化定义；键未知、重复或类型不兼容时抛配置不兼容。 */
+    public AigcProjectInitializationSpec compileProjectInitialization(
+            AigcProjectBlueprint blueprint) {
         var value = blueprint.getProjectInitialization();
         if (value == null || value.isEmpty()) {
             return AigcProjectInitializationSpec.empty();
         }
         try {
-            return JsonUtils.parseObject(
-                    JsonUtils.toJsonString(value), AigcProjectInitializationSpec.class);
+            var fields = new ArrayList<AigcProjectInitializationSpec.FieldSpec>();
+            for (var item : mapList(value, "fields")) {
+                var key = text(item, "key");
+                if (key == null || key.isBlank()) {
+                    throw new IllegalArgumentException("fields 每项必须声明 key");
+                }
+                fields.add(AigcProjectInitializationFieldCatalog.resolve(key, item));
+            }
+            var documents =
+                    value.get("documents") == null
+                            ? List.<AigcProjectInitializationSpec.DocumentSpec>of()
+                            : JsonUtils.parseObject(
+                                    JsonUtils.toJsonString(value.get("documents")),
+                                    new tools.jackson.core.type.TypeReference<
+                                            List<AigcProjectInitializationSpec.DocumentSpec>>() {});
+            return new AigcProjectInitializationSpec(fields, documents);
         } catch (IllegalArgumentException error) {
             throw exception(
                     CONFIGURATION_INCOMPATIBLE,

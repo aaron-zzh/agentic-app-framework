@@ -30,8 +30,8 @@ import com.xuejiai.aaf.framework.security.OperatorContext;
 import com.xuejiai.aaf.module.ai.aigc.AigcCanonicalRequest;
 import com.xuejiai.aaf.module.ai.aigc.event.service.AigcEventPublisher;
 import com.xuejiai.aaf.module.ai.aigc.media.api.AigcMediaApi;
-import com.xuejiai.aaf.module.ai.aigc.project.api.AigcApprovedManifestView;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcCompletionEvaluationView;
+import com.xuejiai.aaf.module.ai.aigc.project.api.AigcDeliverableManifestView;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcDeliverableSetCompletionView;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcDeliverableSetEvaluateCommand;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcDeliverableSetManifestFreezeCommand;
@@ -519,6 +519,10 @@ public class AigcProjectDeliveryService {
         setObject.setAdoptedVersionId(manifest.getId());
         setObject.setStatus("ADOPTED");
         objectRepository.save(setObject);
+        var deliverWithoutReview = !reviewRequired(project, setObject);
+        if (deliverWithoutReview) {
+            project.setStatus(AigcProjectLifecycle.DELIVERING);
+        }
         bumpRevision(project, List.of(setObject.getId()), null, "冻结 DeliverableSet manifest");
         staleReviews(
                 project.getId(),
@@ -527,6 +531,15 @@ public class AigcProjectDeliveryService {
                                 finalEvaluation.includedProjectObjectIds().stream())
                         .toList(),
                 "交付清单已重新冻结");
+        if (deliverWithoutReview) {
+            publishDeliveryActivity(
+                    project,
+                    "delivery.started",
+                    null,
+                    manifest.getId(),
+                    null,
+                    Map.of("setObjectId", setObject.getId(), "reviewRequired", false));
+        }
         return toVersionView(manifest);
     }
 
@@ -553,6 +566,9 @@ public class AigcProjectDeliveryService {
             throw badRequest("当前项目阶段不能送审");
         }
         var setObject = requireDeliverableSet(project.getId(), command.setObjectId(), true);
+        if (!reviewRequired(project, setObject)) {
+            throw badRequest("该交付包无需审核");
+        }
         var manifest =
                 requireVersion(
                         project.getId(), setObject.getId(), command.manifestObjectVersionId());
@@ -610,13 +626,21 @@ public class AigcProjectDeliveryService {
     }
 
     @Transactional(readOnly = true)
-    public AigcApprovedManifestView requireApprovedManifest(
+    public AigcDeliverableManifestView requireDeliverableManifest(
             Long projectId, Long setObjectId, Long manifestVersionId) {
         var project = requireProject(projectId);
         var setObject = requireDeliverableSet(projectId, setObjectId, false);
         var manifest = requireVersion(projectId, setObjectId, manifestVersionId);
         requireCurrentManifest(setObject, manifest);
         requireManifestCurrentEvidence(project, setObject, manifest);
+        if (!reviewRequired(project, setObject)) {
+            return new AigcDeliverableManifestView(
+                    projectId,
+                    setObjectId,
+                    manifestVersionId,
+                    null,
+                    String.valueOf(manifest.getContentPayload().get("evidenceHash")));
+        }
         var review =
                 objectRepository
                         .findByProjectIdAndObjectTypeOrderByIdAsc(projectId, "review")
@@ -631,7 +655,7 @@ public class AigcProjectDeliveryService {
                                                 manifestVersionId))
                         .findFirst()
                         .orElseThrow(() -> badRequest("manifest 尚未通过审核或审核已 stale"));
-        return new AigcApprovedManifestView(
+        return new AigcDeliverableManifestView(
                 projectId,
                 setObjectId,
                 manifestVersionId,
@@ -664,7 +688,7 @@ public class AigcProjectDeliveryService {
         var succeededChannels = evidence.succeededChannelSpecVersionIds();
         var blockers = new ArrayList<String>();
         if (!evidence.hasActiveWork()) {
-            blockers.add("至少需要一个固定已批准 manifest 的未归档 Work");
+            blockers.add("至少需要一个固定当前交付清单的未归档 Work");
         }
         if (evidence.activePublicationCount() > 0) {
             blockers.add("存在 PENDING/SCHEDULED/PUBLISHING Publication");
@@ -1216,6 +1240,19 @@ public class AigcProjectDeliveryService {
         project.setVersion(project.getVersion() + 1);
         project.setLastActiveTime(LocalDateTime.now());
         projectRepository.save(project);
+    }
+
+    private boolean reviewRequired(AigcProject project, AigcProjectObject setObject) {
+        var snapshot =
+                snapshotRepository
+                        .findById(project.getConfigSnapshotId())
+                        .filter(value -> project.getId().equals(value.getProjectId()))
+                        .orElseThrow(() -> notFound("项目配置快照不存在"));
+        return AigcDeliveryReviewPolicy.reviewRequired(
+                snapshot.getSnapshot(),
+                setObject.getBlueprintTemplateKey() != null
+                        ? setObject.getBlueprintTemplateKey()
+                        : setObject.getStableKey());
     }
 
     private AigcProject requireLockedProject(Long projectId) {

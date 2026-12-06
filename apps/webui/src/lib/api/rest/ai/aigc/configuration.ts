@@ -119,7 +119,10 @@ export interface AigcProjectBlueprint {
   actionSpec?: Record<string, unknown>
   deliverableSpec?: Record<string, unknown>
   processPolicy?: Record<string, unknown>
-  projectInitialization: AigcProjectInitialization
+  /** 蓝图原文的初始化字段（可为压缩覆盖写法），供管理端编辑 */
+  projectInitialization: Record<string, unknown>
+  /** 编译后的完整初始化字段；草稿 JSON 非法时为 null。创建表单只读此字段 */
+  effectiveProjectInitialization: AigcProjectInitialization | null
 }
 
 export interface AigcChannelSpec {
@@ -153,6 +156,8 @@ export interface AigcSnippet {
   useCount: number
   isPublic: boolean
   builtin: boolean
+  /** 内置片段编码（如 `promo-dark-tech-purple`）；用户片段为 null */
+  builtinCode: string | null
   ownedByCurrentUser: boolean
 }
 

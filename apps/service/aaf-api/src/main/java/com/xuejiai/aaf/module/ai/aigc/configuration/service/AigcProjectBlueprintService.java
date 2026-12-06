@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.xuejiai.aaf.common.model.SpecificationBuilder;
 import com.xuejiai.aaf.framework.crud.BaseCrudService;
+import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcProjectInitializationSpec;
 import com.xuejiai.aaf.module.ai.aigc.configuration.domain.AigcProjectBlueprint;
 import com.xuejiai.aaf.module.ai.aigc.configuration.enums.AigcConfigStatus;
 import com.xuejiai.aaf.module.ai.aigc.configuration.mapper.AigcProjectBlueprintConvert;
@@ -62,7 +63,18 @@ public class AigcProjectBlueprintService
                 entity.getActionSpec(),
                 entity.getDeliverableSpec(),
                 entity.getProcessPolicy(),
-                entity.getProjectInitialization());
+                entity.getProjectInitialization(),
+                effectiveProjectInitialization(entity));
+    }
+
+    /** 草稿 JSON 非法时返回 null，不让列表与详情接口因单个蓝图报错。 */
+    private AigcProjectInitializationSpec effectiveProjectInitialization(
+            AigcProjectBlueprint entity) {
+        try {
+            return compiler.compileProjectInitialization(entity);
+        } catch (RuntimeException error) {
+            return null;
+        }
     }
 
     @Override

@@ -75,9 +75,10 @@ import { useChatterStore } from "@/lib/store/chatter-store"
 import {
   getObjectDefaultInstruction,
   nextPrefilledInstruction,
-  type OneClickProposalPreset,
-  type OneClickProposalStage
+  type OneClickProposalPreset
 } from "./object-default-instruction"
+import { oneClickPresetDescription } from "./one-click-copy"
+import { hasImageActionItem } from "./one-click-generation"
 import { PROJECT_INITIALIZATION_FIELD_OPTIONS } from "./project-initialization-fields"
 
 const NO_ACTION = "__no_action__"
@@ -121,7 +122,7 @@ export interface GenerationProposalPanelProps {
   /** 受控开关：唯一入口是 ContentActionBar 的批量生成与查看提议。 */
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** 一键生成方案 / 页面的预置草稿；每次携带预置打开面板时载入编辑器。 */
+  /** 一键生成本批目标的预置草稿；每次携带预置打开面板时载入编辑器。 */
   preset?: OneClickProposalPreset | null
 }
 
@@ -196,7 +197,7 @@ function ImagePromptPreview({
       {errorText ? (
         <Alert variant="destructive">
           <CircleAlert />
-          <AlertTitle>该页暂不能生成</AlertTitle>
+          <AlertTitle>该目标暂不能生成</AlertTitle>
           <AlertDescription>{errorText}</AlertDescription>
         </Alert>
       ) : null}
@@ -402,8 +403,10 @@ export function GenerationProposalPanel({
     (proposal) => proposal.scopeKind === "PROJECT" && proposal.projectId === project.id
   )
   const editorPending = propose.isPending || revise.isPending
-  /** 当前编辑器是否来自一键生成预置；决定预览、自动勾选与模式提示。 */
-  const [presetStage, setPresetStage] = useState<OneClickProposalStage | null>(null)
+  /** 当前编辑器是否来自一键生成预置；决定自动勾选与模式提示。 */
+  const [presetActive, setPresetActive] = useState(false)
+  /** 预置中是否有图片动作；决定是否展示图片目标的最终提示词预览。 */
+  const [presetImagePreview, setPresetImagePreview] = useState(false)
   const [previewErrors, setPreviewErrors] = useState<Record<string, string | null>>({})
   // 每次携带预置打开面板时载入预置草稿（渲染期调整状态，避免 effect 二次渲染）
   const presetKey = preset?.key ?? null
@@ -415,7 +418,8 @@ export function GenerationProposalPanel({
     setPresetSource({ open, key: presetKey })
     if (open && preset && canMutate) {
       setEditor(presetEditor(preset))
-      setPresetStage(preset.stage)
+      setPresetActive(true)
+      setPresetImagePreview(hasImageActionItem(preset.items))
       setPreviewErrors({})
       setFormError(null)
     }
@@ -425,7 +429,7 @@ export function GenerationProposalPanel({
       (current[clientKey] ?? null) === message ? current : { ...current, [clientKey]: message }
     )
   }, [])
-  const showImagePreview = presetStage === "deliverables"
+  const showImagePreview = presetActive && presetImagePreview
   const previewBlocked =
     showImagePreview &&
     editor?.items.some((item) => Boolean(previewErrors[item.clientKey])) === true
@@ -493,7 +497,7 @@ export function GenerationProposalPanel({
     event.preventDefault()
     if (!editor || !canMutate || editorPending) return
     if (previewBlocked) {
-      setFormError("有页面的提示词预览失败，请修正指令或移除该页后再创建提议。")
+      setFormError("有目标的提示词预览失败，请修正指令或移除该目标后再创建提议。")
       return
     }
     const validationError = validateEditor(editor)
@@ -513,7 +517,7 @@ export function GenerationProposalPanel({
       onSuccess: (proposal: AigcProjectGenerationProposal) => {
         setEditor(null)
         // 一键生成：提议创建后默认勾选全部目标，用户只需确认启动
-        if (presetStage !== null && proposal.status === "AWAITING_CONFIRMATION") {
+        if (presetActive && proposal.status === "AWAITING_CONFIRMATION") {
           setSelectedApproval({
             proposalRef: proposalRef(proposal),
             itemKeys: proposal.items.map((item) => item.itemKey)
@@ -616,7 +620,8 @@ export function GenerationProposalPanel({
               size="sm"
               onClick={() => {
                 setEditor(createEditor())
-                setPresetStage(null)
+                setPresetActive(false)
+                setPresetImagePreview(false)
                 setFormError(null)
               }}
               disabled={!canMutate || editorPending}
@@ -654,11 +659,9 @@ export function GenerationProposalPanel({
                   {editor.source ? `修订 v${editor.source.proposalVersion}` : "新建生成提议"}
                 </CardTitle>
                 <CardDescription>
-                  {presetStage === "plan"
-                    ? "已按项目模板预填方案规划指令，确认无误后创建提议并启动；方案采用后可一键生成全部页面。"
-                    : presetStage === "deliverables"
-                      ? "已预填全部页面与文案的指令，可展开查看每页最终提示词；预览报错的页面需修正或移除。"
-                      : "修订会产生新版本，并使旧版本的 hash 与已有确认失效。"}
+                  {presetActive && preset
+                    ? oneClickPresetDescription(preset.items, objects, presetImagePreview)
+                    : "修订会产生新版本，并使旧版本的 hash 与已有确认失效。"}
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -705,14 +708,14 @@ export function GenerationProposalPanel({
                     </label>
                   </div>
 
-                  {presetStage === "deliverables" && project.generationMode !== "auto" ? (
+                  {presetActive && project.generationMode !== "auto" ? (
                     <p className="rounded-md bg-muted/40 p-2 text-muted-foreground text-xs">
-                      提示：在创作上下文中把模式切换为“自动”，确认一次后全部页面会依次生成，无需逐页确认。
+                      提示：在创作上下文中把模式切换为“自动”，确认一次后本批目标会依次生成，无需逐项确认。
                     </p>
                   ) : null}
                   {previewBlocked ? (
                     <p className="text-destructive text-xs">
-                      有页面的提示词预览失败，请修正指令或移除该页后再创建提议。
+                      有目标的提示词预览失败，请修正指令或移除该目标后再创建提议。
                     </p>
                   ) : null}
 
@@ -896,7 +899,7 @@ export function GenerationProposalPanel({
                         variant="ghost"
                         onClick={() => {
                           setEditor(null)
-                          setPresetStage(null)
+                          setPresetActive(false)
                           setFormError(null)
                         }}
                       >
@@ -1055,7 +1058,7 @@ export function GenerationProposalPanel({
                         variant="outline"
                         onClick={() => {
                           setEditor(reviseEditor(proposal))
-                          setPresetStage(null)
+                          setPresetActive(false)
                           setFormError(null)
                         }}
                         disabled={!canMutate || editorPending || approveAndStart.isPending}

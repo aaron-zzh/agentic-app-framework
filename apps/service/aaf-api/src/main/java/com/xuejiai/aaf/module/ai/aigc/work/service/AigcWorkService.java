@@ -167,7 +167,7 @@ public class AigcWorkService
                 projectApi.lockForWorkMutation(
                         command.projectId(), ownerId, command.expectedProjectVersion());
         if (!AigcProjectLifecycle.DELIVERING.equals(project.lifecycleStage())) {
-            throw badRequest("项目审核通过并进入 DELIVERING 后才能收录 Work");
+            throw badRequest("项目进入 DELIVERING 后才能收录 Work");
         }
         var requestHash = collectRequestHash(command);
         var replay =
@@ -187,7 +187,7 @@ public class AigcWorkService
                     existing.get().getCollectRequestHash(), requestHash, "该 manifest 已以不同参数收录");
             return toApiView(existing.get());
         }
-        projectApi.requireApprovedManifest(
+        projectApi.requireDeliverableManifest(
                 command.projectId(),
                 command.deliverableSetObjectId(),
                 command.manifestObjectVersionId());

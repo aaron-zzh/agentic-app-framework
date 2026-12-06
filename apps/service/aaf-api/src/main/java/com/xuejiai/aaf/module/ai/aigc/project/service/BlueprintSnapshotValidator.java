@@ -280,6 +280,17 @@ public class BlueprintSnapshotValidator {
                 throw new BusinessException(
                         GlobalErrorCode.BAD_REQUEST, "BlueprintSnapshot DeliverableSet 根或槽位非法");
             }
+            if (!Set.of("PROJECT", "NONE").contains(deliverableSet.reviewMode())) {
+                throw new BusinessException(
+                        GlobalErrorCode.BAD_REQUEST,
+                        "BlueprintSnapshot DeliverableSet reviewMode 只支持 PROJECT 或 NONE");
+            }
+            if (!snapshot.processPolicy().reviewRequired()
+                    && "PROJECT".equals(deliverableSet.reviewMode())) {
+                throw new BusinessException(
+                        GlobalErrorCode.BAD_REQUEST,
+                        "BlueprintSnapshot reviewRequired=false 时 DeliverableSet 不能要求 PROJECT 审核");
+            }
         }
     }
 

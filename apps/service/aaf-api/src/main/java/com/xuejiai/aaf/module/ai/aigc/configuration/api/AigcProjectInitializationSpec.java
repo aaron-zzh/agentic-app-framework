@@ -7,27 +7,14 @@ import java.util.Set;
 /** Blueprint 项目初始化配置。 */
 public record AigcProjectInitializationSpec(List<FieldSpec> fields, List<DocumentSpec> documents) {
 
-    private static final Set<String> FIELD_KEYS =
-            Set.of(
-                    "description",
-                    "background",
-                    "targetAudience",
-                    "requirements",
-                    "constraints",
-                    "keyFacts",
-                    "keyMessages",
-                    "styleGuidance",
-                    "successCriteria",
-                    "deliveryRequirements",
-                    "locale",
-                    "additionalContext");
-
     public AigcProjectInitializationSpec {
         fields = fields == null ? List.of() : List.copyOf(fields);
         documents = documents == null ? List.of() : List.copyOf(documents);
         var keys = new java.util.HashSet<String>();
         for (var field : fields) {
-            if (field == null || !FIELD_KEYS.contains(field.key()) || !keys.add(field.key())) {
+            if (field == null
+                    || !AigcProjectInitializationFieldCatalog.fieldKeys().contains(field.key())
+                    || !keys.add(field.key())) {
                 throw new IllegalArgumentException("projectInitialization.fields 包含未知或重复字段");
             }
         }
@@ -38,7 +25,7 @@ public record AigcProjectInitializationSpec(List<FieldSpec> fields, List<Documen
     }
 
     public static Set<String> supportedFieldKeys() {
-        return FIELD_KEYS;
+        return AigcProjectInitializationFieldCatalog.fieldKeys();
     }
 
     /** 种子与配置可省略布尔开关，缺省视为 false。 */

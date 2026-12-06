@@ -21,6 +21,7 @@ import org.springframework.core.io.ClassPathResource;
 
 import com.xuejiai.aaf.common.util.JsonUtils;
 import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcConfigurationResolveCommand;
+import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcProjectInitializationSpec;
 import com.xuejiai.aaf.module.ai.aigc.configuration.domain.AigcProjectBlueprint;
 import com.xuejiai.aaf.module.ai.aigc.configuration.domain.AigcProjectType;
 import com.xuejiai.aaf.module.ai.aigc.configuration.repository.AigcChannelSpecRepository;
@@ -96,6 +97,146 @@ class CatalogBlueprintSeedSnapshotTest {
                     .as(entry.getKey())
                     .doesNotThrowAnyException();
         }
+    }
+
+    @Test
+    @DisplayName("Given 覆盖写法的目录蓝图种子 When 编译初始化字段 Then 与改写前展开的金样逐项一致")
+    void should_compile_initialization_fields_equal_to_golden() throws IOException {
+        // 准备参数
+        var compiler = new AigcCatalogBlueprintCompiler();
+        var golden =
+                JsonUtils.parseObject(
+                        new ClassPathResource("aigc/catalog-blueprint-initialization-golden.json")
+                                .getContentAsString(StandardCharsets.UTF_8),
+                        new TypeReference<Map<String, AigcProjectInitializationSpec>>() {});
+        var blueprints = seedBlueprints();
+
+        // 断言
+        assertThat(blueprints.keySet()).containsExactlyInAnyOrderElementsOf(golden.keySet());
+        for (var entry : blueprints.entrySet()) {
+            var actual = compiler.compile(entry.getValue()).projectInitialization();
+            var expected = golden.get(entry.getKey());
+            assertThat(actual.fields()).as(entry.getKey()).hasSameSizeAs(expected.fields());
+            for (var index = 0; index < expected.fields().size(); index++) {
+                assertThat(actual.fields().get(index))
+                        .as(entry.getKey() + "." + expected.fields().get(index).key())
+                        .isEqualTo(expected.fields().get(index));
+            }
+            assertThat(actual.documents()).as(entry.getKey()).isEqualTo(expected.documents());
+        }
+    }
+
+    @Test
+    @DisplayName("Given 7 个通用模板 When 编译初始化字段 Then 交付要求为风格下拉且关闭 AI 补全，博客不加风格")
+    void should_declare_style_select_for_generic_templates() throws IOException {
+        // 准备参数
+        var compiler = new AigcCatalogBlueprintCompiler();
+        var blueprints = seedBlueprints();
+
+        // 断言
+        for (var code :
+                List.of(
+                        "new-product-standard",
+                        "promotion-standard",
+                        "brand-visual-standard",
+                        "store-standard",
+                        "social-standard",
+                        "personal-ip-standard",
+                        "narrative-series-short-drama")) {
+            var field = deliveryRequirements(compiler, blueprints.get(code));
+            assertThat(field.aiAssist()).as(code).isFalse();
+            assertThat(field.validation().get("selects"))
+                    .as(code)
+                    .isEqualTo(
+                            List.of(
+                                    Map.of(
+                                            "key", "styleSnippetId",
+                                            "label", "视觉风格",
+                                            "source", "STYLE_SNIPPET",
+                                            "brandRuleKey", "defaultStyleSnippetId")));
+        }
+        assertThat(deliveryRequirements(compiler, blueprints.get("ai-blog-standard")).validation())
+                .isEmpty();
+        assertThat(
+                        deliveryRequirements(compiler, blueprints.get("service-promo-carousel"))
+                                .validation()
+                                .get("selects")
+                                .toString())
+                .contains("default=promo-dark-tech-purple");
+    }
+
+    @Test
+    @DisplayName("Given 博客蓝图种子 When 编译 Then 无选题与来源槽位，提纲只依赖项目简介，提纲正文封面带默认指令")
+    void should_compile_blog_blueprint_without_topic_and_sources() throws IOException {
+        // 准备参数
+        var definition =
+                new AigcCatalogBlueprintCompiler()
+                        .compile(seedBlueprints().get("ai-blog-standard"));
+
+        // 断言
+        assertThat(definition.slotTemplates())
+                .extracting(
+                        com.xuejiai.aaf.module.ai.aigc.configuration.api
+                                        .AigcBlueprintSlotTemplateSpec
+                                ::templateKey)
+                .doesNotContain("topic", "sources");
+        assertThat(definition.relations())
+                .allSatisfy(
+                        relation -> assertThat(relation.sourceTemplateKey()).isEqualTo("outline"));
+        var outline = action(definition, "outline.generate");
+        assertThat(outline.dependencyTemplateKeys()).isEmpty();
+        assertThat(outline.requiredContextKeys()).containsExactly("description");
+        assertThat(action(definition, "article.draft").dependencyTemplateKeys())
+                .containsExactly("outline");
+        assertThat(definition.slotTemplates())
+                .filteredOn(
+                        template ->
+                                List.of("outline", "article", "cover")
+                                        .contains(template.templateKey()))
+                .hasSize(3)
+                .allSatisfy(
+                        template ->
+                                assertThat(template.userInstructionJson()).contains("instruction"));
+    }
+
+    @Test
+    @DisplayName("Given 通用模板种子 When 编译 Then 合成海报与配音带默认指令，视频不带")
+    void should_compile_generic_instructions_for_highlight_and_voiceover() throws IOException {
+        // 准备参数
+        var definition =
+                new AigcCatalogBlueprintCompiler()
+                        .compile(seedBlueprints().get("new-product-standard"));
+
+        // 断言
+        var byKey =
+                definition.slotTemplates().stream()
+                        .collect(
+                                java.util.stream.Collectors.toMap(
+                                        com.xuejiai.aaf.module.ai.aigc.configuration.api
+                                                        .AigcBlueprintSlotTemplateSpec
+                                                ::templateKey,
+                                        java.util.function.Function.identity()));
+        assertThat(byKey.get("imageHighlight").userInstructionJson()).contains("instruction");
+        assertThat(byKey.get("voiceover").userInstructionJson()).contains("instruction");
+        assertThat(byKey.get("video").userInstructionJson()).isNull();
+    }
+
+    private com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcBlueprintActionSpec action(
+            com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcCatalogBlueprintDefinition
+                    definition,
+            String actionKey) {
+        return definition.actions().stream()
+                .filter(candidate -> actionKey.equals(candidate.actionKey()))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private AigcProjectInitializationSpec.FieldSpec deliveryRequirements(
+            AigcCatalogBlueprintCompiler compiler, AigcProjectBlueprint blueprint) {
+        return compiler.compile(blueprint).projectInitialization().fields().stream()
+                .filter(field -> "deliveryRequirements".equals(field.key()))
+                .findFirst()
+                .orElseThrow();
     }
 
     private AigcProjectBlueprintSnapshotPayload snapshotOf(AigcProjectBlueprint blueprint) {

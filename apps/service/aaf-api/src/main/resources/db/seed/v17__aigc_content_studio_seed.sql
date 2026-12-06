@@ -243,9 +243,9 @@ SELECT seed.code, seed.name, seed.project_type_code, '1.0.0', seed.production_mo
           {"templateKey":"concept","stableKeyPattern":"concept","objectType":"creative_concept","displayNamePattern":"创意方向","orderNo":20,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"WORKING_ARTIFACT","outputContract":"DOCUMENT_VERSION","userInstruction":{"instruction":"先读取项目资料与品牌资料，写出整体创意方向：主题、受众洞察、核心信息与视觉风格。文末输出一个 ```json 代码块，结构为 {\"style\":{\"theme\":\"整组视觉风格\"},\"pages\":[{\"index\":1,\"role\":\"本图作用\",\"headline\":\"图上主标题\",\"subheadline\":\"图上副标题\",\"blocks\":[{\"title\":\"画面内容\",\"items\":[\"画面要点\"]}],\"cta\":\"图上行动引导\"}]}，为每张推广图片逐项给出画面内容与图上文字，项数与项目中推广图片数量一致，index 从 1 开始与图片序号对应；缺少事实依据的项写 \"status\":\"NEEDS_INPUT\" 并在 \"missing\" 中说明缺什么。不得编造价格、数字等事实。"}},
           {"templateKey":"package","stableKeyPattern":"package","objectType":"deliverable_set","displayNamePattern":"交付内容包","orderNo":30,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"DELIVERABLE","outputContract":"COMPOSITE_MANIFEST"},
           {"templateKey":"image","stableKeyPattern":"deliverables.image.%02d","objectType":"image_deliverable","displayNamePattern":"推广图片 %02d","parentTemplateKey":"package","orderNo":40,"defaultCount":4,"minCount":1,"maxCount":12,"userAddable":true,"userRemovable":true,"defaultContractRole":"REQUIRED","semanticRole":"DELIVERABLE","outputContract":"MEDIA_VERSION","userInstruction":{"instruction":"生成一张推广图片。画面与图上文字以下方本图内容为准，同组图片保持一致的配色、字体层级与视觉风格。图上中文必须清晰可读，与本图内容逐字一致，不增删文字。"}},
-          {"templateKey":"imageHighlight","stableKeyPattern":"deliverables.image.highlight","objectType":"image_deliverable","displayNamePattern":"合成海报图","description":"以推广图片全部实例为参考素材合成的汇总海报，依赖推广图片先完成","parentTemplateKey":"package","orderNo":50,"defaultCount":1,"minCount":0,"maxCount":1,"defaultContractRole":"OPTIONAL","semanticRole":"DELIVERABLE","outputContract":"MEDIA_VERSION","initialPayload":{"layout":"grid","referenceRole":"source"}},
+          {"templateKey":"imageHighlight","stableKeyPattern":"deliverables.image.highlight","objectType":"image_deliverable","displayNamePattern":"合成海报图","description":"以推广图片全部实例为参考素材合成的汇总海报，依赖推广图片先完成","parentTemplateKey":"package","orderNo":50,"defaultCount":1,"minCount":0,"maxCount":1,"defaultContractRole":"OPTIONAL","semanticRole":"DELIVERABLE","outputContract":"MEDIA_VERSION","initialPayload":{"layout":"grid","referenceRole":"source"},"userInstruction":{"instruction":"以已采用的全部推广图片为参考素材合成一张汇总海报：统一配色与字体层级，突出创意方向中的核心信息。图上中文清晰可读，不增加推广图片中没有的价格、数字等事实。"}},
           {"templateKey":"video","stableKeyPattern":"deliverables.video.%02d","objectType":"video_deliverable","displayNamePattern":"推广视频 %02d","parentTemplateKey":"package","orderNo":60,"defaultCount":1,"minCount":0,"maxCount":3,"userAddable":true,"userRemovable":true,"defaultContractRole":"OPTIONAL","semanticRole":"DELIVERABLE","outputContract":"MEDIA_VERSION","activationCondition":{"channelsAny":["douyin","wechat_channels","bilibili"]}},
-          {"templateKey":"voiceover","stableKeyPattern":"deliverables.audio.voiceover","objectType":"audio_deliverable","displayNamePattern":"配音音频","description":"按推广文案生成的配音音频，依赖文案先完成","parentTemplateKey":"package","orderNo":70,"defaultCount":0,"minCount":0,"maxCount":2,"userAddable":true,"userRemovable":true,"defaultContractRole":"OPTIONAL","semanticRole":"DELIVERABLE","outputContract":"MEDIA_VERSION"},
+          {"templateKey":"voiceover","stableKeyPattern":"deliverables.audio.voiceover","objectType":"audio_deliverable","displayNamePattern":"配音音频","description":"按推广文案生成的配音音频，依赖文案先完成","parentTemplateKey":"package","orderNo":70,"defaultCount":0,"minCount":0,"maxCount":2,"userAddable":true,"userRemovable":true,"defaultContractRole":"OPTIONAL","semanticRole":"DELIVERABLE","outputContract":"MEDIA_VERSION","userInstruction":{"instruction":"根据已采用的推广文案生成配音音频，语速自然，语气与创意方向的风格一致；只朗读文案正文，不添加文案中没有的内容。"}},
           {"templateKey":"copy","stableKeyPattern":"deliverables.copy","objectType":"copy_deliverable","displayNamePattern":"推广文案","parentTemplateKey":"package","orderNo":80,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"DELIVERABLE","outputContract":"DOCUMENT_VERSION","userInstruction":{"instruction":"根据已采用的创意方向撰写推广文案，按投放渠道的格式输出；价格、数字等事实只引用创意方向与项目资料中已有的内容。"}}
         ]}'::jsonb,
        '{"relations":[
@@ -264,18 +264,19 @@ SELECT seed.code, seed.name, seed.project_type_code, '1.0.0', seed.production_mo
        '{"sets":[{"setTemplateKey":"package","allowedSlotTemplateKeys":["image","imageHighlight","video","voiceover","copy"],"allowedCustomObjectTypes":["image_deliverable","video_deliverable","audio_deliverable","copy_deliverable"],"defaultUserAddedContractRole":"OPTIONAL","completionMode":"ALL_REQUIRED","reviewMode":"PROJECT","publicationPolicy":"OPTIONAL"}]}'::jsonb,
        '{"reviewRequired":true,"publicationPolicy":"OPTIONAL","autoActionKeys":[],"confirmationGateKeys":["concept.adopt","package.generate","project.archive"]}'::jsonb,
        '{"fields":[
-          {"key":"description","label":"项目简介","description":"项目目标与简要说明","valueType":"TEXTAREA","required":true,"aiAssist":true,"orderNo":10},
-          {"key":"background","label":"项目背景","valueType":"TEXTAREA","aiAssist":true,"orderNo":20},
-          {"key":"targetAudience","label":"目标受众","valueType":"TEXTAREA","aiAssist":true,"orderNo":30},
-          {"key":"requirements","label":"项目要求","valueType":"STRING_LIST","aiAssist":true,"affectsStructure":true,"orderNo":40},
-          {"key":"constraints","label":"限制条件","valueType":"STRING_LIST","aiAssist":true,"orderNo":50},
-          {"key":"keyFacts","label":"关键事实","valueType":"STRING_LIST","aiAssist":true,"orderNo":60},
-          {"key":"keyMessages","label":"关键信息","valueType":"STRING_LIST","aiAssist":true,"orderNo":70},
-          {"key":"styleGuidance","label":"风格要求","valueType":"TEXTAREA","aiAssist":true,"orderNo":80},
-          {"key":"successCriteria","label":"成功标准","valueType":"STRING_LIST","aiAssist":true,"orderNo":90},
-          {"key":"deliveryRequirements","label":"交付要求","valueType":"JSON","aiAssist":true,"affectsStructure":true,"orderNo":100},
-          {"key":"locale","label":"语言地区","valueType":"TEXT","orderNo":110},
-          {"key":"additionalContext","label":"补充上下文","valueType":"TEXTAREA","aiAssist":true,"orderNo":120}
+          {"key":"description"},
+          {"key":"background"},
+          {"key":"targetAudience"},
+          {"key":"requirements"},
+          {"key":"constraints"},
+          {"key":"keyFacts"},
+          {"key":"keyMessages"},
+          {"key":"styleGuidance"},
+          {"key":"successCriteria"},
+          {"key":"deliveryRequirements","aiAssist":false,"validation":{"selects":[
+            {"key":"styleSnippetId","label":"视觉风格","source":"STYLE_SNIPPET","brandRuleKey":"defaultStyleSnippetId"}]}},
+          {"key":"locale"},
+          {"key":"additionalContext"}
         ],"documents":[
           {"key":"brief","role":"brief","label":"项目简报","referenceType":"PROJECT_DOCUMENT","aiAssist":true,"minCount":0,"maxCount":1,"orderNo":10},
           {"key":"references","role":"reference","label":"参考资料","referenceType":"EXTERNAL_REFERENCE","minCount":0,"maxCount":20,"orderNo":20}
@@ -296,24 +297,20 @@ INSERT INTO aigc_project_blueprint
      slot_template_spec, relation_spec, action_spec, deliverable_spec, process_policy, project_initialization)
 VALUES
 ('ai-blog-standard', 'AI 博客标准蓝图', 'blog_content', '1.0.0', 'standard',
- '选题、来源、提纲、正文、SEO、封面和分发变体的长内容骨架', 'published',
+ '提纲、正文、SEO、封面和分发变体的长内容骨架；选题取项目简介，来源取项目资料', 'published',
  '{"slotTemplates":[
-    {"templateKey":"topic","stableKeyPattern":"topic","objectType":"topic","displayNamePattern":"文章选题","orderNo":20,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"WORKING_ARTIFACT","outputContract":"DOCUMENT_VERSION"},
-    {"templateKey":"sources","stableKeyPattern":"sources","objectType":"source_material_set","displayNamePattern":"来源资料","orderNo":30,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"REFERENCE","outputContract":"DOCUMENT_VERSION"},
-    {"templateKey":"outline","stableKeyPattern":"outline","objectType":"article_outline","displayNamePattern":"文章提纲","orderNo":40,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"WORKING_ARTIFACT","outputContract":"DOCUMENT_VERSION"},
+    {"templateKey":"outline","stableKeyPattern":"outline","objectType":"article_outline","displayNamePattern":"文章提纲","orderNo":40,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"WORKING_ARTIFACT","outputContract":"DOCUMENT_VERSION","userInstruction":{"instruction":"先读取项目简介与项目资料（来源资料文档），确定文章选题与核心观点，写出文章提纲：标题、目标读者、各章节标题与要点，并注明每节引用的资料来源。事实与数据只引用项目资料中已有的内容，缺少依据的章节标注待补充，不得编造。"}},
     {"templateKey":"manifest","stableKeyPattern":"deliverable.manifest","objectType":"deliverable_set","displayNamePattern":"博客交付清单","orderNo":45,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"DELIVERABLE","outputContract":"COMPOSITE_MANIFEST"},
-    {"templateKey":"article","stableKeyPattern":"article","objectType":"article_deliverable","displayNamePattern":"博客文章","parentTemplateKey":"manifest","orderNo":50,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"DELIVERABLE","outputContract":"DOCUMENT_VERSION"},
-    {"templateKey":"cover","stableKeyPattern":"article.cover","objectType":"image_deliverable","displayNamePattern":"文章封面","parentTemplateKey":"manifest","orderNo":60,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"DELIVERABLE","outputContract":"MEDIA_VERSION"},
+    {"templateKey":"article","stableKeyPattern":"article","objectType":"article_deliverable","displayNamePattern":"博客文章","parentTemplateKey":"manifest","orderNo":50,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"DELIVERABLE","outputContract":"DOCUMENT_VERSION","userInstruction":{"instruction":"根据已采用的文章提纲撰写完整博客正文：按提纲章节展开，开头点明主题，结尾给出总结或行动引导。引用的事实与数据只取自项目资料并注明来源，读不到的不写。"}},
+    {"templateKey":"cover","stableKeyPattern":"article.cover","objectType":"image_deliverable","displayNamePattern":"文章封面","parentTemplateKey":"manifest","orderNo":60,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"DELIVERABLE","outputContract":"MEDIA_VERSION","userInstruction":{"instruction":"根据已采用的博客文章生成一张文章封面图：画面表现文章主题与核心观点，构图简洁，适合作为文章头图。如需图上文字只使用文章标题，中文清晰可读。"}},
     {"templateKey":"variant","stableKeyPattern":"article.variant.%02d","objectType":"distribution_variant","displayNamePattern":"分发变体 %02d","parentTemplateKey":"manifest","orderNo":70,"defaultCount":1,"minCount":1,"maxCount":8,"userAddable":true,"userRemovable":true,"defaultContractRole":"OPTIONAL","semanticRole":"DELIVERABLE","outputContract":"DOCUMENT_VERSION"}
   ]}'::jsonb,
  '{"relations":[
-    {"sourceTemplateKey":"topic","targetTemplateKey":"outline","type":"derives"},
-    {"sourceTemplateKey":"sources","targetTemplateKey":"article","type":"constrains"},
     {"sourceTemplateKey":"outline","targetTemplateKey":"article","type":"derives"}
   ]}'::jsonb,
  '{"actions":[
-    {"actionKey":"outline.generate","targetTemplateKey":"outline","dependencyTemplateKeys":["topic","sources"],"isDefault":true},
-    {"actionKey":"article.draft","targetTemplateKey":"article","dependencyTemplateKeys":["outline","sources"],"isDefault":true},
+    {"actionKey":"outline.generate","targetTemplateKey":"outline","requiredContextKeys":["description"],"isDefault":true},
+    {"actionKey":"article.draft","targetTemplateKey":"article","dependencyTemplateKeys":["outline"],"isDefault":true},
     {"actionKey":"article.rewrite","targetTemplateKey":"article"},
     {"actionKey":"article.seo_optimize","targetTemplateKey":"article"},
     {"actionKey":"image.generate","targetTemplateKey":"cover","dependencyTemplateKeys":["article"],"isDefault":true}
@@ -321,18 +318,18 @@ VALUES
  '{"sets":[{"setTemplateKey":"manifest","allowedSlotTemplateKeys":["article","cover","variant"],"allowedCustomObjectTypes":["article_deliverable","image_deliverable","distribution_variant"],"defaultUserAddedContractRole":"OPTIONAL","completionMode":"ALL_REQUIRED","reviewMode":"PROJECT","publicationPolicy":"OPTIONAL"}]}'::jsonb,
  '{"reviewRequired":true,"publicationPolicy":"OPTIONAL","autoActionKeys":[],"confirmationGateKeys":["outline.adopt","article.adopt","article.publish","project.archive"]}'::jsonb,
  '{"fields":[
-    {"key":"description","label":"项目简介","description":"文章目标与简要说明","valueType":"TEXTAREA","required":true,"aiAssist":true,"orderNo":10},
-    {"key":"background","label":"创作背景","valueType":"TEXTAREA","aiAssist":true,"orderNo":20},
-    {"key":"targetAudience","label":"目标读者","valueType":"TEXTAREA","aiAssist":true,"orderNo":30},
-    {"key":"requirements","label":"文章要求","valueType":"STRING_LIST","aiAssist":true,"affectsStructure":true,"orderNo":40},
-    {"key":"constraints","label":"限制条件","valueType":"STRING_LIST","aiAssist":true,"orderNo":50},
-    {"key":"keyFacts","label":"关键事实","valueType":"STRING_LIST","aiAssist":true,"orderNo":60},
-    {"key":"keyMessages","label":"核心观点","valueType":"STRING_LIST","aiAssist":true,"orderNo":70},
-    {"key":"styleGuidance","label":"文风要求","valueType":"TEXTAREA","aiAssist":true,"orderNo":80},
-    {"key":"successCriteria","label":"成功标准","valueType":"STRING_LIST","aiAssist":true,"orderNo":90},
-    {"key":"deliveryRequirements","label":"交付要求","valueType":"JSON","aiAssist":true,"affectsStructure":true,"orderNo":100},
-    {"key":"locale","label":"语言地区","valueType":"TEXT","orderNo":110},
-    {"key":"additionalContext","label":"补充上下文","valueType":"TEXTAREA","aiAssist":true,"orderNo":120}
+    {"key":"description","description":"文章目标与简要说明"},
+    {"key":"background","label":"创作背景"},
+    {"key":"targetAudience","label":"目标读者"},
+    {"key":"requirements","label":"文章要求"},
+    {"key":"constraints"},
+    {"key":"keyFacts"},
+    {"key":"keyMessages","label":"核心观点"},
+    {"key":"styleGuidance","label":"文风要求"},
+    {"key":"successCriteria"},
+    {"key":"deliveryRequirements"},
+    {"key":"locale"},
+    {"key":"additionalContext"}
   ],"documents":[
     {"key":"brief","role":"brief","label":"项目简报","referenceType":"PROJECT_DOCUMENT","aiAssist":true,"minCount":0,"maxCount":1,"orderNo":10},
     {"key":"references","role":"source","label":"来源资料","referenceType":"EXTERNAL_REFERENCE","minCount":0,"maxCount":20,"orderNo":20}
@@ -365,22 +362,22 @@ VALUES
  '{"sets":[{"setTemplateKey":"package","allowedSlotTemplateKeys":["page","copy"],"allowedCustomObjectTypes":["image_deliverable","copy_deliverable"],"defaultUserAddedContractRole":"OPTIONAL","completionMode":"ALL_REQUIRED","reviewMode":"PROJECT","publicationPolicy":"OPTIONAL"}]}'::jsonb,
  '{"reviewRequired":true,"publicationPolicy":"OPTIONAL","autoActionKeys":[],"confirmationGateKeys":["pagePlan.adopt","project.archive"]}'::jsonb,
  '{"fields":[
-    {"key":"description","label":"主推产品 / 服务","description":"本次宣传的产品或服务，可多项，每项一行：名称 + 一句话介绍","valueType":"TEXTAREA","required":true,"aiAssist":true,"orderNo":10},
-    {"key":"targetAudience","label":"目标客户","description":"谁会买、在什么场景下需要","valueType":"TEXTAREA","required":true,"aiAssist":true,"orderNo":20},
-    {"key":"keyMessages","label":"核心卖点","description":"每行一项，页面标题与要点从这里提炼","valueType":"STRING_LIST","required":true,"aiAssist":true,"orderNo":30},
-    {"key":"keyFacts","label":"价格与关键事实","description":"价格、周期、资质、案例数据等必须准确的事实，每行一项；AI 只从品牌资料、项目资料或你填写的内容中摘录，未提供的事实不会出现在页面中","valueType":"STRING_LIST","aiAssist":true,"orderNo":40},
-    {"key":"requirements","label":"页面要求","description":"每行一项，如：需要案例页、需要交易须知、不要价格","valueType":"STRING_LIST","aiAssist":true,"affectsStructure":true,"orderNo":50},
-    {"key":"additionalContext","label":"行动引导","description":"咨询方式与 CTA，如：私信咨询、预约演示、点击购买","valueType":"TEXTAREA","aiAssist":true,"orderNo":60},
-    {"key":"styleGuidance","label":"风格补充","description":"在所选风格之外的视觉要求","valueType":"TEXTAREA","aiAssist":true,"orderNo":70},
-    {"key":"deliveryRequirements","label":"宣传设置","description":"宣传场景与视觉风格；风格优先取品牌资料中的默认风格，未选品牌时使用该模板的首个内置风格","valueType":"JSON","affectsStructure":true,"orderNo":80,"validation":{"selects":[
+    {"key":"description","label":"主推产品 / 服务","description":"本次宣传的产品或服务，可多项，每项一行：名称 + 一句话介绍"},
+    {"key":"targetAudience","label":"目标客户","description":"谁会买、在什么场景下需要","required":true,"orderNo":20},
+    {"key":"keyMessages","label":"核心卖点","description":"每行一项，页面标题与要点从这里提炼","required":true,"orderNo":30},
+    {"key":"keyFacts","label":"价格与关键事实","description":"价格、周期、资质、案例数据等必须准确的事实，每行一项；AI 只从品牌资料、项目资料或你填写的内容中摘录，未提供的事实不会出现在页面中","orderNo":40},
+    {"key":"requirements","label":"页面要求","description":"每行一项，如：需要案例页、需要交易须知、不要价格","orderNo":50},
+    {"key":"additionalContext","label":"行动引导","description":"咨询方式与 CTA，如：私信咨询、预约演示、点击购买","orderNo":60},
+    {"key":"styleGuidance","label":"风格补充","description":"在所选风格之外的视觉要求","orderNo":70},
+    {"key":"deliveryRequirements","label":"宣传设置","description":"宣传场景与视觉风格；风格优先取品牌资料中的默认风格，未选品牌时默认使用暗黑科技紫","aiAssist":false,"orderNo":80,"validation":{"selects":[
       {"key":"scenario","label":"宣传场景","default":"xiaohongshu_lead","options":[
         {"value":"xiaohongshu_lead","label":"小红书获客"},
         {"value":"taobao_main","label":"淘宝主图"},
         {"value":"case_collection","label":"案例合集"},
         {"value":"full_intro","label":"完整介绍"}]},
-      {"key":"styleSnippetId","label":"视觉风格","source":"STYLE_SNIPPET","brandRuleKey":"defaultStyleSnippetId"}]}},
-    {"key":"constraints","label":"限制条件","valueType":"STRING_LIST","aiAssist":true,"orderNo":90},
-    {"key":"locale","label":"语言地区","valueType":"TEXT","orderNo":100}
+      {"key":"styleSnippetId","label":"视觉风格","source":"STYLE_SNIPPET","brandRuleKey":"defaultStyleSnippetId","default":"promo-dark-tech-purple"}]}},
+    {"key":"constraints","orderNo":90},
+    {"key":"locale","orderNo":100}
   ],"documents":[
     {"key":"brief","role":"brief","label":"项目简报","referenceType":"PROJECT_DOCUMENT","aiAssist":true,"minCount":0,"maxCount":1,"orderNo":10},
     {"key":"references","role":"reference","label":"产品服务资料","referenceType":"EXTERNAL_REFERENCE","minCount":0,"maxCount":10,"orderNo":20}
@@ -446,6 +443,7 @@ ON CONFLICT DO NOTHING;
 -- ============================================================
 -- 内置创作片段
 -- owner_id 为空表示平台内置，只读；is_public=true 允许所有创作者复用。
+-- project_type_code 为空表示各模板共享；风格类片段供声明 STYLE_SNIPPET 下拉的视觉类模板选择。
 -- ============================================================
 
 INSERT INTO aigc_snippet
@@ -483,16 +481,16 @@ CROSS JOIN (VALUES
      NULL::varchar),
     ('promo-dark-tech-purple', '暗黑科技紫', '风格',
      '纯黑到深紫渐变背景，霓虹紫描边的半透明玻璃卡片，3D 紫色图标插画置于发光圆台上，白色粗体中文大标题配紫色渐变强调字，信息分区清晰，科技感强',
-     'service_promo'::varchar),
+     NULL::varchar),
     ('promo-deep-blue-tech', '深蓝科技光效', '风格',
      '深蓝色背景配蓝色粒子光线与网络连线，发光芯片或立体字主视觉，白色粗体大标题，圆角半透明信息卡片，蓝紫光效点缀，商务科技氛围',
-     'service_promo'::varchar),
+     NULL::varchar),
     ('promo-light-clean-card', '浅色清爽卡片', '风格',
      '浅灰蓝或淡蓝白背景，白色圆角卡片带柔和投影，彩色扁平小图标，深蓝色粗体标题，少量蓝色强调字，留白充足，亲和易读',
-     'service_promo'::varchar),
+     NULL::varchar),
     ('promo-minimal-business', '蓝白极简商务', '风格',
      '浅灰白背景，细线分隔与小号英文章节标签，深色细体大标题，2×2 或列表式白色卡片，配色克制，杂志式极简排版',
-     'service_promo'::varchar)
+     NULL::varchar)
 ) AS seed(builtin_code, name, category, content, project_type_code)
 WHERE organization.deleted = FALSE
 ON CONFLICT (org_id, builtin_code) WHERE deleted = FALSE AND builtin_code IS NOT NULL

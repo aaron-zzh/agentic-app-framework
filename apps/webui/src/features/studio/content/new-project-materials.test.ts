@@ -15,7 +15,8 @@ import {
   hasStructuredMaterials,
   materialSourceKey,
   pickDefaultStyleSnippetId,
-  resolveCreatedDocumentSlot
+  resolveCreatedDocumentSlot,
+  visibleStyleSnippets
 } from "./new-project-materials"
 
 const NO_SOURCES = { documentVersionIds: [], documentIds: [] }
@@ -185,19 +186,40 @@ describe("deriveProjectNameFromDescription", () => {
   })
 })
 
-describe("pickDefaultStyleSnippetId", () => {
+describe("visibleStyleSnippets", () => {
   const snippets = [
-    { id: 1, projectTypeCode: "short_video" },
-    { id: 2, projectTypeCode: "service_promo" },
-    { id: 3, projectTypeCode: "service_promo" }
+    { id: 5, projectTypeCode: "service_promo", builtin: false, builtinCode: null },
+    { id: 1, projectTypeCode: null, builtin: true, builtinCode: "cinematic-lighting" },
+    { id: 2, projectTypeCode: "short_video", builtin: true, builtinCode: "video-a" },
+    { id: 3, projectTypeCode: "service_promo", builtin: true, builtinCode: "promo-a" },
+    { id: 4, projectTypeCode: undefined, builtin: false, builtinCode: null }
   ]
 
-  it("Given 存在匹配类型的片段 When 选择 Then 返回第一条的 id", () => {
-    expect(pickDefaultStyleSnippetId(snippets, "service_promo")).toBe(2)
+  it("Given 共享与多类型片段 When 过滤 Then 保留共享与当前类型，按同类型、内置、id 排序", () => {
+    expect(visibleStyleSnippets(snippets, "service_promo").map((snippet) => snippet.id)).toEqual([
+      3, 5, 1, 4
+    ])
   })
 
-  it("Given 无匹配或未选类型 When 选择 Then 返回 undefined", () => {
-    expect(pickDefaultStyleSnippetId(snippets, "comic")).toBeUndefined()
+  it("Given 未选类型 When 过滤 Then 只保留共享片段", () => {
+    expect(visibleStyleSnippets(snippets, "").map((snippet) => snippet.id)).toEqual([1, 4])
+  })
+})
+
+describe("pickDefaultStyleSnippetId", () => {
+  const snippets = [
+    { id: 1, projectTypeCode: null, builtin: true, builtinCode: "cinematic-lighting" },
+    { id: 2, projectTypeCode: null, builtin: true, builtinCode: "promo-dark-tech-purple" },
+    { id: 3, projectTypeCode: null, builtin: false, builtinCode: null }
+  ]
+
+  it("Given 下拉声明内置编码 When 选择 Then 返回命中片段的 id", () => {
+    expect(pickDefaultStyleSnippetId(snippets, "promo-dark-tech-purple")).toBe(2)
+  })
+
+  it("Given 编码未命中或未声明 When 选择 Then 返回 undefined（不使用风格）", () => {
+    expect(pickDefaultStyleSnippetId(snippets, "missing")).toBeUndefined()
+    expect(pickDefaultStyleSnippetId(snippets, undefined)).toBeUndefined()
     expect(pickDefaultStyleSnippetId(snippets, "")).toBeUndefined()
   })
 })

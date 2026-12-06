@@ -5,7 +5,12 @@
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { AigcProject, AigcProjectObject, AigcReview } from "@/lib/api/rest/ai/aigc"
+import type {
+  AigcProject,
+  AigcProjectConfigSnapshot,
+  AigcProjectObject,
+  AigcReview
+} from "@/lib/api/rest/ai/aigc"
 
 function mutation() {
   return { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }
@@ -13,6 +18,7 @@ function mutation() {
 
 const state = vi.hoisted(() => ({
   reviews: [] as AigcReview[],
+  configuration: null as Pick<AigcProjectConfigSnapshot, "snapshot"> | null,
   works: [] as Array<{ deliverableSetObjectId: number; manifestObjectVersionId: number }>,
   calls: [] as string[],
   evaluate: { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false },
@@ -28,6 +34,7 @@ const state = vi.hoisted(() => ({
 vi.mock("@/lib/api/rest/ai/aigc", () => ({
   useAigcReviews: () => ({ data: state.reviews }),
   useAigcCompletionEvidence: () => ({ data: undefined }),
+  useAigcProjectConfiguration: () => ({ data: state.configuration, isSuccess: true }),
   useAigcWorks: () => ({ data: { list: state.works } }),
   useEvaluateAigcDeliverableSet: () => state.evaluate,
   useFreezeAigcDeliverableSet: () => state.freeze,
@@ -47,12 +54,31 @@ import { DeliveryWorkflowPanel } from "./DeliveryWorkflowPanel"
 const deliverableSet = {
   id: 12,
   objectType: "deliverable_set",
+  blueprintTemplateKey: "deliverableSet",
   adoptedVersionId: 31,
   stableKey: "deliverable-set"
 } as AigcProjectObject
 
 function project(status: AigcProject["status"]): AigcProject {
   return { id: 7, status, graphRevision: 4, version: 2 } as AigcProject
+}
+
+/** 冻结快照：reviewRequired 决定交付包是否需要审核。 */
+function reviewSnapshot(reviewRequired: boolean): Pick<AigcProjectConfigSnapshot, "snapshot"> {
+  return {
+    snapshot: {
+      slotTemplates: [],
+      processPolicy: { reviewRequired, publicationPolicy: "NONE", confirmationGateKeys: [] },
+      deliverableSets: [
+        {
+          setTemplateKey: "deliverableSet",
+          completionMode: "ALL_REQUIRED",
+          reviewMode: reviewRequired ? "PROJECT" : "NONE",
+          publicationPolicy: "NONE"
+        }
+      ]
+    }
+  }
 }
 
 const denied = {
@@ -80,6 +106,7 @@ function openStepOperations() {
 describe("DeliveryWorkflowPanel capability gates", () => {
   beforeEach(() => {
     state.reviews = []
+    state.configuration = reviewSnapshot(true)
     state.works = []
     state.calls = []
     for (const item of [
@@ -200,6 +227,7 @@ describe("DeliveryWorkflowPanel capability gates", () => {
 describe("DeliveryWorkflowPanel 一键完成交付", () => {
   beforeEach(() => {
     state.reviews = []
+    state.configuration = reviewSnapshot(true)
     state.works = []
     state.calls = []
     for (const item of [
@@ -358,5 +386,105 @@ describe("DeliveryWorkflowPanel 一键完成交付", () => {
       expect.objectContaining({ manifestObjectVersionId: 31 })
     )
     expect(state.evaluate.mutateAsync).not.toHaveBeenCalled()
+  })
+
+  it("Given 免审快照 When 点击完成交付 Then 只评估、冻结、收录并完成，无需审核权限", async () => {
+    state.configuration = reviewSnapshot(false)
+    state.evaluate.mutateAsync.mockImplementation(
+      record("evaluate", {
+        complete: true,
+        graphRevision: 4,
+        evidenceHash: "hash-9",
+        blockers: [],
+        includedProjectObjectIds: [12]
+      })
+    )
+    state.freeze.mutateAsync.mockImplementation(record("freeze", { id: 40 }))
+    state.collect.mutateAsync.mockImplementation(record("collect", { id: 1 }))
+    state.lifecycle.mutateAsync.mockImplementation(record("complete", { id: 7 }))
+
+    render(
+      <DeliveryWorkflowPanel
+        project={project("ADOPTING")}
+        objects={[deliverableSet]}
+        {...granted}
+        canSubmitReview={false}
+        canDecideReview={false}
+      />
+    )
+    expect(
+      screen.getByText("依次评估证据 → 冻结交付清单 → 收录作品 → 完成项目")
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: /完成交付/ }))
+
+    await waitFor(() => expect(state.lifecycle.mutateAsync).toHaveBeenCalledOnce())
+    expect(state.calls).toEqual(["evaluate", "freeze", "collect", "complete"])
+    expect(state.submit.mutateAsync).not.toHaveBeenCalled()
+    expect(state.approve.mutateAsync).not.toHaveBeenCalled()
+    expect(state.collect.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ manifestObjectVersionId: 40 })
+    )
+  })
+
+  it("Given 免审快照 When 展开分步操作 Then 冻结按钮为冻结并进入交付且无提交审核", () => {
+    state.configuration = reviewSnapshot(false)
+    render(
+      <DeliveryWorkflowPanel
+        project={project("CREATING")}
+        objects={[deliverableSet]}
+        {...granted}
+      />
+    )
+    openStepOperations()
+    expect(screen.getByRole("button", { name: /冻结并进入交付/ })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /提交 Review/ })).not.toBeInTheDocument()
+  })
+
+  it("Given 已采用的可选对象 When 评估 Then 默认纳入；取消勾选后不再纳入", async () => {
+    const adoptedOptional = {
+      id: 21,
+      parentId: 12,
+      contractRole: "OPTIONAL",
+      adoptedVersionId: 88,
+      stableKey: "imageHighlight",
+      title: "合成海报"
+    } as AigcProjectObject
+    const pendingOptional = {
+      id: 22,
+      parentId: 12,
+      contractRole: "OPTIONAL",
+      adoptedVersionId: null,
+      stableKey: "voiceover",
+      title: "配音"
+    } as AigcProjectObject
+    state.evaluate.mutateAsync.mockResolvedValue({
+      complete: false,
+      graphRevision: 4,
+      evidenceHash: "hash-9",
+      blockers: ["x"],
+      includedProjectObjectIds: []
+    })
+
+    render(
+      <DeliveryWorkflowPanel
+        project={project("ADOPTING")}
+        objects={[deliverableSet, adoptedOptional, pendingOptional]}
+        {...granted}
+      />
+    )
+    fireEvent.click(screen.getByRole("button", { name: /完成交付/ }))
+    await waitFor(() =>
+      expect(state.evaluate.mutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ includedOptionalObjectIds: [21] })
+      )
+    )
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /合成海报/ }))
+    fireEvent.click(screen.getByRole("button", { name: /完成交付/ }))
+    await waitFor(() =>
+      expect(state.evaluate.mutateAsync).toHaveBeenLastCalledWith(
+        expect.objectContaining({ includedOptionalObjectIds: [] })
+      )
+    )
   })
 })
