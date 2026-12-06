@@ -259,7 +259,7 @@ public class AigcCatalogBlueprintCompiler {
                                         text(item, "targetTemplateKey"),
                                         stringList(item.get("dependencyTemplateKeys")),
                                         stringList(item.get("requiredContextKeys")),
-                                        defaultText(item, "confirmationPolicy", "NONE"),
+                                        defaultText(item, "confirmationPolicy", "OPTIONAL"),
                                         bool(item.get("isDefault")),
                                         json(item.get("inputPreset"))))
                 .toList();

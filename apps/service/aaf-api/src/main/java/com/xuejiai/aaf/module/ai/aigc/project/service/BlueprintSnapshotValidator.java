@@ -14,6 +14,7 @@ import com.xuejiai.aaf.common.exception.BusinessException;
 import com.xuejiai.aaf.common.exception.GlobalErrorCode;
 import com.xuejiai.aaf.common.util.JsonUtils;
 import com.xuejiai.aaf.module.ai.aigc.AigcCanonicalRequest;
+import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcConfirmationGateKeys;
 import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcResolvedObjectSpec;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcProjectBlueprintSnapshotPayload;
 import com.xuejiai.aaf.module.ai.aigc.project.api.AigcProjectRelationSemantics;
@@ -159,7 +160,7 @@ public class BlueprintSnapshotValidator {
         validateProjectInitialization(snapshot.projectInitialization());
         validateActions(snapshot, objectsByKey);
         validateDeliverableSets(snapshot, objectsByKey);
-        validateProcessPolicy(snapshot);
+        validateProcessPolicy(snapshot, objectsByKey);
     }
 
     private void validateProjectInitialization(
@@ -184,10 +185,8 @@ public class BlueprintSnapshotValidator {
     private void validateActions(
             AigcProjectBlueprintSnapshotPayload snapshot,
             Map<String, AigcResolvedObjectSpec> objectsByKey) {
-        var templates =
-                objectsByKey.values().stream()
-                        .map(AigcResolvedObjectSpec::blueprintTemplateKey)
-                        .collect(java.util.stream.Collectors.toSet());
+        // 动作目标与依赖按模板校验：槽位模板实例数可以为 0（如默认不建的配音、渠道未激活的视频）
+        var templates = templateKeys(snapshot, objectsByKey);
         var contextKeys = new LinkedHashSet<String>();
         snapshot.projectInitialization().fields().stream()
                 .map(
@@ -270,19 +269,23 @@ public class BlueprintSnapshotValidator {
                                         java.util.function.Function.identity(),
                                         (left, ignored) -> left));
         var setKeys = new LinkedHashSet<String>();
+        // 根必须有实例；成员槽位与动作一样按模板校验，允许实例数为 0
+        var templateKeys = templateKeys(snapshot, objectsByKey);
         for (var deliverableSet : snapshot.deliverableSets()) {
             var root = templates.get(deliverableSet.setTemplateKey());
             if (root == null
                     || !"COMPOSITE_MANIFEST".equals(root.outputContract())
                     || !setKeys.add(deliverableSet.setTemplateKey())
-                    || !templates.keySet().containsAll(deliverableSet.allowedSlotTemplateKeys())) {
+                    || !templateKeys.containsAll(deliverableSet.allowedSlotTemplateKeys())) {
                 throw new BusinessException(
                         GlobalErrorCode.BAD_REQUEST, "BlueprintSnapshot DeliverableSet 根或槽位非法");
             }
         }
     }
 
-    private void validateProcessPolicy(AigcProjectBlueprintSnapshotPayload snapshot) {
+    private void validateProcessPolicy(
+            AigcProjectBlueprintSnapshotPayload snapshot,
+            Map<String, AigcResolvedObjectSpec> objectsByKey) {
         var actionKeys =
                 snapshot.actions().stream()
                         .map(
@@ -290,11 +293,41 @@ public class BlueprintSnapshotValidator {
                                                 .AigcBlueprintActionSpec
                                         ::actionKey)
                         .collect(java.util.stream.Collectors.toSet());
-        if (!actionKeys.containsAll(snapshot.processPolicy().autoActionKeys())
-                || !actionKeys.containsAll(snapshot.processPolicy().confirmationGateKeys())) {
+        if (!actionKeys.containsAll(snapshot.processPolicy().autoActionKeys())) {
             throw new BusinessException(
-                    GlobalErrorCode.BAD_REQUEST, "BlueprintSnapshot ProcessPolicy 引用了未知动作");
+                    GlobalErrorCode.BAD_REQUEST, "BlueprintSnapshot autoActionKeys 引用了未知动作");
         }
+        var templates = templateKeys(snapshot, objectsByKey);
+        var unknownGates =
+                snapshot.processPolicy().confirmationGateKeys().stream()
+                        .filter(
+                                key ->
+                                        !AigcConfirmationGateKeys.isValid(
+                                                key, actionKeys, templates))
+                        .toList();
+        if (!unknownGates.isEmpty()) {
+            throw new BusinessException(
+                    GlobalErrorCode.BAD_REQUEST,
+                    "BlueprintSnapshot confirmationGateKeys 不在门键词汇内: " + unknownGates);
+        }
+    }
+
+    /** 快照可引用的槽位模板键：目录快照冻结的 slotTemplates 与对象实例所属模板（助手快照无 slotTemplates）。 */
+    private Set<String> templateKeys(
+            AigcProjectBlueprintSnapshotPayload snapshot,
+            Map<String, AigcResolvedObjectSpec> objectsByKey) {
+        var templates = new LinkedHashSet<String>();
+        snapshot.slotTemplates().stream()
+                .map(
+                        com.xuejiai.aaf.module.ai.aigc.configuration.api
+                                        .AigcBlueprintSlotTemplateSpec
+                                ::templateKey)
+                .forEach(templates::add);
+        objectsByKey.values().stream()
+                .map(AigcResolvedObjectSpec::blueprintTemplateKey)
+                .filter(Objects::nonNull)
+                .forEach(templates::add);
+        return templates;
     }
 
     /** 计算 BlueprintSnapshot 的 canonical SHA-256 摘要，供 insert-only 校验和重放比对使用。 */

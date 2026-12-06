@@ -92,6 +92,15 @@ class AigcActionCommandServiceTest extends BaseMockitoUnitTest {
         lenient().when(operatorContext.currentOwnerId()).thenReturn(Optional.of(7L));
         lenient().when(projectApi.requireProject(1L)).thenReturn(project());
         lenient()
+                .when(projectApi.declaredActionObjectTypes(1L))
+                .thenReturn(
+                        Map.of(
+                                "video.generate", List.of("video_deliverable"),
+                                "image.generate", List.of("image_deliverable")));
+        lenient()
+                .when(bindingResolver.resolveOptional(any(), any()))
+                .thenAnswer(invocation -> Optional.of(toolBinding(invocation.getArgument(1))));
+        lenient()
                 .when(projectApi.readiness(any(), any()))
                 .thenReturn(
                         List.of(
@@ -159,6 +168,65 @@ class AigcActionCommandServiceTest extends BaseMockitoUnitTest {
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("不适用于对象类型 image_deliverable");
         verify(bindingResolver, never()).resolve(any(), any());
+    }
+
+    @Test
+    @DisplayName("Given 快照声明合成海报与文案动作 When 列出动作 Then 返回快照中的 Tool 动作与项目封面并按槽位推导对象类型")
+    void should_list_declared_tool_actions_when_snapshot_declares_actions() {
+        // mock 方法
+        var declared = new java.util.LinkedHashMap<String, List<String>>();
+        declared.put("image.generate", List.of("image_deliverable"));
+        declared.put("image.highlight_generate", List.of("image_deliverable"));
+        declared.put("copy.generate", List.of("copy_deliverable"));
+        when(projectApi.declaredActionObjectTypes(1L)).thenReturn(declared);
+        var copyBinding = toolBinding("copy.generate");
+        copyBinding.setTargetType("agent");
+        when(bindingResolver.resolveOptional(
+                        any(), org.mockito.ArgumentMatchers.eq("copy.generate")))
+                .thenReturn(Optional.of(copyBinding));
+
+        // 调用
+        var options = service.listActions(1L);
+
+        // 断言
+        assertThat(options)
+                .extracting(option -> option.actionKey())
+                .containsExactly(
+                        "image.generate", "image.highlight_generate", "project.cover.generate");
+        assertThat(options.get(1).applicableObjectTypes()).containsExactly("image_deliverable");
+        assertThat(options.get(2).applicableObjectTypes()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Given 动作绑定非 Tool 目标 When 提交 Then 登记 submission 前拒绝")
+    void should_reject_before_recording_when_binding_is_not_tool() {
+        // mock 方法
+        var agentBinding = toolBinding("copy.generate");
+        agentBinding.setTargetType("agent");
+        when(bindingResolver.resolveOptional(
+                        any(), org.mockito.ArgumentMatchers.eq("copy.generate")))
+                .thenReturn(Optional.of(agentBinding));
+        var command =
+                new AigcActionCommand(
+                        1L,
+                        11L,
+                        "copy.generate",
+                        "生成文案",
+                        null,
+                        Map.of(),
+                        List.of(),
+                        List.of(11L),
+                        1,
+                        1L,
+                        true,
+                        "idem-copy",
+                        null);
+
+        // 调用 + 断言
+        assertThatThrownBy(() -> service.submit(command))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("未绑定允许的 Tool target");
+        verify(submissionService, never()).record(any());
     }
 
     @Test
@@ -403,6 +471,17 @@ class AigcActionCommandServiceTest extends BaseMockitoUnitTest {
         run.setTargetGraphRevision(1L);
         run.setVersion(1);
         return run;
+    }
+
+    private AigcExecutionBinding toolBinding(String actionKey) {
+        var binding = new AigcExecutionBinding();
+        binding.setId(90L);
+        binding.setActionKey(actionKey);
+        binding.setTargetType("tool");
+        binding.setTargetRef("aigc." + actionKey);
+        binding.setConfirmationRequired(true);
+        binding.setEstimatedCredits(BigDecimal.TEN);
+        return binding;
     }
 
     private AigcProjectView project() {

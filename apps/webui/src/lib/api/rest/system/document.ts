@@ -109,7 +109,7 @@ export const documentApi = {
     backendApi.get<DocSearchResult[]>(`${BASE}/search?q=${encodeURIComponent(q)}`)
 }
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 
 export const docKeys = {
   list: ["docs", "list"] as const,
@@ -137,6 +137,17 @@ export function useDocument(id: number | null) {
     queryKey: docKeys.detail(id as number),
     queryFn: () => documentApi.get(id as number),
     enabled: id != null && id > 0
+  })
+}
+
+/** 批量读取文档详情（含当前版本 id），与 useDocument 共用缓存；结果顺序与 ids 一致。 */
+export function useDocuments(ids: number[]) {
+  return useQueries({
+    queries: ids.map((id) => ({
+      queryKey: docKeys.detail(id),
+      queryFn: () => documentApi.get(id),
+      enabled: id > 0
+    }))
   })
 }
 

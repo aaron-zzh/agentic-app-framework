@@ -19,6 +19,7 @@ import java.util.stream.Stream;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.xuejiai.aaf.common.exception.BusinessException;
@@ -79,6 +80,7 @@ public class AigcProjectDeliveryService {
                     AigcProjectLifecycle.EXECUTING,
                     AigcProjectLifecycle.ADOPTING);
     private static final Set<String> ACTIVE_REVIEW_STATUSES = Set.of("PENDING", "APPROVED");
+    private static final String AUTO_DEFAULT_MODE = "AUTO_DEFAULT";
 
     private final AigcProjectRepository projectRepository;
     private final AigcProjectObjectRepository objectRepository;
@@ -344,22 +346,47 @@ public class AigcProjectDeliveryService {
         if (!"candidate".equals(desired.getStatus())) {
             throw badRequest("只有候选版本可以采用");
         }
+        var reason = normalizedReason(command.reason());
         if (object.getAdoptedVersionId() != null) {
-            if (!command.confirmedReplacement()) {
-                throw badRequest("替换已采用版本必须显式确认");
+            var current =
+                    requireVersion(project.getId(), object.getId(), object.getAdoptedVersionId());
+            if (AUTO_DEFAULT_MODE.equals(current.getDecisionMode())) {
+                // 默认采用版本可直接替换，无需显式确认与原因
+                if (command.reason() == null || command.reason().isBlank()) {
+                    reason = "替换默认采用版本";
+                }
+            } else {
+                if (!command.confirmedReplacement()) {
+                    throw badRequest("替换已采用版本必须显式确认");
+                }
+                requireText(command.reason(), "替换已采用版本必须填写原因");
             }
-            requireText(command.reason(), "替换已采用版本必须填写原因");
         }
         desired.setIdempotencyKey(command.idempotencyKey());
         desired.setRequestHash(requestHash);
-        adoptInternal(
-                project,
-                object,
-                desired,
-                object.getAdoptedVersionId(),
-                "MANUAL",
-                normalizedReason(command.reason()));
+        adoptInternal(project, object, desired, object.getAdoptedVersionId(), "MANUAL", reason);
         return toVersionView(desired);
+    }
+
+    /**
+     * 蓝图槽位未设 {@code <templateKey>.adopt} 确认门时默认采用首个候选。
+     *
+     * <p>独立事务执行，调用方须在候选登记事务提交后调用；对象已有采用版本、版本非候选或项目只读时跳过。
+     *
+     * @return 是否完成默认采用
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean autoAdoptDefault(Long projectId, Long objectId, Long versionId) {
+        var project = requireLockedProject(projectId);
+        var object = requireObject(project.getId(), objectId, true);
+        var version = requireVersion(project.getId(), object.getId(), versionId);
+        if (object.getAdoptedVersionId() != null
+                || !"candidate".equals(version.getStatus())
+                || !CONTENT_WRITABLE.contains(project.getStatus())) {
+            return false;
+        }
+        adoptInternal(project, object, version, null, AUTO_DEFAULT_MODE, "按蓝图策略默认采用首个候选");
+        return true;
     }
 
     @Transactional

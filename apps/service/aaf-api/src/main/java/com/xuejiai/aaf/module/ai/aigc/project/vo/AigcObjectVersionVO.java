@@ -16,6 +16,7 @@ public record AigcObjectVersionVO(
         Long executionRunId,
         String summary,
         LocalDateTime adoptedTime,
+        String decisionMode,
         Long supersededByVersionId,
         LocalDateTime createTime) {
 

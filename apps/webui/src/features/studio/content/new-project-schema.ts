@@ -12,10 +12,12 @@ import type {
   AigcProjectInitializationField,
   AigcProjectInitializationFieldKey
 } from "@/lib/api/rest/ai/aigc"
+import { deriveProjectNameFromDescription } from "./new-project-materials"
 
 export const newProjectSchema = z
   .object({
-    name: schemaUtils.requiredText({ error: "请输入项目名称", max: 200 }),
+    // 名称可为空：提交时由项目简介首行派生，二者都为空才报错（见 superRefine）。
+    name: z.string().max(200),
     projectTypeCode: schemaUtils.requiredText({ error: "请选择项目类型" }),
     structureSource: z.enum(["CATALOG", "ASSISTANT_GENERATED"]),
     blueprintVersionId: z.number({ error: "请选择蓝图模板" }).int().min(0).optional(),
@@ -49,6 +51,13 @@ export const newProjectSchema = z
     additionalContext: z.string().optional()
   })
   .superRefine((values, context) => {
+    if (!values.name.trim() && !deriveProjectNameFromDescription(values.description)) {
+      context.addIssue({
+        code: "custom",
+        path: ["name"],
+        message: "请输入项目名称"
+      })
+    }
     if (
       values.structureSource === "CATALOG" &&
       (!Number.isInteger(values.blueprintVersionId) || (values.blueprintVersionId ?? 0) < 1)

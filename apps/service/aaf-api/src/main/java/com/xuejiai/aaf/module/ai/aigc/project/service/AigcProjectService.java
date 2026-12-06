@@ -947,6 +947,36 @@ public class AigcProjectService
     }
 
     @Override
+    public Map<String, List<String>> declaredActionObjectTypes(Long projectId) {
+        var project = requireEntity(projectId);
+        var snapshot =
+                snapshotRepository
+                        .findById(project.getConfigSnapshotId())
+                        .filter(value -> projectId.equals(value.getProjectId()))
+                        .orElseThrow(() -> notFound("项目配置快照不存在"))
+                        .getSnapshot();
+        // 目录快照带 slotTemplates；助手快照没有，按对象实例所属模板补齐
+        var objectTypeByTemplate = new java.util.LinkedHashMap<String, String>();
+        snapshot.slotTemplates()
+                .forEach(
+                        template ->
+                                objectTypeByTemplate.putIfAbsent(
+                                        template.templateKey(), template.objectType()));
+        snapshot.objectSpecs().stream()
+                .filter(object -> object.blueprintTemplateKey() != null)
+                .forEach(
+                        object ->
+                                objectTypeByTemplate.putIfAbsent(
+                                        object.blueprintTemplateKey(), object.objectType()));
+        var result = new java.util.LinkedHashMap<String, List<String>>();
+        for (var action : snapshot.actions()) {
+            var objectType = objectTypeByTemplate.get(action.targetTemplateKey());
+            result.put(action.actionKey(), objectType == null ? List.of() : List.of(objectType));
+        }
+        return java.util.Collections.unmodifiableMap(result);
+    }
+
+    @Override
     public List<String> adoptedSourceDocumentContents(Long projectId, Long objectId) {
         var project = requireEntity(projectId);
         requireObject(projectId, objectId, false);
@@ -3491,6 +3521,7 @@ public class AigcProjectService
                 version.getExecutionRunId(),
                 version.getSummary(),
                 version.getAdoptedTime(),
+                version.getDecisionMode(),
                 version.getSupersededByVersionId(),
                 version.getCreateTime());
     }

@@ -240,13 +240,13 @@ INSERT INTO aigc_project_blueprint
 SELECT seed.code, seed.name, seed.project_type_code, '1.0.0', seed.production_mode,
        seed.description, 'published',
        '{"slotTemplates":[
-          {"templateKey":"concept","stableKeyPattern":"concept","objectType":"creative_concept","displayNamePattern":"创意方向","orderNo":20,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"WORKING_ARTIFACT","outputContract":"DOCUMENT_VERSION"},
+          {"templateKey":"concept","stableKeyPattern":"concept","objectType":"creative_concept","displayNamePattern":"创意方向","orderNo":20,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"WORKING_ARTIFACT","outputContract":"DOCUMENT_VERSION","userInstruction":{"instruction":"先读取项目资料与品牌资料，写出整体创意方向：主题、受众洞察、核心信息与视觉风格。文末输出一个 ```json 代码块，结构为 {\"style\":{\"theme\":\"整组视觉风格\"},\"pages\":[{\"index\":1,\"role\":\"本图作用\",\"headline\":\"图上主标题\",\"subheadline\":\"图上副标题\",\"blocks\":[{\"title\":\"画面内容\",\"items\":[\"画面要点\"]}],\"cta\":\"图上行动引导\"}]}，为每张推广图片逐项给出画面内容与图上文字，项数与项目中推广图片数量一致，index 从 1 开始与图片序号对应；缺少事实依据的项写 \"status\":\"NEEDS_INPUT\" 并在 \"missing\" 中说明缺什么。不得编造价格、数字等事实。"}},
           {"templateKey":"package","stableKeyPattern":"package","objectType":"deliverable_set","displayNamePattern":"交付内容包","orderNo":30,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"DELIVERABLE","outputContract":"COMPOSITE_MANIFEST"},
-          {"templateKey":"image","stableKeyPattern":"deliverables.image.%02d","objectType":"image_deliverable","displayNamePattern":"推广图片 %02d","parentTemplateKey":"package","orderNo":40,"defaultCount":4,"minCount":1,"maxCount":12,"userAddable":true,"userRemovable":true,"defaultContractRole":"REQUIRED","semanticRole":"DELIVERABLE","outputContract":"MEDIA_VERSION"},
+          {"templateKey":"image","stableKeyPattern":"deliverables.image.%02d","objectType":"image_deliverable","displayNamePattern":"推广图片 %02d","parentTemplateKey":"package","orderNo":40,"defaultCount":4,"minCount":1,"maxCount":12,"userAddable":true,"userRemovable":true,"defaultContractRole":"REQUIRED","semanticRole":"DELIVERABLE","outputContract":"MEDIA_VERSION","userInstruction":{"instruction":"生成一张推广图片。画面与图上文字以下方本图内容为准，同组图片保持一致的配色、字体层级与视觉风格。图上中文必须清晰可读，与本图内容逐字一致，不增删文字。"}},
           {"templateKey":"imageHighlight","stableKeyPattern":"deliverables.image.highlight","objectType":"image_deliverable","displayNamePattern":"合成海报图","description":"以推广图片全部实例为参考素材合成的汇总海报，依赖推广图片先完成","parentTemplateKey":"package","orderNo":50,"defaultCount":1,"minCount":0,"maxCount":1,"defaultContractRole":"OPTIONAL","semanticRole":"DELIVERABLE","outputContract":"MEDIA_VERSION","initialPayload":{"layout":"grid","referenceRole":"source"}},
           {"templateKey":"video","stableKeyPattern":"deliverables.video.%02d","objectType":"video_deliverable","displayNamePattern":"推广视频 %02d","parentTemplateKey":"package","orderNo":60,"defaultCount":1,"minCount":0,"maxCount":3,"userAddable":true,"userRemovable":true,"defaultContractRole":"OPTIONAL","semanticRole":"DELIVERABLE","outputContract":"MEDIA_VERSION","activationCondition":{"channelsAny":["douyin","wechat_channels","bilibili"]}},
           {"templateKey":"voiceover","stableKeyPattern":"deliverables.audio.voiceover","objectType":"audio_deliverable","displayNamePattern":"配音音频","description":"按推广文案生成的配音音频，依赖文案先完成","parentTemplateKey":"package","orderNo":70,"defaultCount":0,"minCount":0,"maxCount":2,"userAddable":true,"userRemovable":true,"defaultContractRole":"OPTIONAL","semanticRole":"DELIVERABLE","outputContract":"MEDIA_VERSION"},
-          {"templateKey":"copy","stableKeyPattern":"deliverables.copy","objectType":"copy_deliverable","displayNamePattern":"推广文案","parentTemplateKey":"package","orderNo":80,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"DELIVERABLE","outputContract":"DOCUMENT_VERSION"}
+          {"templateKey":"copy","stableKeyPattern":"deliverables.copy","objectType":"copy_deliverable","displayNamePattern":"推广文案","parentTemplateKey":"package","orderNo":80,"defaultCount":1,"minCount":1,"maxCount":1,"defaultContractRole":"REQUIRED","semanticRole":"DELIVERABLE","outputContract":"DOCUMENT_VERSION","userInstruction":{"instruction":"根据已采用的创意方向撰写推广文案，按投放渠道的格式输出；价格、数字等事实只引用创意方向与项目资料中已有的内容。"}}
         ]}'::jsonb,
        '{"relations":[
           {"sourceTemplateKey":"concept","targetTemplateKey":"package","type":"constrains"},
@@ -255,7 +255,7 @@ SELECT seed.code, seed.name, seed.project_type_code, '1.0.0', seed.production_mo
        '{"actions":[
           {"actionKey":"concept.generate","targetTemplateKey":"concept","isDefault":true},
           {"actionKey":"package.generate","targetTemplateKey":"package","dependencyTemplateKeys":["concept"],"confirmationPolicy":"REQUIRED","isDefault":true},
-          {"actionKey":"image.generate","targetTemplateKey":"image","dependencyTemplateKeys":["concept"],"isDefault":true},
+          {"actionKey":"image.generate","targetTemplateKey":"image","dependencyTemplateKeys":["concept"],"isDefault":true,"inputPreset":{"pagePlanExcerpt":true,"useChannelSize":true}},
           {"actionKey":"image.highlight_generate","targetTemplateKey":"imageHighlight","dependencyTemplateKeys":["concept","image"],"isDefault":true},
           {"actionKey":"video.generate","targetTemplateKey":"video","dependencyTemplateKeys":["concept"],"isDefault":true},
           {"actionKey":"audio.generate","targetTemplateKey":"voiceover","dependencyTemplateKeys":["copy"],"isDefault":true},
@@ -281,14 +281,14 @@ SELECT seed.code, seed.name, seed.project_type_code, '1.0.0', seed.production_mo
           {"key":"references","role":"reference","label":"参考资料","referenceType":"EXTERNAL_REFERENCE","minCount":0,"maxCount":20,"orderNo":20}
         ]}'::jsonb
 FROM (VALUES
-    ('new-product-standard','新品推广标准蓝图','new_product','standard','新品推广默认内容包骨架','["product","sellingPoints","priceOrPromotion","audience"]'::jsonb),
-    ('promotion-standard','活动促销标准蓝图','promotion','standard','活动促销默认内容包骨架','["timeRange","offer","channel","audience"]'::jsonb),
-    ('brand-visual-standard','品牌视觉标准蓝图','brand_visual','standard','品牌视觉默认内容包骨架','["visualElements","preservedElements","style"]'::jsonb),
-    ('store-standard','门店宣传标准蓝图','store','standard','门店宣传默认内容包骨架','["location","services","visitReason","promotion"]'::jsonb),
-    ('social-standard','社媒内容标准蓝图','social','standard','社媒内容默认内容包骨架','["topic","audience","callToAction"]'::jsonb),
-    ('personal-ip-standard','个人 IP 内容标准蓝图','personal_ip','standard','个人 IP 内容默认内容包骨架','["viewpoint","story","channels"]'::jsonb),
-    ('narrative-series-short-drama','系列短剧蓝图','narrative_series','short_drama','系列叙事短剧默认骨架','["story","episodeCount","episodeDuration","style"]'::jsonb)
-) AS seed(code,name,project_type_code,production_mode,description,project_initialization)
+    ('new-product-standard','新品推广标准蓝图','new_product','standard','新品推广默认内容包骨架'),
+    ('promotion-standard','活动促销标准蓝图','promotion','standard','活动促销默认内容包骨架'),
+    ('brand-visual-standard','品牌视觉标准蓝图','brand_visual','standard','品牌视觉默认内容包骨架'),
+    ('store-standard','门店宣传标准蓝图','store','standard','门店宣传默认内容包骨架'),
+    ('social-standard','社媒内容标准蓝图','social','standard','社媒内容默认内容包骨架'),
+    ('personal-ip-standard','个人 IP 内容标准蓝图','personal_ip','standard','个人 IP 内容默认内容包骨架'),
+    ('narrative-series-short-drama','系列短剧蓝图','narrative_series','short_drama','系列叙事短剧默认骨架')
+) AS seed(code,name,project_type_code,production_mode,description)
 ON CONFLICT DO NOTHING;
 
 INSERT INTO aigc_project_blueprint
@@ -358,21 +358,21 @@ VALUES
   ]}'::jsonb,
  '{"actions":[
     {"actionKey":"concept.generate","targetTemplateKey":"pagePlan","isDefault":true},
-    {"actionKey":"image.generate","targetTemplateKey":"page","dependencyTemplateKeys":["pagePlan"],"isDefault":true,"inputPreset":{"imageCount":2,"useChannelSize":true}},
-    {"actionKey":"image.edit","targetTemplateKey":"page","inputPreset":{"useChannelSize":true}},
+    {"actionKey":"image.generate","targetTemplateKey":"page","dependencyTemplateKeys":["pagePlan"],"isDefault":true,"inputPreset":{"imageCount":2,"useChannelSize":true,"pagePlanExcerpt":true}},
+    {"actionKey":"image.edit","targetTemplateKey":"page","inputPreset":{"useChannelSize":true,"pagePlanExcerpt":true}},
     {"actionKey":"copy.generate","targetTemplateKey":"copy","dependencyTemplateKeys":["pagePlan"],"isDefault":true}
   ]}'::jsonb,
  '{"sets":[{"setTemplateKey":"package","allowedSlotTemplateKeys":["page","copy"],"allowedCustomObjectTypes":["image_deliverable","copy_deliverable"],"defaultUserAddedContractRole":"OPTIONAL","completionMode":"ALL_REQUIRED","reviewMode":"PROJECT","publicationPolicy":"OPTIONAL"}]}'::jsonb,
- '{"reviewRequired":true,"publicationPolicy":"OPTIONAL","autoActionKeys":[],"confirmationGateKeys":["concept.adopt","project.archive"]}'::jsonb,
+ '{"reviewRequired":true,"publicationPolicy":"OPTIONAL","autoActionKeys":[],"confirmationGateKeys":["pagePlan.adopt","project.archive"]}'::jsonb,
  '{"fields":[
     {"key":"description","label":"主推产品 / 服务","description":"本次宣传的产品或服务，可多项，每项一行：名称 + 一句话介绍","valueType":"TEXTAREA","required":true,"aiAssist":true,"orderNo":10},
     {"key":"targetAudience","label":"目标客户","description":"谁会买、在什么场景下需要","valueType":"TEXTAREA","required":true,"aiAssist":true,"orderNo":20},
     {"key":"keyMessages","label":"核心卖点","description":"每行一项，页面标题与要点从这里提炼","valueType":"STRING_LIST","required":true,"aiAssist":true,"orderNo":30},
-    {"key":"keyFacts","label":"价格与关键事实","description":"价格、周期、资质、案例数据等必须准确的事实，每行一项；AI 只从品牌资料中摘录，未提供的事实不会出现在页面中","valueType":"STRING_LIST","aiAssist":true,"orderNo":40},
+    {"key":"keyFacts","label":"价格与关键事实","description":"价格、周期、资质、案例数据等必须准确的事实，每行一项；AI 只从品牌资料、项目资料或你填写的内容中摘录，未提供的事实不会出现在页面中","valueType":"STRING_LIST","aiAssist":true,"orderNo":40},
     {"key":"requirements","label":"页面要求","description":"每行一项，如：需要案例页、需要交易须知、不要价格","valueType":"STRING_LIST","aiAssist":true,"affectsStructure":true,"orderNo":50},
     {"key":"additionalContext","label":"行动引导","description":"咨询方式与 CTA，如：私信咨询、预约演示、点击购买","valueType":"TEXTAREA","aiAssist":true,"orderNo":60},
     {"key":"styleGuidance","label":"风格补充","description":"在所选风格之外的视觉要求","valueType":"TEXTAREA","aiAssist":true,"orderNo":70},
-    {"key":"deliveryRequirements","label":"宣传设置","description":"宣传场景与视觉风格；风格默认取品牌资料中的默认风格","valueType":"JSON","affectsStructure":true,"orderNo":80,"validation":{"selects":[
+    {"key":"deliveryRequirements","label":"宣传设置","description":"宣传场景与视觉风格；风格优先取品牌资料中的默认风格，未选品牌时使用该模板的首个内置风格","valueType":"JSON","affectsStructure":true,"orderNo":80,"validation":{"selects":[
       {"key":"scenario","label":"宣传场景","default":"xiaohongshu_lead","options":[
         {"value":"xiaohongshu_lead","label":"小红书获客"},
         {"value":"taobao_main","label":"淘宝主图"},

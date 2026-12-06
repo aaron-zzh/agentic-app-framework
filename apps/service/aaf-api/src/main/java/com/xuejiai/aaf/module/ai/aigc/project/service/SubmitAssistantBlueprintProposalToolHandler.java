@@ -256,8 +256,8 @@ public final class SubmitAssistantBlueprintProposalToolHandler implements Contex
                       "properties": {
                         "reviewRequired": {"type": "boolean"},
                         "publicationPolicy": {"type": "string", "enum": ["NONE", "OPTIONAL", "AT_LEAST_ONE_SUCCESS", "ALL_SELECTED_CHANNELS"]},
-                        "autoActionKeys": {"type": "array", "items": {"type": "string", "minLength": 1}},
-                        "confirmationGateKeys": {"type": "array", "items": {"type": "string", "minLength": 1}}
+                        "autoActionKeys": {"type": "array", "description": "只能引用 actions 中已声明的 actionKey", "items": {"type": "string", "minLength": 1}},
+                        "confirmationGateKeys": {"type": "array", "description": "取值：已声明 actionKey；<对象 blueprintTemplateKey>.adopt（候选须人工确认采用，未设则默认采用首个候选）；<对象 blueprintTemplateKey>.publish；project.archive；project.complete", "items": {"type": "string", "minLength": 1}}
                       }
                     }
                   }

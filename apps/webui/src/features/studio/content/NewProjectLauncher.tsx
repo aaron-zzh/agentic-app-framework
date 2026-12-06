@@ -11,6 +11,7 @@ import {
   Check,
   ChevronRight,
   CircleAlert,
+  FilePlus2,
   ImageIcon,
   LoaderCircle,
   Plus,
@@ -37,6 +38,14 @@ import {
 } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Progress } from "@/components/ui/progress"
@@ -78,12 +87,26 @@ import {
   useReviseAigcProjectCreationDraftGenerationProposal
 } from "@/lib/api/rest/ai/aigc"
 import { useTaskDetails } from "@/lib/api/rest/ai/task"
-import { useDocList, useDocument } from "@/lib/api/rest/system/document"
+import { useCreateDocument, useDocList, useDocuments } from "@/lib/api/rest/system/document"
 import { useEntityAccess } from "@/lib/api/rest/user/permission"
 import { paths } from "@/lib/constants/paths"
 import { useFileUpload } from "@/lib/hooks/use-file-upload"
 import { usePermissionGuard } from "@/lib/hooks/use-permission-guard"
 import { AssistantBlueprintProposalPanel } from "./AssistantBlueprintProposalPanel"
+import {
+  ASSISTANT_REFERENCE_FIELD_KEY,
+  AUTO_FILL_DEBOUNCE_MS,
+  autoFillTriggerKey,
+  buildLauncherDocuments,
+  buildMaterialsInstructionLine,
+  DEFAULT_REFERENCE_MAX_COUNT,
+  decideSubmitAutoFill,
+  deriveProjectNameFromDescription,
+  hasAnyMaterialSource,
+  type MaterialSources,
+  pickDefaultStyleSnippetId,
+  resolveCreatedDocumentSlot
+} from "./new-project-materials"
 import {
   type AigcInitializationResultEntry,
   hasAigcInitializationValue,
@@ -810,7 +833,7 @@ function CreationDraftSuggestionPanel({
         {autoStatus === "running" ? (
           <>
             <LoaderCircle className="size-4 animate-spin text-primary" />
-            <span>正在根据品牌资料填写…</span>
+            <span>正在根据资料填写…</span>
             {task ? (
               <span className="text-muted-foreground text-xs">{taskStatusLabel(task.status)}</span>
             ) : null}
@@ -818,13 +841,13 @@ function CreationDraftSuggestionPanel({
         ) : autoStatus === "done" ? (
           <>
             <Check className="size-4 text-emerald-600" />
-            <span>已根据品牌资料填写空白设置，可继续修改。</span>
+            <span>已根据资料填写空白设置，可继续修改。</span>
             {error ? <span className="text-muted-foreground text-xs">{error}</span> : null}
           </>
         ) : (
           <>
             <CircleAlert className="size-4 text-destructive" />
-            <span>根据品牌资料填写失败{error ? `：${error}` : "。"}</span>
+            <span>根据资料填写失败{error ? `：${error}` : "。"}</span>
             <Button
               type="button"
               variant="outline"
@@ -970,6 +993,7 @@ export function NewProjectLauncher({
   const coverFileId = useId()
   const coverPromptId = useId()
   const referenceDocumentSelectId = useId()
+  const newMaterialId = useId()
   const projectDate = new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit" }).format(
     new Date()
   )
@@ -1012,7 +1036,7 @@ export function NewProjectLauncher({
       additionalContext: ""
     }
   })
-  const { control, watch, setValue, getValues, handleSubmit, formState } = methods
+  const { control, watch, setValue, getValues, setFocus, handleSubmit, formState } = methods
   const nameEditedRef = useRef(false)
   const sourceResolvedTypeRef = useRef<string | null>(null)
   const [coverIdempotencyKey] = useState(createCoverIdempotencyKey)
@@ -1028,7 +1052,13 @@ export function NewProjectLauncher({
   const coverMode = formValues.coverMode
   const coverUpload = formValues.coverUpload
   const coverPrompt = formValues.coverPrompt
-  const [referenceDocumentId, setReferenceDocumentId] = useState("")
+  const [referenceDocumentIds, setReferenceDocumentIds] = useState<number[]>([])
+  const [briefDocument, setBriefDocument] = useState<{ id: number; title: string } | null>(null)
+  const newMaterialOpen = useBoolean(false)
+  const [newMaterialTitle, setNewMaterialTitle] = useState("")
+  const [newMaterialContent, setNewMaterialContent] = useState("")
+  const [newMaterialError, setNewMaterialError] = useState<string | null>(null)
+  const createMaterialDocument = useCreateDocument()
   const [aiSuggestionTargetKeys, setAiSuggestionTargetKeys] = useState<
     AigcProjectInitializationFieldKey[]
   >([])
@@ -1051,14 +1081,13 @@ export function NewProjectLauncher({
     setSelectedAssistantProposal(proposal)
     setCreationProposalError(null)
   }, [])
-  const referenceDocumentIdNumber = Number(referenceDocumentId)
   const { data: referenceDocumentList, isLoading: referenceDocumentListLoading } = useDocList()
-  const { data: referenceDocumentDetail, isFetching: referenceDocumentVersionLoading } =
-    useDocument(
-      Number.isInteger(referenceDocumentIdNumber) && referenceDocumentIdNumber > 0
-        ? referenceDocumentIdNumber
-        : null
-    )
+  const referenceDocumentQueries = useDocuments(referenceDocumentIds)
+  /** 已选参考资料的当前精确版本，顺序与选择顺序一致；仍在读取的项不计入。 */
+  const referenceVersionIds = referenceDocumentQueries.flatMap((query) =>
+    query.data?.currentVersionId ? [query.data.currentVersionId] : []
+  )
+  const referenceVersionsPending = referenceDocumentQueries.some((query) => query.isPending)
 
   const allTypes = (typePage?.list ?? []).filter((type) => type.status === "published")
   const types = mode === "compact" ? allTypes.filter((type) => type.quickEntry) : allTypes
@@ -1115,32 +1144,47 @@ export function NewProjectLauncher({
   const referenceDocumentSpec = selectedBlueprint?.projectInitialization?.documents?.find(
     (document) => document.referenceType === "EXTERNAL_REFERENCE"
   )
+  const briefDocumentSpec =
+    structureSource === "CATALOG"
+      ? selectedBlueprint?.projectInitialization?.documents?.find(
+          (document) => document.referenceType === "PROJECT_DOCUMENT"
+        )
+      : undefined
+  const referenceFieldKey =
+    structureSource === "ASSISTANT_GENERATED"
+      ? ASSISTANT_REFERENCE_FIELD_KEY
+      : referenceDocumentSpec?.key
+  const referenceMaxCount =
+    structureSource === "ASSISTANT_GENERATED"
+      ? DEFAULT_REFERENCE_MAX_COUNT
+      : (referenceDocumentSpec?.maxCount ?? DEFAULT_REFERENCE_MAX_COUNT)
+  const launcherDocuments = buildLauncherDocuments({
+    referenceFieldKey,
+    referenceMaxCount,
+    referenceVersionIds,
+    briefFieldKey: briefDocumentSpec?.key,
+    briefDocumentId: briefDocument?.id
+  })
+  const launcherDocumentsSignature = JSON.stringify(launcherDocuments)
+  /** 实际提交的资料文档；读取补全资料与提交 documents 用同一份。 */
+  const documentMaterialSources: Omit<MaterialSources, "brandProfileVersionId"> = {
+    documentVersionIds: launcherDocuments.flatMap((document) =>
+      document.documentVersionId === undefined ? [] : [document.documentVersionId]
+    ),
+    documentIds: launcherDocuments.flatMap((document) =>
+      document.documentId === undefined ? [] : [document.documentId]
+    )
+  }
+  const referenceSlotsLeft = referenceFieldKey
+    ? Math.max(0, referenceMaxCount - referenceDocumentIds.length)
+    : 0
+  const briefSlotAvailable = briefDocumentSpec !== undefined && briefDocument === null
+  const canCreateMaterial = briefSlotAvailable || referenceSlotsLeft > 0
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 以签名作为 documents 变化信号，避免每次渲染重建数组导致循环写入
   useEffect(() => {
-    if (!referenceDocumentDetail?.currentVersionId) {
-      setValue("documents", [])
-      return
-    }
-    if (structureSource === "ASSISTANT_GENERATED") {
-      setValue("documents", [
-        {
-          fieldKey: "references",
-          documentVersionId: referenceDocumentDetail.currentVersionId
-        }
-      ])
-      return
-    }
-    if (!referenceDocumentSpec) {
-      setValue("documents", [])
-      return
-    }
-    setValue("documents", [
-      {
-        fieldKey: referenceDocumentSpec.key,
-        documentVersionId: referenceDocumentDetail.currentVersionId
-      }
-    ])
-  }, [referenceDocumentDetail, referenceDocumentSpec, setValue, structureSource])
+    setValue("documents", launcherDocuments)
+  }, [launcherDocumentsSignature, setValue])
 
   const slotTemplates = selectedBlueprint?.slotTemplateSpec?.slotTemplates ?? []
   const slotLabelByKey = new Map(
@@ -1255,6 +1299,7 @@ export function NewProjectLauncher({
     projectTypeCode: projectTypeCode || undefined
   })
   const styleSnippets = styleSnippetPage?.list ?? []
+  const styleSnippetSignature = styleSnippets.map((snippet) => snippet.id).join(",")
   /** 用户手动改过的下拉项（`字段键.下拉键`）；品牌默认值不再覆盖这些项。 */
   const touchedSelectKeysRef = useRef(new Set<string>())
   /** 声明了 validation.selects 的字段由下拉默认值与品牌规则填写，不交给 AI 自动补全。 */
@@ -1267,8 +1312,8 @@ export function NewProjectLauncher({
     initializationFields.find((field) => field.key === "deliveryRequirements") ?? {}
   )
 
-  // 下拉默认值：空值用模板 default，品牌 rules[brandRuleKey] 优先；用户改过的项保持不变。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: deliverySelects 每次渲染重建，以蓝图 id 作为其变化信号
+  // 下拉默认值：空值用模板 default（风格下拉无 default 时取当前类型首条风格片段），品牌 rules[brandRuleKey] 优先；用户改过的项保持不变。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: deliverySelects 与 styleSnippets 每次渲染重建，以蓝图 id、片段 id 签名作为其变化信号
   useEffect(() => {
     if (structureSource !== "CATALOG" || deliverySelects.length === 0) return
     const current = toRecordValue(getValues("deliveryRequirements"))
@@ -1277,11 +1322,17 @@ export function NewProjectLauncher({
     for (const select of deliverySelects) {
       if (touchedSelectKeysRef.current.has(`deliveryRequirements.${select.key}`)) continue
       const brandValue = select.brandRuleKey ? brandRules?.[select.brandRuleKey] : undefined
+      // 无品牌规则、无模板默认值的风格下拉，取当前项目类型的第一条风格片段（存为数字，与手动选择一致）。
+      const fallbackValue =
+        select.default ??
+        (select.source === "STYLE_SNIPPET"
+          ? pickDefaultStyleSnippetId(styleSnippets, projectTypeCode)
+          : undefined)
       const value =
         typeof brandValue === "number" || typeof brandValue === "string"
           ? brandValue
           : next[select.key] === undefined
-            ? select.default
+            ? fallbackValue
             : undefined
       if (value !== undefined && next[select.key] !== value) {
         next[select.key] = value
@@ -1289,9 +1340,17 @@ export function NewProjectLauncher({
       }
     }
     if (changed) setValue("deliveryRequirements", next, { shouldValidate: true })
-  }, [selectedBlueprint?.id, brandRules, structureSource, getValues, setValue])
+  }, [
+    selectedBlueprint?.id,
+    brandRules,
+    structureSource,
+    styleSnippetSignature,
+    getValues,
+    setValue
+  ])
 
-  // 选择模板与已发布品牌后自动按品牌资料补全空白 AI 字段；同一（模板, 品牌版本）只触发一次，品牌变化后重新触发。
+  // 资料来源（品牌版本 / 资料文档 / 项目简介）任一变化后防抖触发一次补全空白 AI 字段。
+  // 同一（模板, 品牌版本, 文档集合, 简介内容 hash）组合只自动触发一次；补全只写入仍为空的字段。
   const briefOpen = useBoolean(false)
   const [autoFill, setAutoFill] = useState<{
     triggerKey: string
@@ -1300,33 +1359,74 @@ export function NewProjectLauncher({
   } | null>(null)
   const [autoFillStatus, setAutoFillStatus] = useState<"running" | "done" | "failed" | null>(null)
   const lastAutoFillKeyRef = useRef<string | null>(null)
-  const autoFillTriggerKey =
-    canCreate && structureSource === "CATALOG" && selectedBlueprint && brandVersionId
-      ? `${selectedBlueprint.id}:${brandVersionId}`
+  const autoFillRunSeqRef = useRef(0)
+  /** 补全写入了项目简介时置位：由此引起的 key 变化不再触发新一轮补全。 */
+  const skipNextAutoFillTriggerRef = useRef(false)
+  /** 提交时先运行补全：补全结束后自动继续提交。 */
+  const [submitAfterAutoFill, setSubmitAfterAutoFill] = useState(false)
+  const materialSources: MaterialSources = {
+    ...documentMaterialSources,
+    brandProfileVersionId: brandVersionId
+  }
+  const hasAnySource = hasAnyMaterialSource(materialSources, formValues.description)
+  const autoFillEligible =
+    canCreate && structureSource === "CATALOG" && selectedBlueprint !== undefined
+  const autoFillComboKey =
+    autoFillEligible && selectedBlueprint && !referenceVersionsPending
+      ? autoFillTriggerKey({
+          ...materialSources,
+          blueprintId: selectedBlueprint.id,
+          description: formValues.description
+        })
       : null
   const autoFillCandidateKeys = emptyAiAssistedFieldKeys.filter((key) => !selectFieldKeys.has(key))
+  const canRunAutoFill =
+    autoFillComboKey !== null && autoFillCandidateKeys.length > 0 && autoFillStatus !== "running"
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 仅随（模板, 品牌版本）组合变化触发，候选字段与指令取触发时刻的值
-  useEffect(() => {
-    if (autoFillTriggerKey === null) {
-      setAutoFill(null)
-      setAutoFillStatus(null)
-      return
-    }
-    if (lastAutoFillKeyRef.current === autoFillTriggerKey) return
-    lastAutoFillKeyRef.current = autoFillTriggerKey
-    if (autoFillCandidateKeys.length === 0) {
-      setAutoFill(null)
-      setAutoFillStatus(null)
-      return
-    }
+  /**
+   * 按当前候选字段与资料启动一次补全；force 为显式「一键补全」或提交前补全，忽略组合已补全的记录。
+   * 返回是否真正启动；没有可补全的空字段时只记录组合，不清除上一轮的结果提示。
+   */
+  function startAutoFill(comboKey: string, force: boolean): boolean {
+    if (!force && lastAutoFillKeyRef.current === comboKey) return false
+    lastAutoFillKeyRef.current = comboKey
+    if (autoFillCandidateKeys.length === 0) return false
+    autoFillRunSeqRef.current += 1
     setAutoFill({
-      triggerKey: autoFillTriggerKey,
+      triggerKey: `${comboKey}#${autoFillRunSeqRef.current}`,
       targetKeys: autoFillCandidateKeys,
       instruction: buildCreationDraftInstruction(autoFillCandidateKeys)
     })
     setAutoFillStatus("running")
-  }, [autoFillTriggerKey])
+    return true
+  }
+
+  // 切换为助理规划、无创建权限或无模板时清理补全状态。
+  useEffect(() => {
+    if (autoFillEligible) return
+    setAutoFill(null)
+    setAutoFillStatus(null)
+    setSubmitAfterAutoFill(false)
+  }, [autoFillEligible])
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 仅随资料组合与补全状态变化调度，候选字段与指令取触发时刻的值
+  useEffect(() => {
+    if (autoFillComboKey === null) return
+    if (skipNextAutoFillTriggerRef.current) {
+      skipNextAutoFillTriggerRef.current = false
+      lastAutoFillKeyRef.current = autoFillComboKey
+      return
+    }
+    // 补全进行中先不调度；结束后本 effect 随状态变化重新执行，再按最新组合防抖触发。
+    if (autoFillStatus === "running" || lastAutoFillKeyRef.current === autoFillComboKey) return
+    const timer = setTimeout(() => startAutoFill(autoFillComboKey, false), AUTO_FILL_DEBOUNCE_MS)
+    return () => clearTimeout(timer)
+  }, [autoFillComboKey, autoFillStatus])
+
+  function handleManualAutoFill() {
+    if (autoFillComboKey === null || !hasAnySource) return
+    startAutoFill(autoFillComboKey, true)
+  }
 
   const handleAutoFillSettled = useCallback(
     (status: "done" | "failed") => {
@@ -1336,6 +1436,18 @@ export function NewProjectLauncher({
     [briefOpen.onTrue]
   )
 
+  // 提交前补全结束：成功则自动继续提交（仍缺必填项时由提交逻辑指向字段），失败则提示。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在补全状态推进时续提交，提交函数读取当期表单值
+  useEffect(() => {
+    if (!submitAfterAutoFill || autoFillStatus === "running") return
+    setSubmitAfterAutoFill(false)
+    if (autoFillStatus === "done") {
+      void handleSubmit((values) => submitProject(values, false))()
+    } else if (autoFillStatus === "failed") {
+      setCreationProposalError("根据资料自动补全失败，请在上方重试或手动填写必填项后再创建。")
+    }
+  }, [submitAfterAutoFill, autoFillStatus])
+
   /** 自动补全只写入仍为空的字段，绝不覆盖用户在生成期间的编辑。 */
   function applyAutoFillSuggestion(
     values: AigcInitializationResultEntry[],
@@ -1344,6 +1456,9 @@ export function NewProjectLauncher({
     const current = getValues()
     const freshValues = values.filter((entry) => !hasAigcInitializationValue(current[entry.key]))
     if (freshValues.length === 0) return
+    if (freshValues.some((entry) => entry.key === "description")) {
+      skipNextAutoFillTriggerRef.current = true
+    }
     applyCreationDraftSuggestion(freshValues, {
       ...proposal,
       targetKeys: freshValues.map((entry) => entry.key)
@@ -1363,9 +1478,7 @@ export function NewProjectLauncher({
       selectedType ? `项目类型：${getProjectTypeConfig(selectedType).label}` : null,
       selectedBlueprint ? `项目模板：${selectedBlueprint.name}` : null,
       selectedProfile ? `品牌 / IP：${selectedProfile.name}` : null,
-      selectedProfile?.currentVersionId
-        ? `品牌资料版本：brandProfileVersionId=${selectedProfile.currentVersionId}，先调用 read_content_materials 读取品牌资料与文档后再填写；价格、数字、案例等事实只能摘录，读不到的字段省略。`
-        : null,
+      buildMaterialsInstructionLine(materialSources),
       channelCodes.length > 0 ? `投放渠道：${channelCodes.map(getChannelLabel).join("、")}` : null,
       currentDescription ? `项目简介：${currentDescription}` : null
     ].filter((line): line is string => line !== null)
@@ -1397,8 +1510,10 @@ export function NewProjectLauncher({
       return []
     }
   )
+  const derivedProjectName = deriveProjectNameFromDescription(formValues.description)
+  const effectiveProjectName = formValues.name.trim() || derivedProjectName
   const assistantCreationContext: AssistantBlueprintCreationContext = {
-    name: formValues.name.trim(),
+    name: effectiveProjectName,
     projectSpecification: {
       projectTypeCode,
       productionMode,
@@ -1441,8 +1556,7 @@ export function NewProjectLauncher({
         ? "请先填写项目目标。"
         : formValues.requirements.length === 0
           ? "请至少填写一项内容要求。"
-          : referenceDocumentId !== "" &&
-              (referenceDocumentVersionLoading || !referenceDocumentDetail?.currentVersionId)
+          : referenceVersionsPending
             ? "正在读取参考资料当前精确版本，请稍候。"
             : coverMode === "UPLOAD" && !coverUpload
               ? "请先上传项目封面。"
@@ -1462,7 +1576,17 @@ export function NewProjectLauncher({
                 ? "创建上下文已变化，请重新规划或明确采用当前 Proposal 的冻结上下文。"
                 : null
 
+  /** 创建成功后进入项目工作台并自动开始生成页面规划。 */
+  function openCreatedProject(projectId: number) {
+    router.push(`${paths.studio.project(projectId)}?autostart=plan`)
+  }
+
   function onSubmit(values: NewProjectFormValues) {
+    submitProject(values, true)
+  }
+
+  /** allowAutoFill 为 false 表示补全后的续提交，不再重复补全。 */
+  function submitProject(values: NewProjectFormValues, allowAutoFill: boolean) {
     if (!canCreate || !selectedType || coverUploading) return
 
     if (values.structureSource === "ASSISTANT_GENERATED") {
@@ -1488,7 +1612,7 @@ export function NewProjectLauncher({
           }
         },
         {
-          onSuccess: (result) => router.push(paths.studio.project(result.project.id)),
+          onSuccess: (result) => openCreatedProject(result.project.id),
           onError: (failure) => setCreationProposalError(proposalErrorMessage(failure))
         }
       )
@@ -1497,6 +1621,41 @@ export function NewProjectLauncher({
 
     if (!selectedBlueprint) {
       setCreationProposalError("请选择已发布的项目模板。")
+      return
+    }
+    // 必填项为空且有资料可用时，先自动补全再继续提交；补全后仍为空则指向该字段。
+    const missingRequiredFields = initializationFields.filter(
+      (field) => field.required === true && !hasAigcInitializationValue(values[field.key])
+    )
+    const decision = decideSubmitAutoFill({
+      missingRequiredKeys: missingRequiredFields.map((field) => field.key),
+      fillableKeys: autoFillCandidateKeys,
+      hasAnySource: hasAnyMaterialSource(materialSources, values.description),
+      autoFillRunning: autoFillStatus === "running",
+      filledForCurrentSources:
+        !allowAutoFill ||
+        (autoFillStatus === "done" && lastAutoFillKeyRef.current === autoFillComboKey)
+    })
+    if (decision.kind === "wait") {
+      setCreationProposalError(null)
+      setSubmitAfterAutoFill(true)
+      return
+    }
+    if (decision.kind === "autofill") {
+      if (autoFillComboKey !== null && startAutoFill(autoFillComboKey, true)) {
+        setCreationProposalError(null)
+        setSubmitAfterAutoFill(true)
+        return
+      }
+    }
+    if (decision.kind === "missing" || decision.kind === "autofill") {
+      const missingLabels = missingRequiredFields.map((field) => field.label)
+      const firstMissing = missingRequiredFields[0]
+      if (firstMissing && firstMissing.key !== "description") briefOpen.onTrue()
+      setCreationProposalError(
+        `资料中未找到以下必填项，请补填后再创建：${missingLabels.join("、")}。`
+      )
+      if (firstMissing) setTimeout(() => setFocus(firstMissing.key), 0)
       return
     }
     const emptyAppliedKey = appliedCreationProposal?.targetKeys.find(
@@ -1525,7 +1684,7 @@ export function NewProjectLauncher({
         sourceType: "CATALOG",
         catalog: {
           projectTypeCode: selectedType.code,
-          name: values.name.trim(),
+          name: values.name.trim() || deriveProjectNameFromDescription(values.description),
           description: values.description?.trim() || undefined,
           background: values.background?.trim() || undefined,
           targetAudience: values.targetAudience?.trim() || undefined,
@@ -1562,8 +1721,68 @@ export function NewProjectLauncher({
         }
       },
       {
-        onSuccess: (result) => router.push(paths.studio.project(result.project.id)),
+        onSuccess: (result) => openCreatedProject(result.project.id),
         onError: (failure) => setCreationProposalError(proposalErrorMessage(failure))
+      }
+    )
+  }
+
+  function addReferenceDocument(id: number) {
+    setReferenceDocumentIds((ids) =>
+      ids.includes(id) || ids.length >= referenceMaxCount ? ids : [...ids, id]
+    )
+  }
+
+  function removeReferenceDocument(id: number) {
+    setReferenceDocumentIds((ids) => ids.filter((item) => item !== id))
+  }
+
+  function handleNewMaterialOpenChange(open: boolean) {
+    newMaterialOpen.setValue(open)
+    if (!open) {
+      setNewMaterialTitle("")
+      setNewMaterialContent("")
+      setNewMaterialError(null)
+    }
+  }
+
+  /** 就地新建项目资料：brief 可用时作为 brief，否则在拿到版本 id 时作为参考资料。 */
+  function handleCreateMaterial() {
+    const title = newMaterialTitle.trim()
+    if (!title) {
+      setNewMaterialError("请输入资料标题。")
+      return
+    }
+    if (!canCreateMaterial) return
+    setNewMaterialError(null)
+    createMaterialDocument.mutate(
+      { title, docType: "project", content: newMaterialContent.trim() || undefined },
+      {
+        onSuccess: (created) => {
+          const createdId = created.id
+          if (createdId === null) {
+            setNewMaterialError("资料已创建，但未返回文档身份，请在已有文档中选择。")
+            return
+          }
+          const slot = resolveCreatedDocumentSlot({
+            briefAvailable: briefSlotAvailable,
+            referencesAvailable: referenceSlotsLeft > 0,
+            createdVersionId: created.currentVersionId
+          })
+          if (slot === null) {
+            setNewMaterialError(
+              "资料已创建，但未返回当前版本，无法作为参考资料；可稍后在已有文档中选择。"
+            )
+            return
+          }
+          if (slot === "brief") {
+            setBriefDocument({ id: createdId, title: created.title ?? title })
+          } else {
+            addReferenceDocument(createdId)
+          }
+          handleNewMaterialOpenChange(false)
+        },
+        onError: (failure) => setNewMaterialError(proposalErrorMessage(failure))
       }
     )
   }
@@ -1708,7 +1927,7 @@ export function NewProjectLauncher({
           }}
         />
         {missingAfterAutoFill ? (
-          <p className="text-destructive text-xs">品牌资料中未找到，请补填</p>
+          <p className="text-destructive text-xs">资料中未找到，请补填</p>
         ) : null}
       </div>
     )
@@ -1819,7 +2038,7 @@ export function NewProjectLauncher({
                       id={nameId}
                       maxLength={200}
                       aria-invalid={!!error}
-                      placeholder="输入项目名称"
+                      placeholder={derivedProjectName || "输入项目名称"}
                       {...field}
                       onChange={(event) => {
                         nameEditedRef.current = true
@@ -1846,23 +2065,6 @@ export function NewProjectLauncher({
                     className="min-h-16 resize-y"
                   />
                 </div>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <span className="font-medium text-sm">当前品牌 / IP</span>
-            <div className="flex flex-wrap items-center gap-3">
-              <BrandProfileSelect
-                profiles={profiles}
-                value={brandProfileId}
-                onChange={(value) => setValue("brandProfileId", value)}
-                disabled={profilesLoading}
-              />
-              {profiles.length === 0 && !profilesLoading ? (
-                <Link href="/studio/brands" className="text-primary text-sm hover:underline">
-                  <Plus /> 新建并发布品牌资料
-                </Link>
               ) : null}
             </div>
           </div>
@@ -2083,6 +2285,193 @@ export function NewProjectLauncher({
             </div>
           ) : null}
 
+          {selectedType ? (
+            <div className="flex flex-col gap-4 rounded-xl border bg-muted/10 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex flex-col gap-1">
+                  <span className="font-medium text-sm">项目资料</span>
+                  <p className="text-muted-foreground text-xs">
+                    提供任意一项资料，AI 会据此补全；品牌资料可选
+                  </p>
+                </div>
+                {structureSource === "CATALOG" && selectedBlueprint ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={!hasAnySource || !canRunAutoFill}
+                    onClick={handleManualAutoFill}
+                  >
+                    {autoFillStatus === "running" ? (
+                      <LoaderCircle className="animate-spin" />
+                    ) : (
+                      <Sparkles />
+                    )}
+                    一键补全
+                  </Button>
+                ) : null}
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <span className="font-medium text-sm">
+                  品牌 / IP<span className="font-normal text-muted-foreground">（可选）</span>
+                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <BrandProfileSelect
+                    profiles={profiles}
+                    value={brandProfileId}
+                    onChange={(value) => setValue("brandProfileId", value)}
+                    disabled={profilesLoading}
+                  />
+                  {profiles.length === 0 && !profilesLoading ? (
+                    <Link href="/studio/brands" className="text-primary text-sm hover:underline">
+                      <Plus /> 新建并发布品牌资料
+                    </Link>
+                  ) : null}
+                </div>
+              </div>
+
+              {descriptionInitializationField
+                ? renderInitializationField(descriptionInitializationField)
+                : null}
+
+              {referenceFieldKey || briefDocumentSpec ? (
+                <div className="flex flex-col gap-1">
+                  <span className="font-medium text-sm">
+                    {referenceDocumentSpec?.label ?? "项目文档"}
+                    <span className="font-normal text-muted-foreground">（可选）</span>
+                  </span>
+                  <p className="text-muted-foreground text-xs">
+                    {referenceDocumentSpec?.description ??
+                      "选择或新建文档作为生成参考；参考资料固定使用当前版本。"}
+                  </p>
+                </div>
+              ) : null}
+
+              {briefDocumentSpec && briefDocument ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="secondary" className="gap-1">
+                    <span className="text-muted-foreground">{briefDocumentSpec.label}</span>
+                    <span className="max-w-60 truncate">{briefDocument.title}</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`移除${briefDocumentSpec.label} ${briefDocument.title}`}
+                      onClick={() => setBriefDocument(null)}
+                    >
+                      <X />
+                    </Button>
+                  </Badge>
+                </div>
+              ) : null}
+
+              {referenceFieldKey ? (
+                <>
+                  {referenceDocumentIds.length > 0 ? (
+                    <ul className="flex flex-wrap gap-2">
+                      {referenceDocumentIds.map((id, index) => {
+                        const query = referenceDocumentQueries[index]
+                        const title =
+                          query?.data?.title ??
+                          referenceDocumentList?.find((document) => document.id === id)?.title ??
+                          `文档 #${id}`
+                        return (
+                          <li key={id}>
+                            <Badge variant="outline" className="gap-1">
+                              {query?.isPending ? (
+                                <LoaderCircle className="size-3 animate-spin" />
+                              ) : query?.isError ? (
+                                <CircleAlert className="size-3 text-destructive" />
+                              ) : null}
+                              <span className="max-w-60 truncate">{title}</span>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                aria-label={`移除参考资料 ${title}`}
+                                onClick={() => removeReferenceDocument(id)}
+                              >
+                                <X />
+                              </Button>
+                            </Badge>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  ) : null}
+                  <div className="flex flex-col gap-1">
+                    <label
+                      htmlFor={referenceDocumentSelectId}
+                      className="text-muted-foreground text-xs"
+                    >
+                      添加已有文档（{referenceDocumentIds.length}/{referenceMaxCount}）
+                    </label>
+                    <Select
+                      value="none"
+                      onValueChange={(next) => {
+                        const id = Number(next)
+                        if (Number.isInteger(id) && id > 0) addReferenceDocument(id)
+                      }}
+                      disabled={referenceSlotsLeft === 0}
+                    >
+                      <SelectTrigger id={referenceDocumentSelectId} className="w-full">
+                        <SelectValue>
+                          {referenceSlotsLeft === 0
+                            ? "已达上限"
+                            : referenceDocumentListLoading
+                              ? "正在加载文档…"
+                              : "选择文档"}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          <SelectItem value="none">暂不选择</SelectItem>
+                          {(referenceDocumentList ?? [])
+                            .filter(
+                              (document) =>
+                                !referenceDocumentIds.includes(document.id) &&
+                                document.id !== briefDocument?.id
+                            )
+                            .map((document) => (
+                              <SelectItem key={document.id} value={String(document.id)}>
+                                {document.title}
+                              </SelectItem>
+                            ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </>
+              ) : null}
+
+              {referenceFieldKey || briefDocumentSpec ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={!canCreateMaterial}
+                    onClick={newMaterialOpen.onTrue}
+                  >
+                    <FilePlus2 /> 新建资料
+                  </Button>
+                  <span className="text-muted-foreground text-xs">
+                    {canCreateMaterial
+                      ? briefSlotAvailable
+                        ? `新建的资料将作为“${briefDocumentSpec?.label ?? "项目简报"}”。`
+                        : "新建的资料将作为参考资料。"
+                      : !briefDocumentSpec
+                        ? "参考资料已达上限，移除后才能新建。"
+                        : referenceFieldKey
+                          ? `“${briefDocumentSpec.label}”已占用且参考资料已达上限，移除后才能新建。`
+                          : `“${briefDocumentSpec.label}”已占用，移除后才能新建。`}
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
           {structureSource === "CATALOG" && selectedBlueprint && autoFill ? (
             <CreationDraftSuggestionPanel
               key={autoFill.triggerKey}
@@ -2096,10 +2485,6 @@ export function NewProjectLauncher({
               onAutoSettled={handleAutoFillSettled}
             />
           ) : null}
-
-          {descriptionInitializationField
-            ? renderInitializationField(descriptionInitializationField)
-            : null}
 
           {advancedInitializationFields.length > 0 ? (
             <Collapsible
@@ -2186,43 +2571,6 @@ export function NewProjectLauncher({
             </Alert>
           ) : null}
 
-          {referenceDocumentSpec || structureSource === "ASSISTANT_GENERATED" ? (
-            <div className="flex flex-col gap-2">
-              <label htmlFor={referenceDocumentSelectId} className="font-medium text-sm">
-                {referenceDocumentSpec?.label ?? "参考资料"}
-                <span className="font-normal text-muted-foreground">（可选）</span>
-              </label>
-              <p className="text-muted-foreground text-xs">
-                {referenceDocumentSpec?.description ??
-                  "选择已有文档作为生成参考；系统会固定使用当前版本，不会将其作为项目简报。"}
-              </p>
-              <Select
-                value={referenceDocumentId === "" ? "none" : referenceDocumentId}
-                onValueChange={(next) =>
-                  setReferenceDocumentId(next && next !== "none" ? next : "")
-                }
-              >
-                <SelectTrigger id={referenceDocumentSelectId} className="w-full">
-                  <SelectValue>
-                    {(referenceDocumentList ?? []).find(
-                      (document) => String(document.id) === referenceDocumentId
-                    )?.title ?? (referenceDocumentListLoading ? "正在加载文档…" : "选择文档")}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="none">暂不选择</SelectItem>
-                    {(referenceDocumentList ?? []).map((document) => (
-                      <SelectItem key={document.id} value={String(document.id)}>
-                        {document.title}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </div>
-          ) : null}
-
           {structureSource === "ASSISTANT_GENERATED" && selectedType ? (
             <AssistantBlueprintProposalPanel
               creationContext={assistantCreationContext}
@@ -2267,14 +2615,78 @@ export function NewProjectLauncher({
                   ? !selectedBlueprint
                   : assistantMaterializeBlockReason !== null) ||
                 coverUploading ||
+                submitAfterAutoFill ||
                 materialize.isPending
               }
             >
               <Sparkles />
-              {materialize.isPending ? "创建中…" : "创建项目"}
+              {materialize.isPending
+                ? "创建中…"
+                : submitAfterAutoFill
+                  ? "正在补全资料…"
+                  : "创建并开始生成"}
             </GlowButton>
           </div>
         </form>
+
+        <Dialog open={newMaterialOpen.value} onOpenChange={handleNewMaterialOpenChange}>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>新建项目资料</DialogTitle>
+              <DialogDescription>
+                粘贴产品介绍、活动说明等文本，AI 补全时会读取这份资料。
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-2">
+                <Label htmlFor={`${newMaterialId}-title`}>标题</Label>
+                <Input
+                  id={`${newMaterialId}-title`}
+                  value={newMaterialTitle}
+                  maxLength={200}
+                  onChange={(event) => setNewMaterialTitle(event.target.value)}
+                  placeholder="资料标题"
+                />
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor={`${newMaterialId}-content`}>正文</Label>
+                <Textarea
+                  id={`${newMaterialId}-content`}
+                  value={newMaterialContent}
+                  onChange={(event) => setNewMaterialContent(event.target.value)}
+                  placeholder="粘贴资料正文"
+                  className="min-h-40 resize-y"
+                />
+              </div>
+              {newMaterialError ? (
+                <p role="alert" className="text-destructive text-sm">
+                  {newMaterialError}
+                </p>
+              ) : null}
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleNewMaterialOpenChange(false)}
+              >
+                取消
+              </Button>
+              <Button
+                type="button"
+                disabled={
+                  createMaterialDocument.isPending || !newMaterialTitle.trim() || !canCreateMaterial
+                }
+                onClick={handleCreateMaterial}
+              >
+                {createMaterialDocument.isPending ? (
+                  <LoaderCircle className="animate-spin" />
+                ) : null}
+                {createMaterialDocument.isPending ? "创建中…" : "创建并使用"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </GlassCardBody>
     </GlassCard>
   )

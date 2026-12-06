@@ -19,6 +19,7 @@ import type { AigcObjectVersionComparisonItem } from "@/lib/api/rest/ai/aigc"
 import { useAigcVersionComparison } from "@/lib/api/rest/ai/aigc"
 import { useMediaVersionDetails } from "@/lib/api/rest/media/media-asset"
 import { useDocumentDiff } from "@/lib/api/rest/system/document"
+import { isAutoDefaultDecision } from "./object-default-instruction"
 
 function CandidatePane({ item }: { item: AigcObjectVersionComparisonItem }) {
   const mediaQueries = useMediaVersionDetails(item.mediaVersionIds)
@@ -28,7 +29,12 @@ function CandidatePane({ item }: { item: AigcObjectVersionComparisonItem }) {
     <section className="flex min-w-0 flex-col gap-3 rounded-xl border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-medium">ObjectVersion #{item.objectVersionId}</p>
-        <Badge variant={item.status === "adopted" ? "default" : "outline"}>{item.status}</Badge>
+        <div className="flex flex-wrap items-center gap-1">
+          {item.status === "adopted" && isAutoDefaultDecision(item) ? (
+            <Badge variant="secondary">默认采用</Badge>
+          ) : null}
+          <Badge variant={item.status === "adopted" ? "default" : "outline"}>{item.status}</Badge>
+        </div>
       </div>
       {typeof textValue === "string" && textValue.trim() ? (
         <div className="max-h-56 overflow-auto whitespace-pre-wrap rounded-lg border bg-muted/30 p-3 text-sm">

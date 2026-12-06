@@ -24,7 +24,7 @@ import lombok.RequiredArgsConstructor;
 /**
  * 专业图像动作冻结前补全输入：蓝图动作默认参数、渠道尺寸、上游页面规划中的本页文字与风格片段。
  *
- * <p>结果写入 Run 的 effectiveInput，重试与恢复都从冻结值出发。未声明默认参数、没有派生自页面规划、未选风格的项目输入保持原样。
+ * <p>结果写入 Run 的 effectiveInput，重试与恢复都从冻结值出发。未声明默认参数、未开启 pagePlanExcerpt、未选风格的项目输入保持原样。
  */
 @Component
 @RequiredArgsConstructor
@@ -32,6 +32,9 @@ public class AigcImageActionInputResolver {
 
     /** 动作默认参数中的指令：按项目首个渠道规格补宽高，不下传给模型。 */
     static final String USE_CHANNEL_SIZE = "useChannelSize";
+
+    /** 动作默认参数中的指令：从上游已采用的规划文档摘取本序号内容拼入 prompt，由蓝图显式开启，不下传给模型。 */
+    static final String PAGE_PLAN_EXCERPT = "pagePlanExcerpt";
 
     /** 风格片段 ID：动作参数优先（单页覆盖），其次项目交付要求中的默认风格。 */
     static final String STYLE_SNIPPET_ID = "styleSnippetId";
@@ -60,8 +63,8 @@ public class AigcImageActionInputResolver {
 
         var attachments = new ArrayList<>(command.attachmentMediaVersionIds());
         var appendix = new ArrayList<String>();
-        // 页面文字以已采用的页面规划为准，按对象序号取对应页
-        if (object.instanceNo() != null) {
+        // 蓝图开启按页摘取时，页面文字以已采用的规划文档为准，按对象序号取对应项
+        if (Boolean.TRUE.equals(arguments.get(PAGE_PLAN_EXCERPT)) && object.instanceNo() != null) {
             projectApi.adoptedSourceDocumentContents(project.id(), object.id()).stream()
                     .map(document -> AigcPagePlanExcerpt.render(document, object.instanceNo()))
                     .filter(Objects::nonNull)

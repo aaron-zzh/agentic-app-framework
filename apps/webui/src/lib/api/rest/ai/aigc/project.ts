@@ -4,6 +4,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useCallback } from "react"
 import { ApiError } from "../../../errors"
 import type { PageResult } from "../../../types"
 import { backendApi } from "../../backend-client"
@@ -370,6 +371,8 @@ export interface AigcObjectVersion {
   summary?: string
   adoptedTime?: string
   supersededByVersionId?: number
+  /** 采用/决策方式；`AUTO_DEFAULT` 表示生成后自动默认采用的首个候选，替换时无需填写原因。 */
+  decisionMode?: string | null
   createTime: string
 }
 
@@ -476,6 +479,8 @@ export interface AigcObjectVersionView {
 export interface AigcObjectVersionComparisonItem {
   objectVersionId: number
   status: AigcObjectVersionStatus
+  /** 采用/决策方式；`AUTO_DEFAULT` 表示自动默认采用。 */
+  decisionMode?: string | null
   content: Record<string, unknown>
   documentId?: number
   documentVersionId?: number
@@ -1531,6 +1536,26 @@ export function useAigcProject(id: number | null) {
     enabled: id !== null,
     refetchInterval: (query) => (query.state.data?.coverStatus === "PENDING" ? 3000 : false)
   })
+}
+/**
+ * 命令式读取项目最新权威状态（跳过缓存新鲜度），并写回同一 detail 缓存。
+ * 用于多步编排中逐步取得最新 expectedProjectVersion。
+ *
+ * @example
+ * const fetchProject = useFetchAigcProject()
+ * const latest = await fetchProject(projectId)
+ */
+export function useFetchAigcProject() {
+  const queryClient = useQueryClient()
+  return useCallback(
+    (id: number) =>
+      queryClient.fetchQuery({
+        queryKey: aigcProjectKeys.detail(id),
+        queryFn: () => aigcProjectApi.project(id),
+        staleTime: 0
+      }),
+    [queryClient]
+  )
 }
 export function useAigcProjectConversationContext(id: number | null) {
   return useQuery({

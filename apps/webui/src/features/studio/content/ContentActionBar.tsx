@@ -64,6 +64,7 @@ import {
   nextPrefilledInstruction,
   type OneClickProposalPreset
 } from "./object-default-instruction"
+import { oneClickButtonLabel } from "./one-click-copy"
 
 const CONTENT_CONFIRMATION_REQUIRED = 8_000_022
 
@@ -143,7 +144,7 @@ export interface ContentActionBarProps {
   proposalDisabledReason?: string
   /** 打开项目生成 Proposal Sheet；批量生成与查看提议共用同一入口，一键生成时携带预置草稿。 */
   onOpenProposals: (preset?: OneClickProposalPreset) => void
-  /** 项目全部对象；用于推导一键生成方案 / 页面的预置。 */
+  /** 项目全部对象；用于推导一键生成规划 / 交付物的预置。 */
   objects?: AigcProjectObject[]
 }
 
@@ -481,7 +482,7 @@ export function ContentActionBar({
                   }}
                 >
                   <WandSparkles />
-                  {oneClickPreset.stage === "plan" ? "生成方案" : "生成全部页面"}
+                  {oneClickButtonLabel(oneClickPreset.stage)}
                 </Button>
               ) : null}
               <Button

@@ -41,14 +41,15 @@ public record AigcProjectInitializationSpec(List<FieldSpec> fields, List<Documen
         return FIELD_KEYS;
     }
 
+    /** 种子与配置可省略布尔开关，缺省视为 false。 */
     public record FieldSpec(
             String key,
             String label,
             String description,
             String valueType,
-            boolean required,
-            boolean aiAssist,
-            boolean affectsStructure,
+            Boolean required,
+            Boolean aiAssist,
+            Boolean affectsStructure,
             Integer orderNo,
             Map<String, Object> validation) {
 
@@ -57,21 +58,25 @@ public record AigcProjectInitializationSpec(List<FieldSpec> fields, List<Documen
                 throw new IllegalArgumentException("项目初始化字段 key/label 不能为空");
             }
             valueType = valueType == null || valueType.isBlank() ? "TEXT" : valueType;
+            required = Boolean.TRUE.equals(required);
+            aiAssist = Boolean.TRUE.equals(aiAssist);
+            affectsStructure = Boolean.TRUE.equals(affectsStructure);
             orderNo = orderNo == null ? 0 : orderNo;
             validation = validation == null ? Map.of() : Map.copyOf(validation);
         }
     }
 
+    /** 种子与配置可省略布尔开关，缺省视为 false。 */
     public record DocumentSpec(
             String key,
             String role,
             String label,
             String description,
             String referenceType,
-            boolean required,
+            Boolean required,
             Integer minCount,
             Integer maxCount,
-            boolean aiAssist,
+            Boolean aiAssist,
             ContextPolicy contextPolicy,
             Integer orderNo) {
 
@@ -84,6 +89,8 @@ public record AigcProjectInitializationSpec(List<FieldSpec> fields, List<Documen
                     || label.isBlank()) {
                 throw new IllegalArgumentException("项目初始化文档 key/role/label 不能为空");
             }
+            required = Boolean.TRUE.equals(required);
+            aiAssist = Boolean.TRUE.equals(aiAssist);
             referenceType =
                     referenceType == null || referenceType.isBlank()
                             ? "EXTERNAL_REFERENCE"

@@ -2,6 +2,9 @@ package com.xuejiai.aaf.module.ai.aigc.project.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -14,6 +17,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.springframework.context.ApplicationEventPublisher;
 
+import com.xuejiai.aaf.common.enums.OperatorType;
 import com.xuejiai.aaf.common.exception.BusinessException;
 import com.xuejiai.aaf.framework.security.OperatorContext;
 import com.xuejiai.aaf.module.ai.aigc.configuration.api.AigcBlueprintProcessPolicy;
@@ -33,6 +37,8 @@ import com.xuejiai.aaf.module.ai.aigc.project.domain.AigcObjectVersion;
 import com.xuejiai.aaf.module.ai.aigc.project.domain.AigcProject;
 import com.xuejiai.aaf.module.ai.aigc.project.domain.AigcProjectConfigSnapshot;
 import com.xuejiai.aaf.module.ai.aigc.project.domain.AigcProjectObject;
+import com.xuejiai.aaf.module.ai.aigc.project.domain.AigcProjectRevision;
+import com.xuejiai.aaf.module.ai.aigc.project.event.AigcObjectVersionAdoptedEvent;
 import com.xuejiai.aaf.module.ai.aigc.project.repository.AigcObjectVersionRepository;
 import com.xuejiai.aaf.module.ai.aigc.project.repository.AigcProjectConfigSnapshotRepository;
 import com.xuejiai.aaf.module.ai.aigc.project.repository.AigcProjectExecutionReservationRepository;
@@ -195,6 +201,147 @@ class AigcProjectDeliveryServiceTest extends BaseMockitoUnitTest {
         assertThatThrownBy(() -> service.approveReview(command))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("已被处理或已 stale");
+    }
+
+    @Test
+    @DisplayName("Given 对象尚无采用版本且版本为候选 When 默认采用 Then 以 AUTO_DEFAULT 采用该候选")
+    void should_auto_adopt_candidate_when_object_has_no_adopted_version() {
+        // 准备参数
+        var project = project(4, 5L, AigcProjectLifecycle.EXECUTING);
+        var object = object(2L, "image_deliverable");
+        var version = version(91L, "candidate", null);
+        when(projectRepository.findLockedById(1L)).thenReturn(Optional.of(project));
+        when(objectRepository.findLockedById(2L)).thenReturn(Optional.of(object));
+        when(versionRepository.findById(91L)).thenReturn(Optional.of(version));
+        stubAdoptInternal(project);
+
+        // 调用
+        var adopted = service.autoAdoptDefault(1L, 2L, 91L);
+
+        // 断言
+        assertThat(adopted).isTrue();
+        assertThat(version.getStatus()).isEqualTo("adopted");
+        assertThat(version.getDecisionMode()).isEqualTo("AUTO_DEFAULT");
+        assertThat(version.getDecisionReason()).isEqualTo("按蓝图策略默认采用首个候选");
+        assertThat(version.getDecidedBy()).isNull();
+        assertThat(object.getAdoptedVersionId()).isEqualTo(91L);
+        verify(eventPublisher).publishEvent(any(AigcObjectVersionAdoptedEvent.class));
+    }
+
+    @Test
+    @DisplayName("Given 对象已有采用版本 When 默认采用 Then 跳过不改动")
+    void should_skip_auto_adopt_when_object_already_adopted() {
+        // 准备参数
+        var project = project(4, 5L, AigcProjectLifecycle.EXECUTING);
+        var object = object(2L, "image_deliverable");
+        object.setAdoptedVersionId(90L);
+        var version = version(91L, "candidate", null);
+        when(projectRepository.findLockedById(1L)).thenReturn(Optional.of(project));
+        when(objectRepository.findLockedById(2L)).thenReturn(Optional.of(object));
+        when(versionRepository.findById(91L)).thenReturn(Optional.of(version));
+
+        // 调用
+        var adopted = service.autoAdoptDefault(1L, 2L, 91L);
+
+        // 断言
+        assertThat(adopted).isFalse();
+        assertThat(version.getStatus()).isEqualTo("candidate");
+        assertThat(object.getAdoptedVersionId()).isEqualTo(90L);
+        verify(versionRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Given 版本已被否决 When 默认采用 Then 跳过不改动")
+    void should_skip_auto_adopt_when_version_is_not_candidate() {
+        // 准备参数
+        var project = project(4, 5L, AigcProjectLifecycle.EXECUTING);
+        var object = object(2L, "image_deliverable");
+        var version = version(91L, "rejected", null);
+        when(projectRepository.findLockedById(1L)).thenReturn(Optional.of(project));
+        when(objectRepository.findLockedById(2L)).thenReturn(Optional.of(object));
+        when(versionRepository.findById(91L)).thenReturn(Optional.of(version));
+
+        // 调用
+        var adopted = service.autoAdoptDefault(1L, 2L, 91L);
+
+        // 断言
+        assertThat(adopted).isFalse();
+        assertThat(object.getAdoptedVersionId()).isNull();
+        verify(versionRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Given 当前采用版本为默认采用 When 未确认且无原因替换 Then 直接替换并使用默认原因")
+    void should_replace_auto_default_version_without_confirmation_and_reason() {
+        // 准备参数
+        var project = project(4, 5L, AigcProjectLifecycle.ADOPTING);
+        var object = object(2L, "image_deliverable");
+        object.setAdoptedVersionId(90L);
+        var current = version(90L, "adopted", "AUTO_DEFAULT");
+        var desired = version(91L, "candidate", null);
+        when(projectRepository.findLockedById(1L)).thenReturn(Optional.of(project));
+        when(objectRepository.findLockedById(2L)).thenReturn(Optional.of(object));
+        when(versionRepository.findById(90L)).thenReturn(Optional.of(current));
+        when(versionRepository.findById(91L)).thenReturn(Optional.of(desired));
+        when(versionRepository.findByObjectIdAndIdempotencyKey(2L, "adopt-2"))
+                .thenReturn(Optional.empty());
+        stubAdoptInternal(project);
+        var command =
+                new AigcObjectVersionAdoptCommand(1L, 2L, 91L, 90L, 4, false, null, "adopt-2");
+
+        // 调用
+        service.adopt(command);
+
+        // 断言
+        assertThat(desired.getStatus()).isEqualTo("adopted");
+        assertThat(desired.getDecisionMode()).isEqualTo("MANUAL");
+        assertThat(desired.getDecisionReason()).isEqualTo("替换默认采用版本");
+        assertThat(desired.getReplacedVersionId()).isEqualTo(90L);
+        assertThat(current.getStatus()).isEqualTo("superseded");
+        assertThat(object.getAdoptedVersionId()).isEqualTo(91L);
+    }
+
+    @Test
+    @DisplayName("Given 当前采用版本为人工采用 When 确认但无原因替换 Then 拒绝替换")
+    void should_require_reason_when_replacing_manual_version() {
+        // 准备参数
+        var project = project(4, 5L, AigcProjectLifecycle.ADOPTING);
+        var object = object(2L, "image_deliverable");
+        object.setAdoptedVersionId(90L);
+        var current = version(90L, "adopted", "MANUAL");
+        var desired = version(91L, "candidate", null);
+        when(projectRepository.findLockedById(1L)).thenReturn(Optional.of(project));
+        when(objectRepository.findLockedById(2L)).thenReturn(Optional.of(object));
+        when(versionRepository.findById(90L)).thenReturn(Optional.of(current));
+        when(versionRepository.findById(91L)).thenReturn(Optional.of(desired));
+        when(versionRepository.findByObjectIdAndIdempotencyKey(2L, "adopt-3"))
+                .thenReturn(Optional.empty());
+        var command = new AigcObjectVersionAdoptCommand(1L, 2L, 91L, 90L, 4, true, null, "adopt-3");
+
+        // 调用 + 断言
+        assertThatThrownBy(() -> service.adopt(command))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("替换已采用版本必须填写原因");
+        assertThat(desired.getStatus()).isEqualTo("candidate");
+    }
+
+    private void stubAdoptInternal(AigcProject project) {
+        when(operatorContext.currentOperatorType()).thenReturn(OperatorType.HUMAN);
+        when(operatorContext.currentOperatorId()).thenReturn(Optional.empty());
+        when(operatorContext.currentOwnerId()).thenReturn(Optional.empty());
+        when(projectRepository.findById(1L)).thenReturn(Optional.of(project));
+        when(revisionRepository.save(any(AigcProjectRevision.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    private AigcObjectVersion version(Long id, String status, String decisionMode) {
+        var version = new AigcObjectVersion();
+        version.setId(id);
+        version.setProjectId(1L);
+        version.setObjectId(2L);
+        version.setStatus(status);
+        version.setDecisionMode(decisionMode);
+        return version;
     }
 
     private AigcProjectBlueprintSnapshotPayload snapshot(

@@ -52,6 +52,8 @@ import { CandidateComparisonDialog } from "./CandidateComparisonDialog"
 import { ExecutionRunTree } from "./ExecutionRunTree"
 import { OBJECT_STATUS_LABELS, OBJECT_TYPE_LABELS } from "./graph/graph-projection"
 import { ObjectWorkPanel } from "./ObjectWorkPanel"
+import { isAutoDefaultDecision } from "./object-default-instruction"
+import { planConfirmButtonLabel, planConfirmedMessage } from "./one-click-copy"
 import { TimelinePanel } from "./TimelinePanel"
 
 const VERSION_STATUS_LABELS: Record<AigcObjectVersionStatus, string> = {
@@ -79,6 +81,11 @@ export interface ObjectDetailPanelProps {
   canTimelineCreate: boolean
   canTimelineUpdate: boolean
   canTimelineDelete: boolean
+  /**
+   * 当前对象是交付物依赖的规划对象且可发起生成时提供：采用候选即「确认规划并生成交付物」，
+   * 采用成功后调用 onConfirm 自动生成全部一键交付物。
+   */
+  planConfirm?: { pending: boolean; onConfirm: () => void }
   onOpenChange: (open: boolean) => void
 }
 
@@ -94,6 +101,7 @@ export function ObjectDetailPanel({
   canTimelineCreate,
   canTimelineUpdate,
   canTimelineDelete,
+  planConfirm,
   onOpenChange
 }: ObjectDetailPanelProps) {
   const [compareIds, setCompareIds] = useState<number[]>([])
@@ -177,6 +185,11 @@ export function ObjectDetailPanel({
     objectReadiness?.allowedActions.includes("candidate.reject") === true
   const selectedAdopt = versions.find((version) => version.id === adoptId)
   const replacing = object?.adoptedVersionId != null && object.adoptedVersionId !== adoptId
+  /** 当前采用版为自动默认采用时，换用候选无需填写原因。 */
+  const adoptedIsAutoDefault = isAutoDefaultDecision(
+    versions.find((version) => version.id === object?.adoptedVersionId)
+  )
+  const replaceReasonRequired = replacing && !adoptedIsAutoDefault
   const timelineAvailable = object?.objectType === "video_deliverable" && canTimelineRead
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 切换对象时必须重置面板本地状态
@@ -199,28 +212,56 @@ export function ObjectDetailPanel({
     notify.error(error instanceof Error ? error.message : "操作失败")
   }
 
-  function submitAdopt() {
-    if (!canAdoptCandidate || !object || adoptId === null || (replacing && !reason.trim())) return
+  /** 采用指定候选；替换手动采用版需填写原因，替换自动默认采用版或首次采用无需原因。 */
+  function submitAdopt(versionId: number) {
+    if (!canAdoptCandidate || !object) return
+    const isReplacement = object.adoptedVersionId != null && object.adoptedVersionId !== versionId
+    const reasonRequired = isReplacement && !adoptedIsAutoDefault
+    if (reasonRequired && !reason.trim()) return
     adopt.mutate(
       {
         projectId: project.id,
         objectId: object.id,
-        versionId: adoptId,
+        versionId,
         expectedAdoptedVersionId: object.adoptedVersionId,
         expectedProjectVersion: project.version,
-        confirmedReplacement: replacing,
-        reason: replacing ? reason.trim() : undefined,
+        confirmedReplacement: isReplacement,
+        reason: reasonRequired ? reason.trim() : undefined,
         idempotencyKey: crypto.randomUUID()
       },
       {
         onSuccess: () => {
           setAdoptId(null)
           setReason("")
-          notify.success(replacing ? "已替换采用版本" : "候选版本已采用")
+          if (planConfirm) {
+            notify.success(planConfirmedMessage(object))
+            planConfirm.onConfirm()
+            return
+          }
+          notify.success(isReplacement ? "已替换采用版本" : "候选版本已采用")
         },
         onError: conflict
       }
     )
+  }
+
+  /** 候选的采用入口：无需填写原因时一键采用，替换手动采用版时打开原因确认框。 */
+  function requestAdopt(versionId: number) {
+    if (!canAdoptCandidate || !object) return
+    const isReplacement = object.adoptedVersionId != null && object.adoptedVersionId !== versionId
+    const oneClick = (isReplacement && adoptedIsAutoDefault) || (planConfirm && !isReplacement)
+    setReason("")
+    if (oneClick) {
+      submitAdopt(versionId)
+      return
+    }
+    setAdoptId(versionId)
+  }
+
+  function adoptButtonLabel(): string {
+    if (planConfirm && object) return planConfirmButtonLabel(object)
+    if (!object?.adoptedVersionId) return "采用"
+    return adoptedIsAutoDefault ? "换用此候选" : "替换采用"
   }
 
   function submitCandidate() {
@@ -462,7 +503,22 @@ export function ObjectDetailPanel({
                             <Badge variant={VERSION_STATUS_VARIANT[version.status]}>
                               {VERSION_STATUS_LABELS[version.status]}
                             </Badge>
+                            {version.status === "adopted" && isAutoDefaultDecision(version) ? (
+                              <Badge variant="secondary">默认采用</Badge>
+                            ) : null}
                           </div>
+                          {version.status === "adopted" &&
+                          planConfirm &&
+                          isAutoDefaultDecision(version) ? (
+                            <Button
+                              type="button"
+                              size="xs"
+                              disabled={planConfirm.pending}
+                              onClick={planConfirm.onConfirm}
+                            >
+                              确认规划并生成全部页面
+                            </Button>
+                          ) : null}
                           {version.status === "candidate" && canAdopt ? (
                             <div className="flex gap-2">
                               <Button
@@ -481,14 +537,12 @@ export function ObjectDetailPanel({
                               <Button
                                 type="button"
                                 size="xs"
-                                disabled={!canAdoptCandidate || adopt.isPending}
-                                onClick={() => {
-                                  if (!canAdoptCandidate) return
-                                  setReason("")
-                                  setAdoptId(version.id)
-                                }}
+                                disabled={
+                                  !canAdoptCandidate || adopt.isPending || planConfirm?.pending
+                                }
+                                onClick={() => requestAdopt(version.id)}
                               >
-                                {object.adoptedVersionId ? "替换采用" : "采用"}
+                                {adoptButtonLabel()}
                               </Button>
                             </div>
                           ) : null}
@@ -603,7 +657,7 @@ export function ObjectDetailPanel({
                 : "采用只移动当前对象的采用指针，不修改历史候选。"}
             </DialogDescription>
           </DialogHeader>
-          {replacing ? (
+          {replaceReasonRequired ? (
             <Textarea
               value={reason}
               onChange={(event) => setReason(event.target.value)}
@@ -616,10 +670,12 @@ export function ObjectDetailPanel({
             </Button>
             <Button
               type="button"
-              disabled={adopt.isPending || (replacing && !reason.trim())}
-              onClick={submitAdopt}
+              disabled={adopt.isPending || (replaceReasonRequired && !reason.trim())}
+              onClick={() => {
+                if (adoptId !== null) submitAdopt(adoptId)
+              }}
             >
-              确认采用
+              {planConfirm ? "确认规划并生成全部页面" : "确认采用"}
             </Button>
           </DialogFooter>
         </DialogContent>

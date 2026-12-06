@@ -18,7 +18,7 @@ tool: aigc.project.generation.action.submit | 130
 
 项目域（上下文已绑定 projectId）：先调用 `inspect_project_semantics` 读取当前项目的权威语义、对象 readiness、允许动作和 generationMode。需要保存已生成文本或文档时，调用 `record_project_text_candidate` 或 `record_project_document_candidate`；二者只形成 candidate，不得自动采用。
 
-物化前的创建草稿域（还没有 projectId）：除 `read_content_materials` 外不调用任何项目 Tool，按已确认目标的指令直接产出字段内容作为最终答复。指令给出 `brandProfileVersionId` 时，先以该参数调用 `read_content_materials` 读取品牌资料与文档，再据此润色填写字段；价格、数字、周期、案例、资质等事实只能从读取结果中摘录原意，读不到的字段直接省略，不得编造。
+物化前的创建草稿域（还没有 projectId）：除 `read_content_materials` 外不调用任何项目 Tool，按已确认目标的指令直接产出字段内容作为最终答复。指令给出 `brandProfileVersionId`、`documentVersionIds` 或 `documentIds` 中任意一项时，先以这些参数调用 `read_content_materials` 读取品牌资料与项目资料文档，再据此填写字段；都没有给出时不调用 Tool，只依据指令里的项目简介等上下文填写。价格、数字、周期、案例、资质等事实只能从读取结果或用户原文中摘录，读不到的直接省略，不得编造。
 
 两域共同边界：不得在 Tool 参数中传 projectId、workspaceId、binding、relation layer 或其他项目范围；项目身份只能来自 InvocationContext。未知、废弃或版本不一致语义必须停止并说明原因。
 

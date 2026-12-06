@@ -29,9 +29,9 @@ VALUES
     {"actionKey":"image.generate","targetTemplateKey":"avatar_image","requiredContextKeys":["description"],"isDefault":true,"inputPreset":{"width":1024,"height":1024,"quality":"hd"}}
   ]}'::jsonb,
  '{"sets":[
-    {"setTemplateKey":"digital_human_asset","allowedSlotTemplateKeys":["avatar_image"],"completionMode":"ALL_REQUIRED","reviewMode":"NONE","publicationPolicy":"REQUIRED","postDeliveryAction":{"type":"create_digital_human","endpoint":"POST /api/digital-humans","inputMapping":{"name":"{{project.name}}","description":"{{appearance_prompt}}","avatarImageUrl":"{{avatar_image.adoptedVersion.url}}","appearance":{"prompt":"{{appearance_prompt}}","style":"AI 生成","gender":"{{gender}}","age":"{{age}}"},"voiceConfig":{"provider":"aliyun","presetVoiceId":"{{preset_voice}}","speechRate":0,"pitchRate":0,"volume":50},"tags":[],"generationSource":"aigc_project","aigcProjectId":"{{project.id}}"},"successMessage":"数字人已创建！[查看详情](/digital-humans/{{response.id}})","errorMessage":"数字人创建失败，请联系管理员"}}
+    {"setTemplateKey":"digital_human_asset","allowedSlotTemplateKeys":["avatar_image"],"completionMode":"ALL_REQUIRED","reviewMode":"NONE","publicationPolicy":"NONE","postDeliveryAction":{"type":"create_digital_human","endpoint":"POST /api/digital-humans","inputMapping":{"name":"{{project.name}}","description":"{{appearance_prompt}}","avatarImageUrl":"{{avatar_image.adoptedVersion.url}}","appearance":{"prompt":"{{appearance_prompt}}","style":"AI 生成","gender":"{{gender}}","age":"{{age}}"},"voiceConfig":{"provider":"aliyun","presetVoiceId":"{{preset_voice}}","speechRate":0,"pitchRate":0,"volume":50},"tags":[],"generationSource":"aigc_project","aigcProjectId":"{{project.id}}"},"successMessage":"数字人已创建！[查看详情](/digital-humans/{{response.id}})","errorMessage":"数字人创建失败，请联系管理员"}}
   ]}'::jsonb,
- '{"reviewRequired":false,"publicationPolicy":"REQUIRED","autoActionKeys":["image.generate"],"confirmationGateKeys":["avatar_image.adopt"]}'::jsonb,
+ '{"reviewRequired":false,"publicationPolicy":"NONE","autoActionKeys":["image.generate"],"confirmationGateKeys":["avatar_image.adopt"]}'::jsonb,
  '{"fields":[
     {"key":"description","label":"形象描述","description":"描述越详细，生成效果越好。包括年龄、性别、发型、服装、表情等；参考图在生成动作中作为附件上传","valueType":"TEXTAREA","required":true,"aiAssist":true,"orderNo":10,"validation":{"minLength":10,"maxLength":500}},
     {"key":"deliveryRequirements","label":"数字人设置","description":"JSON 对象：presetVoiceId（预设音色 ID，必填）、gender（female / male / neutral，可选）、age（18 ~ 65，可选）","valueType":"JSON","required":true,"orderNo":20}
@@ -62,9 +62,9 @@ VALUES
     {"actionKey":"video.generate","targetTemplateKey":"video","dependencyTemplateKeys":["script"],"requiredContextKeys":["deliveryRequirements"],"isDefault":true}
   ]}'::jsonb,
  '{"sets":[
-    {"setTemplateKey":"marketing_video_package","allowedSlotTemplateKeys":["video"],"completionMode":"ALL_REQUIRED","reviewMode":"NONE","publicationPolicy":"REQUIRED","postDeliveryAction":{"type":"update_digital_human_stats","endpoint":"POST /api/digital-humans/{{digital_human.id}}/usage-stats","inputMapping":{"videoCount":1,"duration":"{{video.adoptedVersion.metadata.duration}}","creditsConsumed":"{{project.totalCreditsConsumed}}"},"successMessage":"视频已生成！[下载视频]({{video.adoptedVersion.url}})"}}
+    {"setTemplateKey":"marketing_video_package","allowedSlotTemplateKeys":["video"],"completionMode":"ALL_REQUIRED","reviewMode":"NONE","publicationPolicy":"NONE","postDeliveryAction":{"type":"update_digital_human_stats","endpoint":"POST /api/digital-humans/{{digital_human.id}}/usage-stats","inputMapping":{"videoCount":1,"duration":"{{video.adoptedVersion.metadata.duration}}","creditsConsumed":"{{project.totalCreditsConsumed}}"},"successMessage":"视频已生成！[下载视频]({{video.adoptedVersion.url}})"}}
   ]}'::jsonb,
- '{"reviewRequired":false,"publicationPolicy":"REQUIRED","autoActionKeys":[],"confirmationGateKeys":["script.adopt"]}'::jsonb,
+ '{"reviewRequired":false,"publicationPolicy":"NONE","autoActionKeys":[],"confirmationGateKeys":["script.adopt"]}'::jsonb,
  '{"fields":[
     {"key":"description","label":"视频主题","description":"描述视频要表达的主题内容","valueType":"TEXTAREA","required":true,"aiAssist":true,"orderNo":10,"validation":{"minLength":10,"maxLength":500}},
     {"key":"styleGuidance","label":"视频风格","description":"professional（专业）/ casual（休闲）/ energetic（活力）","valueType":"TEXT","orderNo":20},

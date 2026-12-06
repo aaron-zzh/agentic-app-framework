@@ -105,6 +105,36 @@ describe("CandidateComparisonDialog", () => {
     expect(container.querySelector("video")).toHaveAttribute("src", "https://example.test/102")
   })
 
+  it("Given 当前采用版为自动默认采用 When 比较 Then 采用版显示默认采用徽标", () => {
+    useAigcVersionComparison.mockReturnValue({
+      isLoading: false,
+      data: {
+        left: { ...comparisonItem(31, []), decisionMode: "AUTO_DEFAULT" },
+        right: comparisonItem(32, [])
+      }
+    })
+    useMediaVersionDetails.mockReturnValue([])
+
+    render(<CandidateComparisonDialog {...baseProps} />)
+
+    expect(screen.getAllByText("默认采用")).toHaveLength(1)
+  })
+
+  it("Given 采用版为手动采用 When 比较 Then 不显示默认采用徽标", () => {
+    useAigcVersionComparison.mockReturnValue({
+      isLoading: false,
+      data: {
+        left: { ...comparisonItem(31, []), decisionMode: "MANUAL" },
+        right: comparisonItem(32, [])
+      }
+    })
+    useMediaVersionDetails.mockReturnValue([])
+
+    render(<CandidateComparisonDialog {...baseProps} />)
+
+    expect(screen.queryByText("默认采用")).not.toBeInTheDocument()
+  })
+
   it("无权威比较结果时显示失败态", () => {
     useAigcVersionComparison.mockReturnValue({ isLoading: false, data: undefined })
     render(<CandidateComparisonDialog {...baseProps} />)

@@ -48,13 +48,8 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class AigcActionCommandService implements AigcExecutionApi {
 
-    private static final List<String> PHASE_ONE_ACTIONS =
-            List.of(
-                    "image.generate",
-                    "image.edit",
-                    "video.generate",
-                    "audio.generate",
-                    "project.cover.generate");
+    /** 平台级动作：不由蓝图声明，作用于项目本身。 */
+    private static final String PROJECT_COVER_ACTION = "project.cover.generate";
 
     private static final Map<String, String> ACTION_LABELS =
             Map.ofEntries(
@@ -99,8 +94,10 @@ public class AigcActionCommandService implements AigcExecutionApi {
             com.xuejiai.aaf.module.ai.aigc.AigcAuthorities.HAS_PROJECT_READ)
     public List<AigcActionOptionVO> listActions(Long projectId) {
         var project = requireWritableProject(projectId, null);
-        return PHASE_ONE_ACTIONS.stream()
-                .map(actionKey -> toOption(project, actionKey))
+        var declared = new LinkedHashMap<>(projectApi.declaredActionObjectTypes(projectId));
+        declared.putIfAbsent(PROJECT_COVER_ACTION, List.of());
+        return declared.entrySet().stream()
+                .map(entry -> toOption(project, entry.getKey(), entry.getValue()))
                 .flatMap(Optional::stream)
                 .toList();
     }
@@ -273,8 +270,14 @@ public class AigcActionCommandService implements AigcExecutionApi {
     }
 
     private AigcExecutionRunView prepareSubmission(AigcActionCommand command) {
-        if (!PHASE_ONE_ACTIONS.contains(command.actionKey())) {
-            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "阶段一只允许确定性专业媒体动作");
+        // 只接受绑定到已有端口的 Tool 动作；在登记 submission 之前拒绝，避免留下无人执行的提交
+        var bindingProject = projectApi.requireProject(command.projectId());
+        if (bindingResolver
+                .resolveOptional(bindingProject, command.actionKey())
+                .filter(binding -> "tool".equalsIgnoreCase(binding.getTargetType()))
+                .filter(binding -> supportsToolTarget(binding.getTargetRef()))
+                .isEmpty()) {
+            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "专业媒体动作未绑定允许的 Tool target");
         }
         if (command.prompt() == null || command.prompt().isBlank()) {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "专业媒体 prompt 不能为空");
@@ -545,9 +548,6 @@ public class AigcActionCommandService implements AigcExecutionApi {
     @Override
     @Transactional
     public AigcExecutionRunView submitChild(AigcChildActionCommand command) {
-        if (!PHASE_ONE_ACTIONS.contains(command.actionKey())) {
-            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "阶段一子 Run 只允许专业媒体动作");
-        }
         if (command.prompt() == null || command.prompt().isBlank()) {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "专业媒体 prompt 不能为空");
         }
@@ -1024,7 +1024,7 @@ public class AigcActionCommandService implements AigcExecutionApi {
             }
             return object;
         }
-        var applicableTypes = applicableObjectTypes(command.actionKey());
+        var applicableTypes = applicableObjectTypes(project.id(), command.actionKey());
         if (command.projectObjectId() != null) {
             var object =
                     objects.stream()
@@ -1199,7 +1199,8 @@ public class AigcActionCommandService implements AigcExecutionApi {
         }
     }
 
-    private Optional<AigcActionOptionVO> toOption(AigcProjectView project, String actionKey) {
+    private Optional<AigcActionOptionVO> toOption(
+            AigcProjectView project, String actionKey, List<String> applicableObjectTypes) {
         return bindingResolver
                 .resolveOptional(project, actionKey)
                 .filter(binding -> "tool".equalsIgnoreCase(binding.getTargetType()))
@@ -1212,24 +1213,12 @@ public class AigcActionCommandService implements AigcExecutionApi {
                                         binding.getTargetType(),
                                         binding.getConfirmationRequired(),
                                         binding.getEstimatedCredits(),
-                                        applicableObjectTypes(actionKey)));
+                                        applicableObjectTypes));
     }
 
-    private List<String> applicableObjectTypes(String actionKey) {
-        return switch (actionKey) {
-            case "brief.refine" -> List.of("brief");
-            case "concept.generate" -> List.of("creative_concept");
-            case "image.generate", "image.edit", "image.highlight_generate" ->
-                    List.of("image_deliverable", "shot_keyframe");
-            case "video.generate" -> List.of("video_deliverable");
-            case "audio.generate" -> List.of("audio_deliverable");
-            case "project.cover.generate" -> List.of();
-            case "package.generate" -> List.of("deliverable_set");
-            case "outline.generate" -> List.of("article_outline");
-            case "article.draft", "article.rewrite", "article.seo_optimize" ->
-                    List.of("article_deliverable");
-            default -> List.of("copy_deliverable");
-        };
+    /** 动作适用的对象类型取自项目冻结快照的动作目标槽位；未声明的动作不适用于任何对象。 */
+    private List<String> applicableObjectTypes(Long projectId, String actionKey) {
+        return projectApi.declaredActionObjectTypes(projectId).getOrDefault(actionKey, List.of());
     }
 
     private boolean isInSubtree(

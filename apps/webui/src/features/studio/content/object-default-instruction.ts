@@ -1,5 +1,6 @@
 /**
- * 项目对象默认生成指令：读取蓝图对象模板预留的 userInstruction，供生成入口预填。
+ * 项目对象默认生成指令：读取蓝图对象模板预留的 userInstruction，供生成入口预填；
+ * 并按对象 semanticRole / outputContract 推导一键生成预置、规划对象与自动默认采用判断。
  *
  * @example
  * const instruction = getObjectDefaultInstruction(object) // 未配置时返回空字符串
@@ -7,8 +8,10 @@
  */
 
 import type {
+  AigcObjectReadiness,
   AigcProjectGenerationProposalItemInput,
-  AigcProjectObject
+  AigcProjectObject,
+  AigcProjectRelation
 } from "@/lib/api/rest/ai/aigc"
 
 /** 返回对象模板的默认指令正文；未配置或 JSON 非法时返回空字符串。 */
@@ -54,17 +57,40 @@ export interface OneClickProposalPreset {
   items: AigcProjectGenerationProposalItemInput[]
 }
 
-/** 交付物对象类型；其余带默认指令的对象视为上游规划。 */
-const DELIVERABLE_OBJECT_TYPES = new Set<string>(["image_deliverable", "copy_deliverable"])
+/** 判定一键生成阶段所需的对象字段。 */
+type OneClickObject = Pick<
+  AigcProjectObject,
+  "semanticRole" | "outputContract" | "userInstructionJson" | "defaultActionKey"
+>
 
-function toProposalItem(
-  object: AigcProjectObject,
-  actionKey: string | null
-): AigcProjectGenerationProposalItemInput {
+/** 对象带默认指令且声明了默认动作，才能进入一键生成预置。 */
+function hasDefaultGeneration(object: OneClickObject): boolean {
+  return object.defaultActionKey != null && getObjectDefaultInstruction(object) !== ""
+}
+
+/** 一键规划对象：WORKING_ARTIFACT，带默认指令与默认动作。 */
+export function isOneClickPlanObject(object: OneClickObject): boolean {
+  return object.semanticRole === "WORKING_ARTIFACT" && hasDefaultGeneration(object)
+}
+
+/** 一键交付物：DELIVERABLE 且不是组合清单（COMPOSITE_MANIFEST），带默认指令与默认动作。 */
+export function isOneClickDeliverableObject(object: OneClickObject): boolean {
+  return (
+    object.semanticRole === "DELIVERABLE" &&
+    object.outputContract !== "COMPOSITE_MANIFEST" &&
+    hasDefaultGeneration(object)
+  )
+}
+
+function bySortOrder(left: AigcProjectObject, right: AigcProjectObject): number {
+  return left.sortOrder - right.sortOrder
+}
+
+function toProposalItem(object: AigcProjectObject): AigcProjectGenerationProposalItemInput {
   return {
     targetType: "PROJECT_OBJECT",
     targetKey: object.stableKey,
-    actionKey: actionKey ?? undefined,
+    actionKey: object.defaultActionKey ?? undefined,
     generationInstruction: getObjectDefaultInstruction(object),
     dependencyKeys: [],
     requiredContextKeys: []
@@ -72,39 +98,94 @@ function toProposalItem(
 }
 
 /**
- * 按项目对象的默认指令推导一键生成预置；没有任何带默认指令的对象时返回 null（入口隐藏）。
+ * 推导一键生成预置：存在未采用的规划对象时为规划阶段，否则为交付物阶段；两者皆无时返回 null（入口隐藏）。
  *
  * @example
  * const preset = buildOneClickProposalPreset(graph.objects)
- * // 规划未采用 → stage=plan；规划已采用 → stage=deliverables（全部图片页 + 文案）
+ * // 规划未采用 → stage=plan；规划已采用 → stage=deliverables
  */
 export function buildOneClickProposalPreset(
   objects: AigcProjectObject[]
 ): OneClickProposalPreset | null {
-  const withDefault = objects.filter((object) => getObjectDefaultInstruction(object) !== "")
-  if (withDefault.length === 0) return null
-  const pendingPlans = withDefault.filter(
-    (object) => !DELIVERABLE_OBJECT_TYPES.has(object.objectType) && object.adoptedVersionId == null
-  )
+  const pendingPlans = objects
+    .filter((object) => isOneClickPlanObject(object) && object.adoptedVersionId == null)
+    .sort(bySortOrder)
   if (pendingPlans.length > 0) {
     return {
       key: `plan:${pendingPlans.map((object) => object.id).join(",")}`,
       stage: "plan",
-      items: pendingPlans.map((object) => toProposalItem(object, object.defaultActionKey))
+      items: pendingPlans.map(toProposalItem)
     }
   }
-  const sorted = [...objects].sort((left, right) => left.sortOrder - right.sortOrder)
-  const pages = sorted.filter(
-    (object) => object.objectType === "image_deliverable" && getObjectDefaultInstruction(object)
-  )
-  const copies = sorted.filter((object) => object.objectType === "copy_deliverable")
-  if (pages.length === 0 && copies.length === 0) return null
+  return buildDeliverablesProposalPreset(objects)
+}
+
+/**
+ * 交付物阶段预置：全部一键交付物按 sortOrder 排序；没有交付物时返回 null。
+ * 规划刚被采用、图谱缓存尚未刷新时也可直接使用（只依赖对象模板字段）。
+ */
+export function buildDeliverablesProposalPreset(
+  objects: AigcProjectObject[]
+): OneClickProposalPreset | null {
+  const deliverables = objects.filter(isOneClickDeliverableObject).sort(bySortOrder)
+  if (deliverables.length === 0) return null
   return {
-    key: `deliverables:${[...pages, ...copies].map((object) => object.id).join(",")}`,
+    key: `deliverables:${deliverables.map((object) => object.id).join(",")}`,
     stage: "deliverables",
-    items: [
-      ...pages.map((object) => toProposalItem(object, object.defaultActionKey ?? "image.generate")),
-      ...copies.map((object) => toProposalItem(object, object.defaultActionKey))
-    ]
+    items: deliverables.map(toProposalItem)
   }
+}
+
+/**
+ * 交付物依赖的规划对象：WORKING_ARTIFACT，且有一键交付物依赖它。
+ * 依赖关系取服务端 readiness 的 dependencyObjectIds，以及图谱中与交付物相连的关系。
+ *
+ * @example
+ * const planIds = findDeliverablePlanObjectIds(graph.objects, graph.relations, readiness)
+ */
+export function findDeliverablePlanObjectIds(
+  objects: Array<Pick<AigcProjectObject, "id"> & OneClickObject>,
+  relations: Array<Pick<AigcProjectRelation, "sourceObjectId" | "targetObjectId">>,
+  readiness: Array<Pick<AigcObjectReadiness, "projectObjectId" | "dependencyObjectIds">>
+): Set<number> {
+  const planCandidateIds = new Set(
+    objects
+      .filter((object) => object.semanticRole === "WORKING_ARTIFACT")
+      .map((object) => object.id)
+  )
+  const deliverableIds = new Set(
+    objects.filter(isOneClickDeliverableObject).map((object) => object.id)
+  )
+  const planIds = new Set<number>()
+  for (const item of readiness) {
+    if (!deliverableIds.has(item.projectObjectId)) continue
+    for (const dependencyId of item.dependencyObjectIds) {
+      if (planCandidateIds.has(dependencyId)) planIds.add(dependencyId)
+    }
+  }
+  for (const relation of relations) {
+    if (
+      planCandidateIds.has(relation.sourceObjectId) &&
+      deliverableIds.has(relation.targetObjectId)
+    ) {
+      planIds.add(relation.sourceObjectId)
+    }
+    if (
+      planCandidateIds.has(relation.targetObjectId) &&
+      deliverableIds.has(relation.sourceObjectId)
+    ) {
+      planIds.add(relation.targetObjectId)
+    }
+  }
+  return planIds
+}
+
+/** 自动默认采用的决策方式值。 */
+export const AUTO_DEFAULT_DECISION_MODE = "AUTO_DEFAULT"
+
+/** 版本是否为自动默认采用；替换这类版本无需填写原因。 */
+export function isAutoDefaultDecision(
+  version: { decisionMode?: string | null } | null | undefined
+): boolean {
+  return version?.decisionMode === AUTO_DEFAULT_DECISION_MODE
 }

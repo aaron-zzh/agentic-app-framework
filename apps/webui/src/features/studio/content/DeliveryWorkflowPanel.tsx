@@ -6,12 +6,24 @@
 
 "use client"
 
-import { CheckCheck, ClipboardCheck, FileLock2, Library, RotateCcw, Send } from "lucide-react"
+import { useBoolean } from "@aaf/hooks"
+import {
+  CheckCheck,
+  ChevronDown,
+  CircleCheckBig,
+  ClipboardCheck,
+  FileLock2,
+  Library,
+  LoaderCircle,
+  RotateCcw,
+  Send
+} from "lucide-react"
 import { useMemo, useState } from "react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Textarea } from "@/components/ui/textarea"
 import type {
@@ -22,16 +34,25 @@ import type {
 } from "@/lib/api/rest/ai/aigc"
 import {
   useAigcCompletionEvidence,
+  useAigcProjectLifecycle,
   useAigcReviews,
   useAigcWorks,
   useApproveAigcProjectReview,
   useCollectAigcWork,
   useEvaluateAigcDeliverableSet,
+  useFetchAigcProject,
   useFreezeAigcDeliverableSet,
   useReturnAigcProjectReview,
   useSubmitAigcReview
 } from "@/lib/api/rest/ai/aigc"
 import { notify } from "@/lib/notification"
+import {
+  DELIVERY_STEP_LABELS,
+  type DeliveryStep,
+  deliveryStepsFrom,
+  missingDeliveryPermissions,
+  resolveDeliveryStartStep
+} from "./delivery-completion"
 
 const REVIEW_LABEL: Record<AigcReview["status"], string> = {
   PENDING: "待审核",
@@ -46,6 +67,15 @@ const REVIEW_VARIANT = {
   STALE: "outline"
 } as const
 
+/** 一键完成交付的进度：当前步骤、序号与结果；blocked 表示评估存在阻塞项。 */
+interface DeliveryRunState {
+  step: DeliveryStep
+  index: number
+  total: number
+  status: "running" | "blocked" | "failed"
+  error: string | null
+}
+
 export function DeliveryWorkflowPanel({
   project,
   objects,
@@ -53,7 +83,8 @@ export function DeliveryWorkflowPanel({
   canFreeze,
   canSubmitReview,
   canDecideReview,
-  canCollect
+  canCollect,
+  canComplete
 }: {
   project: AigcProject
   objects: AigcProjectObject[]
@@ -62,10 +93,14 @@ export function DeliveryWorkflowPanel({
   canSubmitReview: boolean
   canDecideReview: boolean
   canCollect: boolean
+  /** 项目生命周期（完成项目）权限；一键完成交付的最后一步。 */
+  canComplete: boolean
 }) {
   const [optionalIds, setOptionalIds] = useState<number[]>([])
   const [evaluation, setEvaluation] = useState<AigcDeliverableSetCompletion | null>(null)
   const [comment, setComment] = useState("")
+  const [deliveryRun, setDeliveryRun] = useState<DeliveryRunState | null>(null)
+  const stepOperations = useBoolean(false)
   const setObject = objects.find((object) => object.objectType === "deliverable_set")
   const optionalObjects = useMemo(
     () =>
@@ -83,6 +118,8 @@ export function DeliveryWorkflowPanel({
   const approve = useApproveAigcProjectReview()
   const returnReview = useReturnAigcProjectReview()
   const collect = useCollectAigcWork()
+  const lifecycle = useAigcProjectLifecycle()
+  const fetchProject = useFetchAigcProject()
   const manifestId = setObject?.adoptedVersionId ?? null
   const review =
     manifestId === null
@@ -106,6 +143,24 @@ export function DeliveryWorkflowPanel({
   const submitReviewEnabled = canSubmitReview && ["CREATING", "ADOPTING"].includes(project.status)
   const decideReviewEnabled = canDecideReview && project.status === "REVIEWING"
   const collectWorkEnabled = canCollect && project.status === "DELIVERING"
+  const deliveryStartStep = resolveDeliveryStartStep({
+    status: project.status,
+    hasPendingReview: review?.status === "PENDING",
+    hasApprovedReview: review?.status === "APPROVED",
+    hasWork: work !== undefined
+  })
+  const deliverySteps = deliveryStartStep ? deliveryStepsFrom(deliveryStartStep) : []
+  const deliveryPermitted =
+    deliverySteps.length > 0 &&
+    missingDeliveryPermissions(deliverySteps, {
+      evaluate: canEvaluate,
+      freeze: canFreeze,
+      submit: canSubmitReview,
+      approve: canDecideReview,
+      collect: canCollect,
+      complete: canComplete
+    }).length === 0
+  const deliveryRunning = deliveryRun?.status === "running"
 
   if (!setObject) {
     return (
@@ -118,6 +173,114 @@ export function DeliveryWorkflowPanel({
     )
   }
   const setObjectId = setObject.id
+
+  /**
+   * 一键完成交付：从当前进度起按顺序执行剩余步骤，每步前读取最新项目版本；
+   * 任一步失败或评估存在阻塞项即停止并展示，已完成的步骤不回滚。
+   */
+  async function runCompleteDelivery() {
+    if (!deliveryStartStep || !deliveryPermitted || deliveryRunning) return
+    const steps = deliveryStepsFrom(deliveryStartStep)
+    let evaluated: AigcDeliverableSetCompletion | null = null
+    let manifestVersionId: number | null = manifestId
+    let currentReview: AigcReview | undefined = review
+    for (const [index, step] of steps.entries()) {
+      setDeliveryRun({ step, index, total: steps.length, status: "running", error: null })
+      try {
+        const latest = await fetchProject(project.id)
+        switch (step) {
+          case "evaluate": {
+            evaluated = await evaluate.mutateAsync({
+              projectId: project.id,
+              setObjectId,
+              includedOptionalObjectIds: optionalIds,
+              expectedGraphRevision: latest.graphRevision
+            })
+            setEvaluation(evaluated)
+            if (!evaluated.complete) {
+              setDeliveryRun({ step, index, total: steps.length, status: "blocked", error: null })
+              return
+            }
+            break
+          }
+          case "freeze": {
+            if (!evaluated) throw new Error("缺少评估结果，请重新开始")
+            const manifest = await freeze.mutateAsync({
+              projectId: project.id,
+              setObjectId,
+              includedOptionalObjectIds: optionalIds,
+              expectedGraphRevision: evaluated.graphRevision,
+              expectedEvidenceHash: evaluated.evidenceHash,
+              expectedProjectVersion: latest.version,
+              idempotencyKey: crypto.randomUUID()
+            })
+            manifestVersionId = manifest.id
+            setEvaluation(null)
+            break
+          }
+          case "submit": {
+            if (manifestVersionId === null) throw new Error("交付清单尚未冻结")
+            currentReview = await submit.mutateAsync({
+              projectId: project.id,
+              setObjectId,
+              manifestObjectVersionId: manifestVersionId,
+              expectedProjectVersion: latest.version,
+              idempotencyKey: crypto.randomUUID()
+            })
+            break
+          }
+          case "approve": {
+            if (manifestVersionId === null || !currentReview) throw new Error("没有待审核的记录")
+            currentReview = await approve.mutateAsync({
+              projectId: project.id,
+              reviewObjectId: currentReview.reviewObjectId,
+              expectedManifestObjectVersionId: manifestVersionId,
+              expectedProjectVersion: latest.version,
+              expectedReviewVersion: currentReview.reviewVersion,
+              comment: comment.trim() || undefined,
+              idempotencyKey: crypto.randomUUID()
+            })
+            break
+          }
+          case "collect": {
+            const manifestToCollect = currentReview?.subjectObjectVersionId ?? manifestVersionId
+            if (manifestToCollect === null) throw new Error("没有已通过审核的交付清单")
+            await collect.mutateAsync({
+              projectId: project.id,
+              deliverableSetObjectId: setObjectId,
+              manifestObjectVersionId: manifestToCollect,
+              expectedProjectVersion: latest.version,
+              visibility: "PRIVATE",
+              idempotencyKey: crypto.randomUUID()
+            })
+            break
+          }
+          case "complete": {
+            await lifecycle.mutateAsync({
+              projectId: project.id,
+              action: "complete",
+              expectedProjectVersion: latest.version,
+              reason: "一键完成交付",
+              idempotencyKey: crypto.randomUUID()
+            })
+            break
+          }
+        }
+      } catch (error) {
+        setDeliveryRun({
+          step,
+          index,
+          total: steps.length,
+          status: "failed",
+          error: error instanceof Error ? error.message : "操作失败，请稍后重试"
+        })
+        return
+      }
+    }
+    setDeliveryRun(null)
+    setComment("")
+    notify.success("交付已完成，项目进入全局只读")
+  }
 
   function runEvaluation() {
     if (!evaluateEnabled) return
@@ -214,6 +377,38 @@ export function DeliveryWorkflowPanel({
         )}
       </div>
 
+      {deliveryPermitted ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            type="button"
+            disabled={deliveryRunning}
+            onClick={() => void runCompleteDelivery()}
+          >
+            {deliveryRunning ? <LoaderCircle className="animate-spin" /> : <CircleCheckBig />}
+            完成交付
+          </Button>
+          <span className="text-muted-foreground text-xs">
+            {deliveryRun?.status === "running"
+              ? `正在${DELIVERY_STEP_LABELS[deliveryRun.step]}（${deliveryRun.index + 1}/${deliveryRun.total}）…`
+              : `依次${deliverySteps.map((step) => DELIVERY_STEP_LABELS[step]).join(" → ")}`}
+          </span>
+        </div>
+      ) : null}
+
+      {deliveryRun?.status === "failed" ? (
+        <Alert variant="destructive" role="alert">
+          <AlertTitle>「{DELIVERY_STEP_LABELS[deliveryRun.step]}」失败，已停止</AlertTitle>
+          <AlertDescription>
+            {deliveryRun.error}；已完成的步骤保留，修正后可再次点击「完成交付」从当前进度继续。
+          </AlertDescription>
+        </Alert>
+      ) : deliveryRun?.status === "blocked" ? (
+        <Alert variant="destructive" role="alert">
+          <AlertTitle>交付证据尚未满足，已停止</AlertTitle>
+          <AlertDescription>请先处理下方阻塞项，再点击「完成交付」。</AlertDescription>
+        </Alert>
+      ) : null}
+
       {optionalObjects.length > 0 ? (
         <div className="flex flex-col gap-2 rounded-lg border p-3">
           <p className="font-medium text-sm">本次纳入的 OPTIONAL 槽位</p>
@@ -246,30 +441,61 @@ export function DeliveryWorkflowPanel({
         </div>
       ) : null}
 
-      {evaluateEnabled || freezeEnabled ? (
-        <div className="flex flex-wrap gap-2">
-          {evaluateEnabled ? (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={evaluate.isPending}
-              onClick={runEvaluation}
-            >
-              <ClipboardCheck />
-              评估证据
-            </Button>
-          ) : null}
-          {freezeEnabled ? (
-            <Button
-              type="button"
-              disabled={!evaluation?.complete || freeze.isPending}
-              onClick={runFreeze}
-            >
-              <FileLock2 />
-              冻结 Manifest
-            </Button>
-          ) : null}
-        </div>
+      {evaluateEnabled || freezeEnabled || (manifestId && !review && submitReviewEnabled) ? (
+        <Collapsible open={stepOperations.value} onOpenChange={stepOperations.setValue}>
+          <CollapsibleTrigger
+            render={<Button type="button" variant="ghost" size="sm" />}
+            className="[&[data-panel-open]_svg]:rotate-180"
+          >
+            <ChevronDown className="transition-transform" />
+            分步操作
+          </CollapsibleTrigger>
+          <CollapsibleContent className="flex flex-wrap gap-2 pt-2">
+            {evaluateEnabled ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={evaluate.isPending || deliveryRunning}
+                onClick={runEvaluation}
+              >
+                <ClipboardCheck />
+                评估证据
+              </Button>
+            ) : null}
+            {freezeEnabled ? (
+              <Button
+                type="button"
+                disabled={!evaluation?.complete || freeze.isPending || deliveryRunning}
+                onClick={runFreeze}
+              >
+                <FileLock2 />
+                冻结 Manifest
+              </Button>
+            ) : null}
+            {manifestId && !review && submitReviewEnabled ? (
+              <Button
+                type="button"
+                disabled={submit.isPending || deliveryRunning}
+                onClick={() => {
+                  if (!submitReviewEnabled) return
+                  submit.mutate(
+                    {
+                      projectId: project.id,
+                      setObjectId,
+                      manifestObjectVersionId: manifestId,
+                      expectedProjectVersion: project.version,
+                      idempotencyKey: crypto.randomUUID()
+                    },
+                    { onSuccess: () => notify.success("Manifest 已提交审核") }
+                  )
+                }}
+              >
+                <Send />
+                提交 Review
+              </Button>
+            ) : null}
+          </CollapsibleContent>
+        </Collapsible>
       ) : null}
 
       {evaluation ? (
@@ -283,30 +509,6 @@ export function DeliveryWorkflowPanel({
             <span>{evaluation.includedProjectObjectIds.length} 个对象将写入 Manifest</span>
           </AlertDescription>
         </Alert>
-      ) : null}
-
-      {manifestId && !review && submitReviewEnabled ? (
-        <Button
-          type="button"
-          className="w-fit"
-          disabled={submit.isPending}
-          onClick={() => {
-            if (!submitReviewEnabled) return
-            submit.mutate(
-              {
-                projectId: project.id,
-                setObjectId,
-                manifestObjectVersionId: manifestId,
-                expectedProjectVersion: project.version,
-                idempotencyKey: crypto.randomUUID()
-              },
-              { onSuccess: () => notify.success("Manifest 已提交审核") }
-            )
-          }}
-        >
-          <Send />
-          提交 Review
-        </Button>
       ) : null}
 
       {review ? (

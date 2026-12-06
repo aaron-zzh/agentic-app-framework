@@ -19,4 +19,7 @@ tool: aigc.blueprint.proposal.submit | 100
 - relationSpecs 只声明 sourceKey、targetKey、relationType 和可选 metadataJson，不得提交 canonical layer/direction
 - 不得提交 planningId、proposalId/hash、sourceRef、owner/org/workspace、权限或绑定版本
 - 所有对象使用提案内稳定逻辑 key；不得创建或猜测数据库 ID
+- processPolicy.autoActionKeys 只能引用 actions 中已声明的 actionKey
+- processPolicy.confirmationGateKeys 只能取：已声明的 actionKey（执行前确认）；`<对象 blueprintTemplateKey>.adopt`（该槽位候选须人工确认采用，未设此门的槽位由系统默认采用首个候选）；`<对象 blueprintTemplateKey>.publish`（该槽位发布须确认）；`project.archive`、`project.complete`
+- 需要人工把关方向的工作产物（如创意方向、提纲、脚本）设 `.adopt` 门，按其执行产出的交付物通常不设
 - Tool 成功只表示待确认 Proposal 已保存，不代表项目已创建

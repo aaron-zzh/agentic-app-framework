@@ -95,11 +95,11 @@ describe("项目工作台主路径接线", () => {
     expect(pageSource).toContain("canDecideReview={canReview}")
     expect(pageSource).toContain("canLifecycleUpdate={canLifecycle}")
     expect(pageSource).toContain("canCollect={canCollect}")
+    expect(pageSource).toContain("canComplete={canLifecycle}")
 
     expect(actionBarSource).toContain("if (!writable || !selectedAction || !focusedObject) return")
-    expect(detailSource).toContain(
-      "if (!canAdoptCandidate || !object || adoptId === null || (replacing && !reason.trim())) return"
-    )
+    expect(detailSource).toContain("if (!canAdoptCandidate || !object) return")
+    expect(detailSource).toContain("if (reasonRequired && !reason.trim()) return")
     expect(lifecycleSource).toContain("if (!canLifecycleUpdate")
     expect(timelineSource).toContain("if (!createEnabled) return")
     expect(timelineSource).toContain("if (!updateEnabled")

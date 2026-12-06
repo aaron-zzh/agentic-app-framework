@@ -51,6 +51,9 @@ public interface AigcProjectApi {
     /** 读取冻结快照中该对象所属模板上指定动作的默认输入参数；未声明时返回空。 */
     Map<String, Object> actionInputPreset(Long projectId, Long objectId, String actionKey);
 
+    /** 冻结快照中声明的动作 → 其目标槽位的对象类型，按快照动作顺序；平台级动作（如项目封面）不在其中。 */
+    Map<String, List<String>> declaredActionObjectTypes(Long projectId);
+
     /** 以 derives 关系派生出该对象的上游文档对象中，已采用版本的正文；上游未采用时不返回。 */
     List<String> adoptedSourceDocumentContents(Long projectId, Long objectId);
 
