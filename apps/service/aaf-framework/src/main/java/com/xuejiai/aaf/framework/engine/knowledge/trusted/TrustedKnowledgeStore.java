@@ -18,11 +18,13 @@ import java.util.UUID;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.xuejiai.aaf.common.util.JsonUtils;
 import com.xuejiai.aaf.framework.engine.knowledge.chunker.DocumentChunk;
 import com.xuejiai.aaf.framework.engine.knowledge.graph.ExtractionContract;
+import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyEvolutionService;
 import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologySnapshot;
 import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyStore;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeSearchContracts.SourceFilters;
@@ -42,6 +44,7 @@ public class TrustedKnowledgeStore {
 
     private final JdbcTemplate jdbcTemplate;
     private final OntologyStore ontologyStore;
+    private final OntologyEvolutionService ontologyEvolutionService;
 
     /**
      * 开始或复用入库代际。
@@ -374,7 +377,7 @@ public class TrustedKnowledgeStore {
         return List.copyOf(stored);
     }
 
-    /** 按规范化别名与实体类型 ID 精确匹配实体，同名不同类型的实体不会命中。 */
+    /** 按规范化别名与实体类型 ID 精确匹配实体，同名不同类型的实体不会命中；按实体创建时间升序，确定性消歧多命中时取首个。 */
     public List<EntityCandidate> findExactEntities(
             Long knowledgeBaseId, String normalizedAlias, UUID entityTypeId) {
         return jdbcTemplate.query(
@@ -385,7 +388,7 @@ public class TrustedKnowledgeStore {
                 JOIN ai_knowledge_entity_type t ON t.id = e.entity_type_id
                 WHERE a.knowledge_base_id = ? AND a.normalized_alias = ?
                   AND e.entity_type_id = ?
-                ORDER BY a.confidence DESC, a.entity_id
+                ORDER BY e.created_at, e.id
                 """,
                 (rs, rowNum) ->
                         new EntityCandidate(
@@ -468,7 +471,7 @@ public class TrustedKnowledgeStore {
             String normalizedAlias,
             boolean review) {
         Objects.requireNonNull(entityTypeId, "entityTypeId 不能为空");
-        var key = sha256(NORMALIZATION_VERSION + "|" + entityTypeId + "|" + normalizedAlias);
+        var key = entityKey(entityTypeId, normalizedAlias);
         var entityId =
                 jdbcTemplate.queryForObject(
                         """
@@ -621,10 +624,22 @@ public class TrustedKnowledgeStore {
 
     private static String factKey(
             UUID subjectId, FactRelation relation, String objectKind, String objectRef) {
+        return factKey(
+                subjectId, relation.relationTypeId(), relation.predicateText(), objectKind, objectRef);
+    }
+
+    /**
+     * 事实键公式（写入与回填共用）：已归类为 {@code "R:" + relationTypeId}，未归类为 {@code "U:" + predicateText}；objectRef 为客体实体 ID 或
+     * {@code normalize(literal)}。
+     */
+    private static String factKey(
+            UUID subjectId,
+            UUID relationTypeId,
+            String predicateText,
+            String objectKind,
+            String objectRef) {
         var relationPart =
-                relation.relationTypeId() != null
-                        ? "R:" + relation.relationTypeId()
-                        : "U:" + relation.predicateText();
+                relationTypeId != null ? "R:" + relationTypeId : "U:" + predicateText;
         return sha256(
                 NORMALIZATION_VERSION
                         + "|"
@@ -635,6 +650,11 @@ public class TrustedKnowledgeStore {
                         + objectKind
                         + "|"
                         + objectRef);
+    }
+
+    /** 实体键公式（写入与回填共用）：{@code sha256("v2|" + entityTypeId + "|" + normalizedAlias)}。 */
+    private static String entityKey(UUID entityTypeId, String normalizedAlias) {
+        return sha256(NORMALIZATION_VERSION + "|" + entityTypeId + "|" + normalizedAlias);
     }
 
     private PersistedFact persistEvidence(
@@ -762,6 +782,8 @@ public class TrustedKnowledgeStore {
             if (completed != 1) {
                 throw new IllegalStateException("已发布知识代际文档状态恢复失败");
             }
+            // 代际复用路径与首次发布共用发布后的本体演进投递与追平回填登记
+            ontologyEvolutionService.afterPublish(run.knowledgeBaseId(), run.runId(), run.ontology());
             return publicationReceipt(run);
         }
         requirePublishFence(run, current);
@@ -868,6 +890,7 @@ public class TrustedKnowledgeStore {
         refreshVectorCheckpoint(run.knowledgeBaseId(), watermark);
         markProjectionDesired(run.knowledgeBaseId(), "NEO4J", watermark);
         refreshGraphCheckpoint(run.knowledgeBaseId());
+        ontologyEvolutionService.afterPublish(run.knowledgeBaseId(), run.runId(), run.ontology());
         return publicationReceipt(run);
     }
 
@@ -1558,6 +1581,573 @@ public class TrustedKnowledgeStore {
         return true;
     }
 
+    // ------------------------------------------------------------------ 本体回填（实例收敛）
+    // 以下方法由 OntologyBackfillService 在持有本体行锁的单个事务内按步骤调用（design"回填"a-k）
+
+    /** 回填中合并的实体：败者并入幸存者。 */
+    public record EntityMerge(UUID loserId, UUID survivorId) {}
+
+    /**
+     * 关系候选的转正目标。
+     *
+     * @param inverse 候选写法是目标关系的反向写法（反向写法不能用于字面值客体，这类事实保持未归类）
+     * @param swap 是否交换主客体（反向且目标不对称）
+     */
+    public record RelationCandidateTarget(
+            UUID candidateId, UUID relationTypeId, boolean inverse, boolean swap) {}
+
+    /** 关系类型的当前约束；类型 ID 集合已展开后代，为空表示该角色不限。 */
+    public record RelationConstraint(
+            UUID relationTypeId,
+            Set<UUID> subjectTypeIds,
+            Set<UUID> objectTypeIds,
+            boolean allowsEntityObject,
+            boolean allowsLiteralObject) {}
+
+    /** 事实键收敛结果：mergedFactIds 为并入幸存者后被删除的事实。 */
+    public record FactKeyConvergence(int rekeyed, Set<UUID> mergedFactIds) {}
+
+    private record KeyedRow(UUID id, String newKey, String currentKey) {}
+
+    /**
+     * 步骤 a、b：实体类型收敛。先把关联已终结类型候选（PROMOTED / MAPPED）的实体改为候选目标并清空 {@code type_candidate_id}，再把仍指向非生效类型的实体沿重定向改为生效目标。只处理未合并实体。
+     *
+     * @param candidateTargets 类型候选 ID → 生效实体类型 ID
+     * @param typeRedirects 非生效实体类型 ID → 生效实体类型 ID
+     * @return 类型或候选被改写的实体
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Set<UUID> retypeEntities(
+            Long knowledgeBaseId, Map<UUID, UUID> candidateTargets, Map<UUID, UUID> typeRedirects) {
+        var changed = new LinkedHashSet<UUID>();
+        if (!candidateTargets.isEmpty()) {
+            var sources = new ArrayList<UUID>();
+            var targets = new ArrayList<UUID>();
+            candidateTargets.forEach(
+                    (source, target) -> {
+                        sources.add(source);
+                        targets.add(target);
+                    });
+            changed.addAll(
+                    jdbcTemplate.queryForList(
+                            """
+                            UPDATE ai_knowledge_entity e
+                            SET entity_type_id = m.target_id, type_candidate_id = NULL,
+                                updated_at = CURRENT_TIMESTAMP
+                            FROM unnest(CAST(? AS uuid[]), CAST(? AS uuid[])) AS m(source_id, target_id)
+                            WHERE e.knowledge_base_id = ? AND e.merged_into_id IS NULL
+                              AND e.type_candidate_id = m.source_id
+                            RETURNING e.id
+                            """,
+                            UUID.class,
+                            uuidArray(sources),
+                            uuidArray(targets),
+                            knowledgeBaseId));
+        }
+        if (!typeRedirects.isEmpty()) {
+            var sources = new ArrayList<UUID>();
+            var targets = new ArrayList<UUID>();
+            typeRedirects.forEach(
+                    (source, target) -> {
+                        sources.add(source);
+                        targets.add(target);
+                    });
+            changed.addAll(
+                    jdbcTemplate.queryForList(
+                            """
+                            UPDATE ai_knowledge_entity e
+                            SET entity_type_id = m.target_id, updated_at = CURRENT_TIMESTAMP
+                            FROM unnest(CAST(? AS uuid[]), CAST(? AS uuid[])) AS m(source_id, target_id)
+                            WHERE e.knowledge_base_id = ? AND e.merged_into_id IS NULL
+                              AND e.entity_type_id = m.source_id
+                            RETURNING e.id
+                            """,
+                            UUID.class,
+                            uuidArray(sources),
+                            uuidArray(targets),
+                            knowledgeBaseId));
+        }
+        return changed;
+    }
+
+    /**
+     * 步骤 c：按当前类型重算实体键（{@link #entityKey}，别名取 {@code normalize(canonical_name)}，与写入时一致）。新键已被其他实体占用时合并：幸存者为已占用者，败者
+     * {@code merged_into_id = 幸存者}、{@code entity_key = 'merged:' || id}，别名迁移到幸存者，败者向量删除。
+     *
+     * <p>先把所有待改键实体挪到临时键 {@code rekey:{id}}，再按创建顺序逐个落键，避免"A 的新键正被同样待改键的 B 占用"时误合并。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<EntityMerge> convergeEntityKeys(Long knowledgeBaseId, Set<UUID> entityIds) {
+        if (entityIds.isEmpty()) {
+            return List.of();
+        }
+        var changed =
+                jdbcTemplate
+                        .query(
+                                """
+                                SELECT id, canonical_name, entity_type_id, entity_key
+                                FROM ai_knowledge_entity
+                                WHERE knowledge_base_id = ? AND id = ANY(CAST(? AS uuid[]))
+                                  AND merged_into_id IS NULL
+                                ORDER BY created_at, id
+                                """,
+                                (rs, rowNum) ->
+                                        new KeyedRow(
+                                                rs.getObject(1, UUID.class),
+                                                entityKey(
+                                                        rs.getObject(3, UUID.class),
+                                                        normalize(rs.getString(2))),
+                                                rs.getString(4)),
+                                knowledgeBaseId,
+                                uuidArray(entityIds))
+                        .stream()
+                        .filter(row -> !row.newKey().equals(row.currentKey()))
+                        .toList();
+        for (var row : changed) {
+            jdbcTemplate.update(
+                    "UPDATE ai_knowledge_entity SET entity_key = 'rekey:' || CAST(id AS text) WHERE id = ?",
+                    row.id());
+        }
+        var merges = new ArrayList<EntityMerge>();
+        for (var row : changed) {
+            var holder =
+                    jdbcTemplate.queryForList(
+                            """
+                            SELECT id FROM ai_knowledge_entity
+                            WHERE knowledge_base_id = ? AND entity_key = ? AND id <> ?
+                            """,
+                            UUID.class,
+                            knowledgeBaseId,
+                            row.newKey(),
+                            row.id());
+            if (holder.isEmpty()) {
+                jdbcTemplate.update(
+                        "UPDATE ai_knowledge_entity SET entity_key = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        row.newKey(),
+                        row.id());
+            } else {
+                mergeEntity(knowledgeBaseId, row.id(), holder.getFirst());
+                merges.add(new EntityMerge(row.id(), holder.getFirst()));
+            }
+        }
+        return merges;
+    }
+
+    private void mergeEntity(Long knowledgeBaseId, UUID loserId, UUID survivorId) {
+        jdbcTemplate.update(
+                """
+                UPDATE ai_knowledge_entity survivor
+                SET description = COALESCE(survivor.description, loser.description),
+                    updated_at = CURRENT_TIMESTAMP
+                FROM ai_knowledge_entity loser
+                WHERE survivor.id = ? AND loser.id = ?
+                """,
+                survivorId,
+                loserId);
+        jdbcTemplate.update(
+                """
+                UPDATE ai_knowledge_entity
+                SET merged_into_id = ?, entity_key = 'merged:' || CAST(id AS text),
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND knowledge_base_id = ?
+                """,
+                survivorId,
+                loserId,
+                knowledgeBaseId);
+        // 已并入败者的实体改指向幸存者，保持合并链只有一层
+        jdbcTemplate.update(
+                """
+                UPDATE ai_knowledge_entity
+                SET merged_into_id = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE knowledge_base_id = ? AND merged_into_id = ?
+                """,
+                survivorId,
+                knowledgeBaseId,
+                loserId);
+        jdbcTemplate.update(
+                """
+                INSERT INTO ai_knowledge_entity_alias
+                    (knowledge_base_id, entity_id, normalized_alias, confidence, source_run_id)
+                SELECT knowledge_base_id, ?, normalized_alias, confidence, source_run_id
+                FROM ai_knowledge_entity_alias
+                WHERE knowledge_base_id = ? AND entity_id = ?
+                ON CONFLICT (knowledge_base_id, normalized_alias, entity_id) DO NOTHING
+                """,
+                survivorId,
+                knowledgeBaseId,
+                loserId);
+        jdbcTemplate.update(
+                "DELETE FROM ai_knowledge_entity_alias WHERE knowledge_base_id = ? AND entity_id = ?",
+                knowledgeBaseId,
+                loserId);
+        jdbcTemplate.update(
+                "DELETE FROM ai_knowledge_entity_embedding WHERE knowledge_base_id = ? AND entity_id = ?",
+                knowledgeBaseId,
+                loserId);
+    }
+
+    /** 步骤 d：引用已合并实体的事实，主体与客体改指向幸存者。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Set<UUID> repointMergedEntityFacts(Long knowledgeBaseId) {
+        var changed = new LinkedHashSet<UUID>();
+        changed.addAll(
+                jdbcTemplate.queryForList(
+                        """
+                        UPDATE ai_knowledge_fact f
+                        SET subject_entity_id = e.merged_into_id, updated_at = CURRENT_TIMESTAMP
+                        FROM ai_knowledge_entity e
+                        WHERE f.knowledge_base_id = ? AND e.id = f.subject_entity_id
+                          AND e.merged_into_id IS NOT NULL
+                        RETURNING f.id
+                        """,
+                        UUID.class,
+                        knowledgeBaseId));
+        changed.addAll(
+                jdbcTemplate.queryForList(
+                        """
+                        UPDATE ai_knowledge_fact f
+                        SET object_entity_id = e.merged_into_id, updated_at = CURRENT_TIMESTAMP
+                        FROM ai_knowledge_entity e
+                        WHERE f.knowledge_base_id = ? AND e.id = f.object_entity_id
+                          AND e.merged_into_id IS NOT NULL
+                        RETURNING f.id
+                        """,
+                        UUID.class,
+                        knowledgeBaseId));
+        return changed;
+    }
+
+    /** 步骤 e（合并）：指向已合并关系类型的事实改为生效目标关系。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Set<UUID> redirectRelations(Long knowledgeBaseId, Map<UUID, UUID> relationRedirects) {
+        if (relationRedirects.isEmpty()) {
+            return Set.of();
+        }
+        var sources = new ArrayList<UUID>();
+        var targets = new ArrayList<UUID>();
+        relationRedirects.forEach(
+                (source, target) -> {
+                    sources.add(source);
+                    targets.add(target);
+                });
+        return new LinkedHashSet<>(
+                jdbcTemplate.queryForList(
+                        """
+                        UPDATE ai_knowledge_fact f
+                        SET relation_type_id = m.target_id, updated_at = CURRENT_TIMESTAMP
+                        FROM unnest(CAST(? AS uuid[]), CAST(? AS uuid[])) AS m(source_id, target_id)
+                        WHERE f.knowledge_base_id = ? AND f.relation_type_id = m.source_id
+                        RETURNING f.id
+                        """,
+                        UUID.class,
+                        uuidArray(sources),
+                        uuidArray(targets),
+                        knowledgeBaseId));
+    }
+
+    /**
+     * 步骤 e（删除）：指向已删除关系类型（重定向链无法到达生效项）的事实转为未归类。{@code predicate_text} 保持不变：它是首条断言 {@code raw_predicate}
+     * 的规范化写法，即代表写法。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Set<UUID> unclassifyRelations(Long knowledgeBaseId, Set<UUID> relationTypeIds) {
+        if (relationTypeIds.isEmpty()) {
+            return Set.of();
+        }
+        return new LinkedHashSet<>(
+                jdbcTemplate.queryForList(
+                        """
+                        UPDATE ai_knowledge_fact
+                        SET relation_type_id = NULL, classification = 'UNCLASSIFIED',
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE knowledge_base_id = ? AND relation_type_id = ANY(CAST(? AS uuid[]))
+                        RETURNING id
+                        """,
+                        UUID.class,
+                        knowledgeBaseId,
+                        uuidArray(relationTypeIds)));
+    }
+
+    /** 步骤 f：关联已终结关系候选的未归类事实改为目标关系并置为 CLASSIFIED；反向写法交换主客体，反向写法的字面值事实保持未归类。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Set<UUID> classifyCandidateFacts(
+            Long knowledgeBaseId, List<RelationCandidateTarget> targets) {
+        if (targets.isEmpty()) {
+            return Set.of();
+        }
+        return new LinkedHashSet<>(
+                jdbcTemplate.queryForList(
+                        """
+                        UPDATE ai_knowledge_fact f
+                        SET relation_type_id = m.target_id, classification = 'CLASSIFIED',
+                            relation_candidate_id = NULL,
+                            subject_entity_id = CASE WHEN m.swap THEN f.object_entity_id
+                                                     ELSE f.subject_entity_id END,
+                            object_entity_id = CASE WHEN m.swap THEN f.subject_entity_id
+                                                    ELSE f.object_entity_id END,
+                            updated_at = CURRENT_TIMESTAMP
+                        FROM unnest(CAST(? AS uuid[]), CAST(? AS uuid[]),
+                                    CAST(? AS boolean[]), CAST(? AS boolean[]))
+                             AS m(source_id, target_id, inverse, swap)
+                        WHERE f.knowledge_base_id = ? AND f.classification = 'UNCLASSIFIED'
+                          AND f.relation_candidate_id = m.source_id
+                          AND NOT (m.inverse AND f.object_kind = 'LITERAL')
+                        RETURNING f.id
+                        """,
+                        UUID.class,
+                        uuidArray(targets.stream().map(RelationCandidateTarget::candidateId).toList()),
+                        uuidArray(
+                                targets.stream().map(RelationCandidateTarget::relationTypeId).toList()),
+                        booleanArray(targets.stream().map(RelationCandidateTarget::inverse).toList()),
+                        booleanArray(targets.stream().map(RelationCandidateTarget::swap).toList()),
+                        knowledgeBaseId));
+    }
+
+    /** 步骤 g：不满足当前约束的已归类事实降为未归类（不删除，证据保留）。只检查有限制的关系类型。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Set<UUID> declassifyViolations(
+            Long knowledgeBaseId, List<RelationConstraint> constraints) {
+        var changed = new LinkedHashSet<UUID>();
+        for (var constraint : constraints) {
+            var subjectTypes = uuidArray(constraint.subjectTypeIds());
+            var objectTypes = uuidArray(constraint.objectTypeIds());
+            changed.addAll(
+                    jdbcTemplate.queryForList(
+                            """
+                            UPDATE ai_knowledge_fact f
+                            SET relation_type_id = NULL, classification = 'UNCLASSIFIED',
+                                updated_at = CURRENT_TIMESTAMP
+                            FROM ai_knowledge_entity s
+                            WHERE f.knowledge_base_id = ? AND f.relation_type_id = ?
+                              AND s.id = f.subject_entity_id
+                              AND ((f.object_kind = 'LITERAL' AND NOT ?)
+                                   OR (f.object_kind = 'ENTITY' AND NOT ?)
+                                   OR (cardinality(CAST(? AS uuid[])) > 0
+                                       AND NOT (s.entity_type_id = ANY(CAST(? AS uuid[]))))
+                                   OR (f.object_kind = 'ENTITY'
+                                       AND cardinality(CAST(? AS uuid[])) > 0
+                                       AND NOT EXISTS (
+                                           SELECT 1 FROM ai_knowledge_entity o
+                                           WHERE o.id = f.object_entity_id
+                                             AND o.entity_type_id = ANY(CAST(? AS uuid[])))))
+                            RETURNING f.id
+                            """,
+                            UUID.class,
+                            knowledgeBaseId,
+                            constraint.relationTypeId(),
+                            constraint.allowsLiteralObject(),
+                            constraint.allowsEntityObject(),
+                            subjectTypes,
+                            subjectTypes,
+                            objectTypes,
+                            objectTypes));
+        }
+        return changed;
+    }
+
+    /**
+     * 步骤 h：对称关系的实体客体事实按实体 ID 字符串字典序排序（与 {@code FactRelationNormalizer.shouldOrderSymmetric} 一致，{@code
+     * COLLATE "C"} 与 Java {@code String.compareTo} 对小写十六进制 UUID 结果相同）。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Set<UUID> orderSymmetricFacts(Long knowledgeBaseId, Set<UUID> symmetricRelationIds) {
+        if (symmetricRelationIds.isEmpty()) {
+            return Set.of();
+        }
+        return new LinkedHashSet<>(
+                jdbcTemplate.queryForList(
+                        """
+                        UPDATE ai_knowledge_fact f
+                        SET subject_entity_id = f.object_entity_id,
+                            object_entity_id = f.subject_entity_id,
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE f.knowledge_base_id = ?
+                          AND f.relation_type_id = ANY(CAST(? AS uuid[]))
+                          AND f.object_kind = 'ENTITY'
+                          AND CAST(f.subject_entity_id AS text) COLLATE "C"
+                              > CAST(f.object_entity_id AS text) COLLATE "C"
+                        RETURNING f.id
+                        """,
+                        UUID.class,
+                        knowledgeBaseId,
+                        uuidArray(symmetricRelationIds)));
+    }
+
+    /**
+     * 步骤 i：按 {@link #factKey} 重算受影响事实的键。新键已被其他事实占用时合并：断言迁移到幸存者（同一证据已在幸存者一侧的保留幸存者一侧），{@code confidence}
+     * 取较大值，删除败者。临时键做法同 {@link #convergeEntityKeys}。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public FactKeyConvergence convergeFactKeys(Long knowledgeBaseId, Set<UUID> factIds) {
+        if (factIds.isEmpty()) {
+            return new FactKeyConvergence(0, Set.of());
+        }
+        var changed =
+                jdbcTemplate
+                        .query(
+                                """
+                                SELECT id, subject_entity_id, relation_type_id, predicate_text,
+                                       object_kind, object_entity_id, object_literal, fact_key
+                                FROM ai_knowledge_fact
+                                WHERE knowledge_base_id = ? AND id = ANY(CAST(? AS uuid[]))
+                                ORDER BY created_at, id
+                                """,
+                                (rs, rowNum) -> {
+                                    var objectKind = rs.getString(5);
+                                    var objectRef =
+                                            "ENTITY".equals(objectKind)
+                                                    ? rs.getObject(6, UUID.class).toString()
+                                                    : normalize(rs.getString(7));
+                                    return new KeyedRow(
+                                            rs.getObject(1, UUID.class),
+                                            factKey(
+                                                    rs.getObject(2, UUID.class),
+                                                    rs.getObject(3, UUID.class),
+                                                    rs.getString(4),
+                                                    objectKind,
+                                                    objectRef),
+                                            rs.getString(8));
+                                },
+                                knowledgeBaseId,
+                                uuidArray(factIds))
+                        .stream()
+                        .filter(row -> !row.newKey().equals(row.currentKey()))
+                        .toList();
+        for (var row : changed) {
+            jdbcTemplate.update(
+                    "UPDATE ai_knowledge_fact SET fact_key = 'rekey:' || CAST(id AS text) WHERE id = ?",
+                    row.id());
+        }
+        var merged = new LinkedHashSet<UUID>();
+        for (var row : changed) {
+            var holder =
+                    jdbcTemplate.queryForList(
+                            """
+                            SELECT id FROM ai_knowledge_fact
+                            WHERE knowledge_base_id = ? AND fact_key = ? AND id <> ?
+                            """,
+                            UUID.class,
+                            knowledgeBaseId,
+                            row.newKey(),
+                            row.id());
+            if (holder.isEmpty()) {
+                jdbcTemplate.update(
+                        "UPDATE ai_knowledge_fact SET fact_key = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        row.newKey(),
+                        row.id());
+            } else {
+                mergeFact(knowledgeBaseId, row.id(), holder.getFirst());
+                merged.add(row.id());
+            }
+        }
+        return new FactKeyConvergence(changed.size(), merged);
+    }
+
+    private void mergeFact(Long knowledgeBaseId, UUID loserId, UUID survivorId) {
+        jdbcTemplate.update(
+                """
+                UPDATE ai_knowledge_fact_evidence assertion
+                SET fact_id = ?
+                WHERE assertion.knowledge_base_id = ? AND assertion.fact_id = ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM ai_knowledge_fact_evidence kept
+                      WHERE kept.fact_id = ? AND kept.evidence_id = assertion.evidence_id)
+                """,
+                survivorId,
+                knowledgeBaseId,
+                loserId,
+                survivorId);
+        jdbcTemplate.update(
+                """
+                UPDATE ai_knowledge_fact survivor
+                SET confidence = GREATEST(survivor.confidence, loser.confidence),
+                    relation_candidate_id = COALESCE(
+                        survivor.relation_candidate_id, loser.relation_candidate_id),
+                    updated_at = CURRENT_TIMESTAMP
+                FROM ai_knowledge_fact loser
+                WHERE survivor.id = ? AND loser.id = ?
+                """,
+                survivorId,
+                loserId);
+        // 剩余的同证据断言随败者级联删除
+        jdbcTemplate.update(
+                "DELETE FROM ai_knowledge_fact WHERE id = ? AND knowledge_base_id = ?",
+                loserId,
+                knowledgeBaseId);
+    }
+
+    /** 引用给定实体、实体类型或关系类型的已归类实体客体事实（重投影范围：类型被改写的实体、重命名或变更的项）。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Set<UUID> classifiedFactIdsReferencing(
+            Long knowledgeBaseId,
+            Set<UUID> entityIds,
+            Set<UUID> entityTypeIds,
+            Set<UUID> relationTypeIds) {
+        if (entityIds.isEmpty() && entityTypeIds.isEmpty() && relationTypeIds.isEmpty()) {
+            return Set.of();
+        }
+        var entities = uuidArray(entityIds);
+        var entityTypes = uuidArray(entityTypeIds);
+        return new LinkedHashSet<>(
+                jdbcTemplate.queryForList(
+                        """
+                        SELECT f.id
+                        FROM ai_knowledge_fact f
+                        JOIN ai_knowledge_entity s ON s.id = f.subject_entity_id
+                        JOIN ai_knowledge_entity o ON o.id = f.object_entity_id
+                        WHERE f.knowledge_base_id = ? AND f.classification = 'CLASSIFIED'
+                          AND f.object_kind = 'ENTITY'
+                          AND (f.subject_entity_id = ANY(CAST(? AS uuid[]))
+                               OR f.object_entity_id = ANY(CAST(? AS uuid[]))
+                               OR s.entity_type_id = ANY(CAST(? AS uuid[]))
+                               OR o.entity_type_id = ANY(CAST(? AS uuid[]))
+                               OR f.relation_type_id = ANY(CAST(? AS uuid[])))
+                        ORDER BY f.id
+                        """,
+                        UUID.class,
+                        knowledgeBaseId,
+                        entities,
+                        entities,
+                        entityTypes,
+                        entityTypes,
+                        uuidArray(relationTypeIds)));
+    }
+
+    /**
+     * 步骤 j：为受影响事实（含已删除的败者）写 FACT_UPSERT outbox，推进投影水位并标记 PGVECTOR / NEO4J checkpoint，与 {@link #setChunkEnabled}
+     * 同一机制；败者与降为未归类的事实由投影侧按"当前投影为空"删除。
+     *
+     * @return 新水位；没有受影响事实时返回 0 且不推进水位
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long enqueueFactProjection(Long knowledgeBaseId, Set<UUID> factIds, UUID backfillId) {
+        if (factIds.isEmpty()) {
+            return 0;
+        }
+        var watermark = incrementProjectionWatermark(knowledgeBaseId);
+        jdbcTemplate.update(
+                """
+                INSERT INTO ai_knowledge_graph_outbox
+                    (event_key, knowledge_base_id, aggregate_type, aggregate_id, run_id,
+                     projection_watermark, event_type)
+                SELECT 'fact:' || CAST(ids.fact_id AS text) || ':backfill:' || CAST(? AS text)
+                           || ':w' || CAST(? AS text),
+                       ?, 'FACT', ids.fact_id, NULL, ?, 'FACT_UPSERT'
+                FROM unnest(CAST(? AS uuid[])) AS ids(fact_id)
+                ON CONFLICT (event_key) DO NOTHING
+                """,
+                backfillId,
+                watermark,
+                knowledgeBaseId,
+                watermark,
+                uuidArray(factIds));
+        markProjectionDesired(knowledgeBaseId, "PGVECTOR", watermark);
+        refreshVectorCheckpoint(knowledgeBaseId, watermark);
+        markProjectionDesired(knowledgeBaseId, "NEO4J", watermark);
+        refreshGraphCheckpoint(knowledgeBaseId);
+        return watermark;
+    }
+
     public Optional<GraphProjectionStatus> graphProjectionStatus(UUID knowledgeBaseId) {
         return projectionStatus(knowledgeBaseId, "NEO4J");
     }
@@ -1991,6 +2581,12 @@ public class TrustedKnowledgeStore {
     private String uuidArray(Iterable<UUID> values) {
         var items = new ArrayList<String>();
         values.forEach(value -> items.add(value.toString()));
+        return "{" + String.join(",", items) + "}";
+    }
+
+    private String booleanArray(Iterable<Boolean> values) {
+        var items = new ArrayList<String>();
+        values.forEach(value -> items.add(Boolean.toString(value)));
         return "{" + String.join(",", items) + "}";
     }
 

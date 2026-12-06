@@ -118,7 +118,29 @@ public class EntityExtractionService {
                     JsonUtils.toJsonString(extracted));
         }
         executionGuard.run();
-        return validateAndPrepare(run, contract, context, extracted);
+        return validateAndPrepare(run, contract, context, extracted, ExtractionOrigin.LLM);
+    }
+
+    /**
+     * 把结构化导入器确定性生成的三元组构造为单个焦点块的可持久化结果，校验与 LLM 抽取共用 {@link #validateAndPrepare}。
+     *
+     * <p>三元组应归属于 evidenceQuote 所在的焦点块（由调用方按证据定位分块）；关系须为快照中的生效编码，禁止 {@code __CANDIDATE__} 与候选引用。
+     * 与 LLM 抽取逐条丢弃不同，任一三元组不合法即整批失败，保证写入事实数与导入器产出数一致；单批不超过单块事实上限，超出时由调用方分批调用。
+     *
+     * @throws NonRetryableTaskException 任一三元组不合法或超出单块事实上限
+     */
+    public ChunkFacts prepareDeterministic(
+            RunContext run, FocusContext context, List<ExtractedTriple> triples) {
+        var contract = run.extractionContract();
+        if (contract == null) {
+            throw new IllegalStateException("入库代际未冻结本体抽取契约: runId=" + run.runId());
+        }
+        return validateAndPrepare(
+                run,
+                contract,
+                context,
+                new ExtractedFacts(triples, List.of()),
+                ExtractionOrigin.DETERMINISTIC);
     }
 
     /**
@@ -409,11 +431,15 @@ public class EntityExtractionService {
             UUID relationCandidateId,
             Set<UUID> supportCandidateIds) {}
 
+    /**
+     * 校验并定位一个焦点块的事实与候选。LLM 来源逐条丢弃无效项；确定性来源不允许候选，任一事实无效即整批失败。
+     */
     private ChunkFacts validateAndPrepare(
             RunContext run,
             ExtractionContract contract,
             FocusContext context,
-            ExtractedFacts extracted) {
+            ExtractedFacts extracted,
+            ExtractionOrigin origin) {
         if (extracted == null) {
             throw new NonRetryableTaskException("事实抽取结构化结果为空");
         }
@@ -426,18 +452,31 @@ public class EntityExtractionService {
             throw new NonRetryableTaskException(
                     "单个焦点块最多抽取 " + EntityExtractionPrompt.MAX_FACTS_PER_CHUNK + " 条事实");
         }
+        var deterministic = origin == ExtractionOrigin.DETERMINISTIC;
         var candidates = prepareCandidates(run, contract, context, extracted.candidates());
         var prepared = new ArrayList<ExtractedTriple>(triples.size());
         for (var index = 0; index < triples.size(); index++) {
             try {
                 var normalized = clearLiteralTypeFields(triples.get(index));
                 validateContract(normalized, index);
+                if (deterministic) {
+                    rejectCandidateReferences(normalized, index);
+                }
                 validateOntology(contract, normalized, index);
                 var linked = linkCandidates(normalized, candidates);
                 var located = locateEvidence(focus, linked);
                 validateFocusEvidence(focus, located);
                 prepared.add(located);
             } catch (NonRetryableTaskException failure) {
+                if (deterministic) {
+                    throw new NonRetryableTaskException(
+                            "确定性三元组无效: chunkId="
+                                    + context.focusChunkId()
+                                    + ", index="
+                                    + index
+                                    + ", reason="
+                                    + failure.getMessage());
+                }
                 log.warn(
                         "[KnowledgeExtraction] 丢弃无效事实: runId={}, chunkId={}, index={}, reason={}",
                         run.runId(),
@@ -458,7 +497,24 @@ public class EntityExtractionService {
                     context.focusChunkId(),
                     candidates.size() - kept.size());
         }
-        return new ChunkFacts(context, ExtractionOrigin.LLM, prepared, kept);
+        return new ChunkFacts(context, origin, prepared, kept);
+    }
+
+    /** 确定性三元组只能使用生效编码，不得引用本体候选。 */
+    private void rejectCandidateReferences(ExtractedTriple triple, int index) {
+        if (ExtractionContract.RELATION_CANDIDATE.equals(triple.relation())) {
+            throw invalidItem(index, "确定性三元组的 relation 不能为 " + ExtractionContract.RELATION_CANDIDATE);
+        }
+        for (var reference :
+                new String[] {
+                    triple.subjectTypeCandidate(),
+                    triple.objectTypeCandidate(),
+                    triple.relationCandidate()
+                }) {
+            if (reference != null && !reference.isBlank()) {
+                throw invalidItem(index, "确定性三元组不能引用本体候选: " + reference);
+            }
+        }
     }
 
     /** 逐条校验候选，失败只丢弃该条；超过单块上限的候选不予保留，引用它们的事实按无候选处理。 */

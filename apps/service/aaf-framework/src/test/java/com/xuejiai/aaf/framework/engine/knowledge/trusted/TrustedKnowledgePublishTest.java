@@ -16,6 +16,7 @@ import org.springframework.jdbc.core.RowMapper;
 
 import com.xuejiai.aaf.framework.engine.knowledge.graph.EntityExtractionPrompt;
 import com.xuejiai.aaf.framework.engine.knowledge.graph.EntityResolutionPrompt;
+import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyEvolutionService;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeUsagePort.BillingContext;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.TrustedKnowledgeStore.RunContext;
 
@@ -27,7 +28,11 @@ class TrustedKnowledgePublishTest {
         var statements = new ArrayList<String>();
         var activeRun = UUID.randomUUID();
         var run = run(activeRun, "PROCESSING");
-        var store = new TrustedKnowledgeStore(jdbc(statements, run, activeRun, "PROCESSING"), null);
+        var store =
+                new TrustedKnowledgeStore(
+                        jdbc(statements, run, activeRun, "PROCESSING"),
+                        null,
+                        mock(OntologyEvolutionService.class));
 
         store.markReady(run);
 
@@ -42,7 +47,11 @@ class TrustedKnowledgePublishTest {
         var statements = new ArrayList<String>();
         var activeRun = UUID.randomUUID();
         var run = run(activeRun, "READY");
-        var store = new TrustedKnowledgeStore(jdbc(statements, run, activeRun, "READY"), null);
+        var store =
+                new TrustedKnowledgeStore(
+                        jdbc(statements, run, activeRun, "READY"),
+                        null,
+                        mock(OntologyEvolutionService.class));
 
         var receipt = store.publish(run);
 
@@ -62,7 +71,11 @@ class TrustedKnowledgePublishTest {
         var statements = new ArrayList<String>();
         var activeRun = UUID.randomUUID();
         var run = run(null, "PUBLISHED", activeRun);
-        var store = new TrustedKnowledgeStore(jdbc(statements, run, activeRun, "PUBLISHED"), null);
+        var store =
+                new TrustedKnowledgeStore(
+                        jdbc(statements, run, activeRun, "PUBLISHED"),
+                        null,
+                        mock(OntologyEvolutionService.class));
 
         store.revokeDocument(run.documentId());
 
@@ -78,7 +91,11 @@ class TrustedKnowledgePublishTest {
         var statements = new ArrayList<String>();
         var runId = UUID.randomUUID();
         var run = run(null, "PUBLISHED", runId);
-        var store = new TrustedKnowledgeStore(jdbc(statements, run, runId, "PUBLISHED"), null);
+        var store =
+                new TrustedKnowledgeStore(
+                        jdbc(statements, run, runId, "PUBLISHED"),
+                        null,
+                        mock(OntologyEvolutionService.class));
 
         var receipt = store.publish(run);
 
@@ -92,7 +109,11 @@ class TrustedKnowledgePublishTest {
         var statements = new ArrayList<String>();
         var runId = UUID.randomUUID();
         var run = run(null, "PUBLISHED", runId);
-        var store = new TrustedKnowledgeStore(jdbc(statements, run, runId, "PUBLISHED"), null);
+        var store =
+                new TrustedKnowledgeStore(
+                        jdbc(statements, run, runId, "PUBLISHED"),
+                        null,
+                        mock(OntologyEvolutionService.class));
 
         var failed = store.failRun(run, "迟到失败");
 

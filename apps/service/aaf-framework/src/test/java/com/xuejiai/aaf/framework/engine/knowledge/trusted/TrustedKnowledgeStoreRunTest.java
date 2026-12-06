@@ -37,7 +37,7 @@ class TrustedKnowledgeStoreRunTest {
     void should_lock_document_before_allocating_concurrent_run_number() {
         var sql = new ArrayList<String>();
         var jdbc = beginRunJdbc(sql, new ArrayList<>());
-        var store = new TrustedKnowledgeStore(jdbc, mock(OntologyStore.class));
+        var store = new TrustedKnowledgeStore(jdbc, mock(OntologyStore.class), null);
         var ontology = ontology(VERSION_ID);
 
         var run =
@@ -74,7 +74,7 @@ class TrustedKnowledgeStoreRunTest {
         var ontologyStore = mock(OntologyStore.class);
         var store =
                 new TrustedKnowledgeStore(
-                        beginRunJdbc(new ArrayList<>(), insertArgs), ontologyStore);
+                        beginRunJdbc(new ArrayList<>(), insertArgs), ontologyStore, null);
         var ontology = ontology(VERSION_ID);
         var contract = ExtractionContract.forOntology(ontology);
 
@@ -114,7 +114,9 @@ class TrustedKnowledgeStoreRunTest {
     @Test
     @DisplayName("Given 契约不是由传入快照构建 When beginRun Then 拒绝开始 run")
     void should_reject_contract_built_from_other_snapshot() {
-        var store = new TrustedKnowledgeStore(mock(JdbcTemplate.class), mock(OntologyStore.class));
+        var store =
+                new TrustedKnowledgeStore(
+                        mock(JdbcTemplate.class), mock(OntologyStore.class), null);
         var ontology = ontology(VERSION_ID);
         var otherContract = ExtractionContract.forOntology(ontology(VERSION_ID));
 
@@ -152,7 +154,7 @@ class TrustedKnowledgeStoreRunTest {
 
         // 调用
         var run =
-                new TrustedKnowledgeStore(jdbc, ontologyStore)
+                new TrustedKnowledgeStore(jdbc, ontologyStore, null)
                         .beginRun(
                                 1L,
                                 2L,
@@ -198,7 +200,7 @@ class TrustedKnowledgeStoreRunTest {
         // 调用 + 断言
         assertThatThrownBy(
                         () ->
-                                new TrustedKnowledgeStore(jdbc, ontologyStore)
+                                new TrustedKnowledgeStore(jdbc, ontologyStore, null)
                                         .beginRun(
                                                 1L,
                                                 2L,
@@ -273,7 +275,7 @@ class TrustedKnowledgeStoreRunTest {
 
         assertThatThrownBy(
                         () ->
-                                new TrustedKnowledgeStore(jdbc, mock(OntologyStore.class))
+                                new TrustedKnowledgeStore(jdbc, mock(OntologyStore.class), null)
                                         .publish(run))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("fencing");

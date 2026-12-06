@@ -27,7 +27,7 @@ class KnowledgeProjectionCheckpointTest {
     @DisplayName("Given 多文档水位范围内无 outbox When 刷新 checkpoint Then 零 fact run 收敛为 READY")
     void should_converge_zero_fact_generation_at_knowledge_base_watermark() {
         var calls = new ArrayList<SqlCall>();
-        var store = new TrustedKnowledgeStore(jdbc(calls, 0, 0, 7), null);
+        var store = new TrustedKnowledgeStore(jdbc(calls, 0, 0, 7), null, null);
 
         store.refreshGraphCheckpoint(9L);
 
@@ -49,7 +49,7 @@ class KnowledgeProjectionCheckpointTest {
     @DisplayName("Given 当前水位范围存在 DEAD outbox When 刷新 checkpoint Then 不得进入 READY")
     void should_keep_graph_degraded_when_dead_event_exists() {
         var calls = new ArrayList<SqlCall>();
-        var store = new TrustedKnowledgeStore(jdbc(calls, 1, 1, 7), null);
+        var store = new TrustedKnowledgeStore(jdbc(calls, 1, 1, 7), null, null);
 
         store.refreshGraphCheckpoint(9L);
 
@@ -63,7 +63,7 @@ class KnowledgeProjectionCheckpointTest {
     @DisplayName("Given 集合验证成功且水位未变化 When 完成 rebuild Then 仅所有者推进 applied 水位")
     void should_complete_rebuild_only_for_same_request_and_watermark() {
         var calls = new ArrayList<SqlCall>();
-        var store = new TrustedKnowledgeStore(jdbc(calls, 0, 0, 7), null);
+        var store = new TrustedKnowledgeStore(jdbc(calls, 0, 0, 7), null, null);
         var rebuild =
                 new ProjectionRebuild(
                         new ProjectionSnapshot(9L, UUID.randomUUID(), 7L), "request-1", true);
@@ -98,7 +98,7 @@ class KnowledgeProjectionCheckpointTest {
         var calls = new ArrayList<SqlCall>();
         var store =
                 new TrustedKnowledgeStore(
-                        rebuildJdbc(calls, stableId, new AtomicBoolean(true)), null);
+                        rebuildJdbc(calls, stableId, new AtomicBoolean(true)), null, null);
 
         var first = store.beginGraphRebuild(stableId, "request-1");
         var retry = store.beginGraphRebuild(stableId, "request-1");
@@ -114,7 +114,7 @@ class KnowledgeProjectionCheckpointTest {
         var calls = new ArrayList<SqlCall>();
         var store =
                 new TrustedKnowledgeStore(
-                        rebuildJdbc(calls, stableId, new AtomicBoolean(true)), null);
+                        rebuildJdbc(calls, stableId, new AtomicBoolean(true)), null, null);
 
         var first = store.beginGraphRebuild(stableId, "request-1");
         var second = store.beginGraphRebuild(stableId, "request-2");
@@ -130,7 +130,7 @@ class KnowledgeProjectionCheckpointTest {
         var calls = new ArrayList<SqlCall>();
         var store =
                 new TrustedKnowledgeStore(
-                        rebuildJdbc(calls, stableId, new AtomicBoolean(false)), null);
+                        rebuildJdbc(calls, stableId, new AtomicBoolean(false)), null, null);
 
         var rebuild = store.beginGraphRebuild(stableId, "request-1");
 
@@ -142,7 +142,7 @@ class KnowledgeProjectionCheckpointTest {
     @DisplayName("Given 新轮次已取得所有权 When 旧轮次迟到完成或失败 Then 不覆盖 checkpoint 或 outbox")
     void should_ignore_late_rebuild_completion_and_failure() {
         var calls = new ArrayList<SqlCall>();
-        var store = new TrustedKnowledgeStore(jdbc(calls, 0, 0, 7, false), null);
+        var store = new TrustedKnowledgeStore(jdbc(calls, 0, 0, 7, false), null, null);
         var rebuild =
                 new ProjectionRebuild(
                         new ProjectionSnapshot(9L, UUID.randomUUID(), 7L), "old-request", true);
@@ -171,7 +171,7 @@ class KnowledgeProjectionCheckpointTest {
     @DisplayName("Given rebuild 已验证旧事件 When 迟到 worker 完成或失败 Then 仅允许从 PROCESSING 状态回写")
     void should_cas_late_outbox_worker_updates() {
         var calls = new ArrayList<SqlCall>();
-        var store = new TrustedKnowledgeStore(jdbc(calls, 0, 0, 7), null);
+        var store = new TrustedKnowledgeStore(jdbc(calls, 0, 0, 7), null, null);
         var event =
                 new TrustedKnowledgeStore.OutboxEvent(
                         UUID.randomUUID(),
@@ -194,7 +194,7 @@ class KnowledgeProjectionCheckpointTest {
     @Test
     @DisplayName("Given rebuild 幂等键为空或超长 When 申请重建 Then 在访问数据库前拒绝")
     void should_reject_invalid_rebuild_request_key() {
-        var store = new TrustedKnowledgeStore(mock(JdbcTemplate.class), null);
+        var store = new TrustedKnowledgeStore(mock(JdbcTemplate.class), null, null);
         var knowledgeBaseId = UUID.randomUUID();
 
         assertThatThrownBy(() -> store.beginGraphRebuild(knowledgeBaseId, null))
@@ -216,7 +216,7 @@ class KnowledgeProjectionCheckpointTest {
         var calls = new ArrayList<SqlCall>();
         var store =
                 new TrustedKnowledgeStore(
-                        projectionStatusJdbc(calls, knowledgeBaseId, updatedAt), null);
+                        projectionStatusJdbc(calls, knowledgeBaseId, updatedAt), null, null);
 
         var status = store.graphProjectionStatus(knowledgeBaseId).orElseThrow();
 

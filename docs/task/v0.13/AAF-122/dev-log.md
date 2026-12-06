@@ -189,3 +189,70 @@
 > - tasks 列的 `KnowledgeGraphProjectionServiceTest` 新断言（typeId、relationCode、旧边删除）按用户要求未写；现有用例不受签名变更影响，合入前需补跑 `pnpm nx test service`。
 > - 索引建立失败与连接失败同样处理（暂停投影 1 分钟后重探）。
 > - 全仓扫描：入库→投影→检索链路已无读 `ai_knowledge_fact.predicate` / `ai_knowledge_entity.entity_type` 的 SQL；`GraphService`、`searchFactKeys` 读的是 Neo4j 边属性 `predicate`（显示名），按设计不改。
+
+## #12210 本体演进任务：计数、自动生效、过期、系统合并提案
+
+✅ 12-06 — developer-service
+
+- 新增 OntologyEvolutionService：锁本体行，SQL 聚合计数，生效/过期/阻止
+- 阈值与编码冲突保护抽为纯函数 OntologyPromotionRule
+- 有新项生成一个版本，疑似目标生成 SYSTEM 合并提案，登记回填
+- publish 两条路径提交后投递 EVOLVE；aaf-api 增 EVOLVE 处理器
+- 未编译、未运行测试（用户要求）；仅同步构造签名相关单测
+
+> **注意**（与设计的偏差及留给后续任务）：
+> - 任务 ID 改为 `knowledge-ontology-evolve:{kbId}:{runId}`：任务 inbox 对已完成的 ID 不再执行，按知识库固定 ID 只会演进一次；同一代际复用发布共用一个 ID。投递失败只告警，不影响已提交的发布。
+> - 回填只登记（`version:{no}`）不投递，BACKFILL 处理器与投递随 #12212（避免投递无处理器任务）。只产生 MAPPED、无新版本时不登记回填，候选实例等下一次回填收敛。
+> - 编码冲突：建议编码被同 kind ACTIVE 项占用 → MAPPED；被非生效项占用 → 哈希编码（复用 `ExtractionContract.fallbackCode`），哈希编码再被非生效项占用时写 `blocked_reason = CODE_CONFLICT`。同批候选同编码时后者映射到先生效的新项。
+> - EXPIRED 条件：已发布支持为 0、无未终结 run 的支持行且首个 run 已终结（防止进行中代际的候选被提前过期）。容量不足时按出现次数、文档数降序先生效。
+> - 自动生效关系不加约束：主客体不限，`allows_entity_object` 与 `allows_literal_object` 均为 true，不对称、无反向名称。系统提案 impact 由 `OntologyStore.candidateImpactJson` 按候选统计，#12211 可复用。`OntologyPromotionRuleTest`（tasks 列为必要单测）按用户要求未写，合入前需补跑 `pnpm nx test service`。
+
+## #12222 系统本体片段登记与确定性抽取来源
+
+✅ 12-06 — developer-service
+
+- 新增 OntologyRegistrationPort/Service：锁本体行，按编码判定，先全校验后写入
+- 新项置同名或同编码 OBSERVING 候选为 MAPPED，有新项生成 SYSTEM_REGISTERED 版本
+- prepareDeterministic 复用 validateAndPrepare，任一无效即整批失败
+- 消歧确定性分支：精确匹配，多命中取最早并告警；findExactEntities 按创建时间排序
+- 未编译、未运行测试（用户要求）；未新增单测，未接管道调用点
+
+> **注意**：
+> - prepareDeterministic 不做关系约束校验；约束丢弃发生在 persist，被接受数与产出数比对由 AAF-131 管道完成。三元组按 evidenceQuote 归属分块、超 100 条分批均由调用方负责。
+> - 关系约束比对按实体类型 ID 集合；引用片段内新类型或已有约束指向非生效类型时判为不一致。复用项（含父类型不同）不改动，复用的同编码候选交给 #12210 的编码冲突保护。
+> - 片段自检另加：不允许实体客体时不能声明客体类型、反向名称 ≤ 32 字、source ≤ 64 字符。
+> - tasks 列的 OntologyRegistrationServiceTest、IncrementalEntityResolverTest/EntityExtractionServiceTest 补充用例按用户要求未写；格式化未执行，合入前需跑 pnpm nx run service:fix 与 pnpm nx test service。
+## #12211 结构性变更提案服务
+
+✅ 12-06 — developer-service
+
+- 新增 OntologyChangeApplier：纯函数校验五类变更，产出有序项表操作
+- 新增 OntologyProposalService：propose 锁内试算、查重、记影响与基线
+- approve 先判过期，再改项表与同义词、生成版本、登记回填
+- Store 增提案查询/行锁、同义词改指向、涉及项影响统计
+- 未编译、未运行测试（用户要求）；未写 OntologyChangeApplierTest
+
+> **注意**（与设计的偏差及留给后续任务）：
+> - 过期时提案置 EXPIRED 并返回 ProposalReviewResult(EXPIRED)，不抛异常（抛异常会回滚状态）；#12215 端点据此提示失败。变更校验失败抛 BusinessException(400)，提案保持 PENDING。
+> - 实体类型 MERGE / DELETE 时，生效关系约束中的源类型改为重定向目标（目标类型、父类型或 OTHER），否则快照因约束引用非生效类型而失败；DELETE 不改指同义词（归一按快照过滤非生效项）。
+> - 回填只登记 ersion:{no} 不投递，与 #12210 一致，投递与 APPLIED 由 #12212 完成。影响范围：管理员提案用新增的 itemImpactJson（涉及项当前实例）；系统合并提案仍用 candidateImpactJson（新项实例尚挂在候选上）。
+> - ActorRef、ProposalDraft、ProposalReviewResult 为 OntologyProposalService 内嵌 record；origin 按操作者类型取 ADMIN（HUMAN）或 SYSTEM（AI）。RENAME 载荷键 
+ame/definition/inverseName，CHANGE_CONSTRAINT 键 subjectTypeCodes/objectTypeCodes/llowsEntityObject/llowsLiteralObject/symmetric/inverseName，未给出的保持原值。
+> - 合入前需跑 pnpm nx run service:fix 与 pnpm nx test service，并补 OntologyChangeApplierTest（tasks 列为必要单测）。
+
+## #12212 回填收敛事务与任务
+
+✅ 12-06 — developer-service
+
+- 新增 OntologyBackfillService：锁本体行，单事务按 a-k 收敛
+- 实体/事实改键先挪临时键再落键，冲突即合并
+- 新增 BackfillQueue 与 BACKFILL 处理器；演进/审批/发布后投递
+- 成功置 SUCCEEDED 并 APPLIED 全部 APPROVED 提案；失败置 FAILED 重抛
+- 未编译、未运行测试（用户要求）；未写 OntologyRedirectResolverTest
+
+> **注意**（与设计的偏差及留给后续任务）：
+> - 投递拆为 `OntologyBackfillQueue`：回填服务依赖 TrustedKnowledgeStore 的收敛 SQL，而演进、审批、发布都要投递，放在回填服务会成环。追平回填并入 `OntologyEvolutionService.afterPublish`（原 `enqueueAfterCommit` 改为私有），TrustedKnowledgeStore 构造签名不变。
+> - 新增 `OntologyRedirectResolver`（按 ID 解析，DELETED 关系为 null），`OntologyStore.buildSnapshot` 的重定向改用它；演进服务内的 activeEntity/activeRelation 未动。
+> - 步骤 g 不比对旧约束，按当前约束复核全部"有限制"关系的已归类事实；h 对全部对称关系排序（`COLLATE "C"` 文本比较）；重投影另含类型被改写实体的事实与 `changed_version_no = 目标版本号` 的生效项的事实。MAPPED 关系候选若写法为反向同义词，转正时交换主客体，字面值则保持未归类。
+> - 删除关系转未归类时 `predicate_text` 不改（即首条断言 raw_predicate 的规范化写法）。outbox 事件键 `fact:{id}:backfill:{backfillId}:w{水位}`，run_id 为空。
+> - j2 社区挂点：AAF-130 社区表未合入，仅在 `OntologyBackfillService.converge` 步骤 c 后留注释，由后合入者补内联 SQL。投递失败只告警，回填保持 PENDING，手动重试端点属 #12215；合入前需跑 `pnpm nx run service:fix` 与 `pnpm nx test service`。

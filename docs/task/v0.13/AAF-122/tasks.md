@@ -157,7 +157,7 @@ related:
 
 ### M3 自动生效与提案
 
-10. [ ] #12210 本体演进任务：计数、自动生效、过期、系统合并提案
+10. ✅ #12210 本体演进任务：计数、自动生效、过期、系统合并提案
     - 范围：
       - `OntologyEvolutionService`：锁本体行；SQL 聚合 `d.active_run_id` 下的支持数与文档数；按阈值与小库规则生效；容量上限写 `blocked_reason`；EXPIRED 判定与复活；编码冲突保护（已有同编码 ACTIVE 项则候选 MAPPED，非生效则用哈希编码）；一次演进生成一个新版本；为带 `suspect_target_id` 的新项生成 SYSTEM 合并提案；登记回填。不写本体向量。
       - aaf-api 的 `KNOWLEDGE_ONTOLOGY_EVOLVE` 任务处理器。
@@ -172,7 +172,7 @@ related:
       - 编码已被 ACTIVE 项占用时判为 MAPPED。
     - 负责：developer-service | 风险：🟡
 
-11. [ ] #12211 结构性变更提案服务
+11. ✅ #12211 结构性变更提案服务
     - 范围：
       - `OntologyProposalService.propose`：校验、影响范围统计、基线版本。
       - `OntologyProposalService.approve`：锁本体行、过期判定、按变更类型修改项表与同义词、生成新版本、登记回填。
@@ -190,7 +190,7 @@ related:
 
 ### M4 回填与投影
 
-12. [ ] #12212 🔶 回填收敛事务与任务
+12. ✅ #12212 🔶 回填收敛事务与任务
     - 范围：
       - `OntologyBackfillService` 按 design 步骤 a-k 在单事务内收敛：实体重定向、候选转正（PROMOTED 与 MAPPED）、`entity_key` 重算与实体合并、事实重指向、关系重定向、未归类转正与降级、对称排序、`fact_key` 重算与事实合并（断言迁移）、outbox（含 RENAME 涉及的事实）、watermark、checkpoint，以及回填状态与提案 APPLIED。
       - AAF-130 社区失效挂点（步骤 j2）：若 AAF-130 社区表已合入，本任务写内联 SQL；否则由 AAF-130 在本方法中补充。由协调者按合入顺序确认。
@@ -296,7 +296,7 @@ AAF-131 二期 ← #12204～#12213 + #12222；AAF-130 社区分层 ← #12204～
 
 > 开发过程中发现需要新增的任务，由开发者提出，协调者评估后写入
 
-1. [ ] #12222 🔶 系统本体片段登记与确定性抽取来源（developer-service，来源 AAF-131，人类已确认方向 12-05）
+1. ✅ #12222 🔶 系统本体片段登记与确定性抽取来源（developer-service，来源 AAF-131，人类已确认方向 12-05）
    - 范围（细节见 design"系统本体片段登记"与"实体消歧：类型 ID 与确定性分支"）：
      - `OntologyRegistrationPort.ensure(knowledgeBaseId, OntologyFragment)` 与 `OntologyRegistrationService`：先对 `ai_knowledge_ontology` 行 `FOR UPDATE`；片段自检；按编码判定（不存在则登记为 `source = SYSTEM` 的生效项；同编码 ACTIVE 复用，不改名称、定义、父类型与约束；关系约束不一致、同编码 MERGED/DELETED 失败）；容量上限整体校验，不部分登记；有新项时生成一个 `SYSTEM_REGISTERED` 版本，全部复用时不生成；只登记，不投递回填或 EVOLVE，不调用向量模型，不经候选计数与提案。
      - 候选冲突：登记新项时，把同 kind 且 `normalized_name` 或 `code_suggestion` 相同的 OBSERVING 候选置为 MAPPED（填 `mapped_target_id`），只按编码命中时登记同义词，与登记同一事务。

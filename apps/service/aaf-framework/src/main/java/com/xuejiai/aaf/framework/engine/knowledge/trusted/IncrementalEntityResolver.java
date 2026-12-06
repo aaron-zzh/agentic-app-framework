@@ -34,6 +34,8 @@ import lombok.extern.slf4j.Slf4j;
  * 仅中间区间分批交给大模型判定。
  *
  * <p>确定性决策按顺序即时落库，后续 mention 可召回前面新建的实体；同一批大模型判定的 mention 之间互不可见。
+ *
+ * <p>确定性来源（结构化导入）的提及只做同类型同名精确匹配：命中复用（多命中取创建最早者），未命中新建并照常写实体向量；不走向量召回与大模型消歧。
  */
 @Slf4j
 @Service
@@ -64,10 +66,6 @@ public class IncrementalEntityResolver {
         }
         var unique = new LinkedHashMap<MentionKey, EntityMention>();
         for (var mention : mentions) {
-            if (mention.origin() != ExtractionOrigin.LLM) {
-                // 确定性提及的精确分支由 #12222 接入，未接入前拒绝执行，避免误走向量与大模型消歧
-                throw new IllegalStateException("暂不支持的实体提及来源: " + mention.origin());
-            }
             var key = MentionKey.of(mention);
             if (key.normalizedAlias().isBlank()) {
                 log.warn(
@@ -76,7 +74,13 @@ public class IncrementalEntityResolver {
                         mention);
                 continue;
             }
-            unique.putIfAbsent(key, mention);
+            // 同一键同时有 LLM 与确定性提及时以确定性提及为准
+            var existing = unique.putIfAbsent(key, mention);
+            if (existing != null
+                    && existing.origin() != ExtractionOrigin.DETERMINISTIC
+                    && mention.origin() == ExtractionOrigin.DETERMINISTIC) {
+                unique.put(key, mention);
+            }
         }
 
         var resolved = new LinkedHashMap<MentionKey, UUID>();
@@ -89,6 +93,15 @@ public class IncrementalEntityResolver {
                             run.knowledgeBaseId(),
                             entry.getKey().normalizedAlias(),
                             entry.getKey().entityTypeId());
+            if (isDeterministic(entry.getValue())) {
+                // 确定性提及只做同类型同名精确匹配；未命中时新建，向量与其余新建提及同批计算
+                if (exact.isEmpty()) {
+                    needEmbedding.add(entry);
+                } else {
+                    resolved.put(entry.getKey(), earliest(run, entry.getValue(), exact));
+                }
+                continue;
+            }
             if (exact.size() == 1) {
                 resolved.put(entry.getKey(), exact.getFirst().id());
             } else if (exact.size() > 1) {
@@ -108,6 +121,14 @@ public class IncrementalEntityResolver {
             var exact =
                     store.findExactEntities(
                             run.knowledgeBaseId(), key.normalizedAlias(), key.entityTypeId());
+            if (isDeterministic(mention)) {
+                resolved.put(
+                        key,
+                        exact.isEmpty()
+                                ? create(run, mention, key.normalizedAlias(), false, embedding)
+                                : earliest(run, mention, exact));
+                continue;
+            }
             if (exact.size() == 1) {
                 resolved.put(key, exact.getFirst().id());
                 continue;
@@ -385,6 +406,24 @@ public class IncrementalEntityResolver {
             case "REVIEW" -> create(run, pending.mention(), alias, true, pending.embedding());
             default -> throw new IllegalStateException("未处理的实体消歧 action: " + decision.action());
         };
+    }
+
+    private static boolean isDeterministic(EntityMention mention) {
+        return mention.origin() == ExtractionOrigin.DETERMINISTIC;
+    }
+
+    /** 确定性提及精确命中多个实体时取创建最早者（{@code findExactEntities} 已按创建时间排序）并告警，不报错。 */
+    private static UUID earliest(RunContext run, EntityMention mention, List<EntityCandidate> exact) {
+        if (exact.size() > 1) {
+            log.warn(
+                    "[KnowledgeResolution] 确定性提及精确命中多个实体，取创建最早者: runId={}, mention={}, type={}, count={}, entityId={}",
+                    run.runId(),
+                    mention.name(),
+                    mention.entityTypeCode(),
+                    exact.size(),
+                    exact.getFirst().id());
+        }
+        return exact.getFirst().id();
     }
 
     private boolean isDeterministicMatch(EntityMention mention, EntityCandidate candidate) {

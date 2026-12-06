@@ -152,6 +152,23 @@ public class OntologyStore {
             String createdByType,
             Long createdBy) {}
 
+    public record ProposalRow(
+            UUID id,
+            Long knowledgeBaseId,
+            String changeType,
+            String targetKind,
+            UUID sourceItemId,
+            UUID targetItemId,
+            String payloadJson,
+            String reason,
+            String impactJson,
+            UUID baseVersionId,
+            int baseVersionNo,
+            String origin,
+            String status,
+            UUID resultVersionId,
+            String reviewComment) {}
+
     // ------------------------------------------------------------------ 锁与快照
 
     /** 锁定本体行；不存在即数据异常（触发器为每个知识库初始化版本 1）。 */
@@ -582,6 +599,22 @@ public class OntologyStore {
                 > 0;
     }
 
+    /** 合并时把源项的同义词改指向目标项；规范化写法不变，不会触发唯一键冲突。返回改写行数。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int repointSynonyms(
+            Long knowledgeBaseId, String targetKind, UUID fromTargetId, UUID toTargetId) {
+        return jdbcTemplate.update(
+                """
+                UPDATE ai_knowledge_ontology_synonym
+                SET target_id = ?
+                WHERE knowledge_base_id = ? AND target_kind = ? AND target_id = ?
+                """,
+                toTargetId,
+                knowledgeBaseId,
+                targetKind,
+                fromTargetId);
+    }
+
     // ------------------------------------------------------------------ 候选与支持行
 
     @Transactional(readOnly = true)
@@ -595,6 +628,18 @@ public class OntologyStore {
                         knowledgeBaseId,
                         kind,
                         normalizedName)
+                .stream()
+                .findFirst();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<CandidateRow> findCandidateById(Long knowledgeBaseId, UUID candidateId) {
+        return jdbcTemplate
+                .query(
+                        CANDIDATE_SELECT + " WHERE knowledge_base_id = ? AND id = ?",
+                        (rs, rowNum) -> candidate(rs),
+                        knowledgeBaseId,
+                        candidateId)
                 .stream()
                 .findFirst();
     }
@@ -676,6 +721,174 @@ public class OntologyStore {
                 documentId);
     }
 
+    // ------------------------------------------------------------------ 演进计数
+
+    /**
+     * OBSERVING 候选及其实时计数。
+     *
+     * @param occurrences 文档当前 PUBLISHED run（{@code d.active_run_id}）下的不同证据数
+     * @param documents 上述支持行的不同文档数
+     * @param pendingSupport 是否仍有未终结 run（QUEUED / PROCESSING / READY）的支持行
+     * @param firstRunFinished 首个 run 是否已终结；run 行不存在视为已终结
+     */
+    public record CandidateCounts(
+            CandidateRow candidate,
+            int occurrences,
+            int documents,
+            boolean pendingSupport,
+            boolean firstRunFinished) {}
+
+    /** 按 SQL 实时聚合 OBSERVING 候选的计数；按出现次数、文档数降序，容量不足时先生效的是支持最多的候选。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<CandidateCounts> findObservingCandidateCounts(Long knowledgeBaseId) {
+        return jdbcTemplate.query(
+                """
+                SELECT c.id, c.kind, c.normalized_name, c.display_name, c.code_suggestion,
+                       c.definition, c.parent_type_id, c.status, c.mapped_target_id,
+                       c.promoted_item_id, c.suspect_target_id, c.blocked_reason, c.first_run_id,
+                       COALESCE(p.occurrences, 0), COALESCE(p.documents, 0),
+                       EXISTS (
+                           SELECT 1 FROM ai_knowledge_ontology_candidate_support s
+                           JOIN ai_knowledge_ingest_run r ON r.id = s.run_id
+                           WHERE s.candidate_id = c.id
+                             AND r.status IN ('QUEUED', 'PROCESSING', 'READY')),
+                       NOT EXISTS (
+                           SELECT 1 FROM ai_knowledge_ingest_run fr
+                           WHERE fr.id = c.first_run_id
+                             AND fr.status IN ('QUEUED', 'PROCESSING', 'READY'))
+                FROM ai_knowledge_ontology_candidate c
+                LEFT JOIN (
+                    SELECT s.candidate_id,
+                           COUNT(DISTINCT s.evidence_id) AS occurrences,
+                           COUNT(DISTINCT s.document_id) AS documents
+                    FROM ai_knowledge_ontology_candidate_support s
+                    JOIN ai_knowledge_document d
+                      ON d.id = s.document_id AND d.active_run_id = s.run_id
+                     AND d.deleted = false
+                    WHERE s.knowledge_base_id = ?
+                    GROUP BY s.candidate_id
+                ) p ON p.candidate_id = c.id
+                WHERE c.knowledge_base_id = ? AND c.status = 'OBSERVING'
+                ORDER BY COALESCE(p.occurrences, 0) DESC, COALESCE(p.documents, 0) DESC,
+                         c.created_at, c.id
+                """,
+                (rs, rowNum) ->
+                        new CandidateCounts(
+                                candidate(rs),
+                                rs.getInt(14),
+                                rs.getInt(15),
+                                rs.getBoolean(16),
+                                rs.getBoolean(17)),
+                knowledgeBaseId,
+                knowledgeBaseId);
+    }
+
+    /** 已发布文档数（存在当前 PUBLISHED run 且未删除），用于小库文档数阈值。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int countPublishedDocuments(Long knowledgeBaseId) {
+        var count =
+                jdbcTemplate.queryForObject(
+                        """
+                        SELECT COUNT(*) FROM ai_knowledge_document
+                        WHERE knowledge_base_id = ? AND deleted = false AND active_run_id IS NOT NULL
+                        """,
+                        Integer.class,
+                        knowledgeBaseId);
+        return count == null ? 0 : count;
+    }
+
+    /**
+     * 候选生效后由回填归入新项的实例规模，JSON {@code {entities, facts, documents}}：实体类型统计挂在该候选上的未合并实体及引用它们的事实，
+     * 关系类型统计挂在该候选上的事实；文档数取候选支持行。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public String candidateImpactJson(Long knowledgeBaseId, String kind, UUID candidateId) {
+        var sql =
+                ENTITY_TYPE.equals(kind)
+                        ? """
+                          WITH typed AS (
+                              SELECT id FROM ai_knowledge_entity
+                              WHERE knowledge_base_id = ? AND type_candidate_id = ?
+                                AND merged_into_id IS NULL)
+                          SELECT (SELECT COUNT(*) FROM typed),
+                                 (SELECT COUNT(*) FROM ai_knowledge_fact f
+                                  WHERE f.knowledge_base_id = ?
+                                    AND (f.subject_entity_id IN (SELECT id FROM typed)
+                                         OR f.object_entity_id IN (SELECT id FROM typed))),
+                                 (SELECT COUNT(DISTINCT s.document_id)
+                                  FROM ai_knowledge_ontology_candidate_support s
+                                  WHERE s.candidate_id = ?)
+                          """
+                        : """
+                          SELECT 0,
+                                 (SELECT COUNT(*) FROM ai_knowledge_fact f
+                                  WHERE f.knowledge_base_id = ? AND f.relation_candidate_id = ?),
+                                 (SELECT COUNT(DISTINCT s.document_id)
+                                  FROM ai_knowledge_ontology_candidate_support s
+                                  WHERE s.candidate_id = ?)
+                          """;
+        Object[] args =
+                ENTITY_TYPE.equals(kind)
+                        ? new Object[] {knowledgeBaseId, candidateId, knowledgeBaseId, candidateId}
+                        : new Object[] {knowledgeBaseId, candidateId, candidateId};
+        return jdbcTemplate.queryForObject(
+                sql,
+                (rs, rowNum) ->
+                        "{\"entities\":%d,\"facts\":%d,\"documents\":%d}"
+                                .formatted(rs.getLong(1), rs.getLong(2), rs.getLong(3)),
+                args);
+    }
+
+    /**
+     * 提案涉及项当前的实例规模，JSON {@code {entities, facts, documents}}：实体类型统计该类型下未合并的实体及引用它们的事实，关系类型统计归入该关系的事实；
+     * 文档数取上述事实在文档当前 PUBLISHED run 下的证据所属文档。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public String itemImpactJson(Long knowledgeBaseId, String kind, UUID itemId) {
+        var facts =
+                ENTITY_TYPE.equals(kind)
+                        ? """
+                          WITH typed AS (
+                              SELECT id FROM ai_knowledge_entity
+                              WHERE knowledge_base_id = ? AND entity_type_id = ?
+                                AND merged_into_id IS NULL),
+                          facts AS (
+                              SELECT f.id FROM ai_knowledge_fact f
+                              WHERE f.knowledge_base_id = ?
+                                AND (f.subject_entity_id IN (SELECT id FROM typed)
+                                     OR f.object_entity_id IN (SELECT id FROM typed)))
+                          SELECT (SELECT COUNT(*) FROM typed),
+                          """
+                        : """
+                          WITH facts AS (
+                              SELECT f.id FROM ai_knowledge_fact f
+                              WHERE f.knowledge_base_id = ? AND f.relation_type_id = ?)
+                          SELECT 0,
+                          """;
+        var sql =
+                facts
+                        + """
+                          (SELECT COUNT(*) FROM facts),
+                          (SELECT COUNT(DISTINCT ev.document_id)
+                           FROM ai_knowledge_fact_evidence fe
+                           JOIN ai_knowledge_evidence ev ON ev.id = fe.evidence_id
+                           JOIN ai_knowledge_document d
+                             ON d.id = ev.document_id AND d.active_run_id = ev.run_id
+                            AND d.deleted = false
+                           WHERE fe.knowledge_base_id = ? AND fe.fact_id IN (SELECT id FROM facts))
+                          """;
+        Object[] args =
+                ENTITY_TYPE.equals(kind)
+                        ? new Object[] {knowledgeBaseId, itemId, knowledgeBaseId, knowledgeBaseId}
+                        : new Object[] {knowledgeBaseId, itemId, knowledgeBaseId};
+        return jdbcTemplate.queryForObject(
+                sql,
+                (rs, rowNum) ->
+                        "{\"entities\":%d,\"facts\":%d,\"documents\":%d}"
+                                .formatted(rs.getLong(1), rs.getLong(2), rs.getLong(3)),
+                args);
+    }
+
     // ------------------------------------------------------------------ 提案与回填
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -703,6 +916,52 @@ public class OntologyStore {
                 proposal.origin(),
                 proposal.createdByType(),
                 proposal.createdBy());
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<ProposalRow> findProposal(UUID proposalId) {
+        return jdbcTemplate
+                .query(PROPOSAL_SELECT + " WHERE id = ?", (rs, rowNum) -> proposal(rs), proposalId)
+                .stream()
+                .findFirst();
+    }
+
+    /** 锁定提案行；审批先锁本体行再锁提案行，驳回只锁提案行，不会互相死锁。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<ProposalRow> lockProposal(Long knowledgeBaseId, UUID proposalId) {
+        return jdbcTemplate
+                .query(
+                        PROPOSAL_SELECT + " WHERE id = ? AND knowledge_base_id = ? FOR UPDATE",
+                        (rs, rowNum) -> proposal(rs),
+                        proposalId,
+                        knowledgeBaseId)
+                .stream()
+                .findFirst();
+    }
+
+    /** 同一变更是否已有待审核提案（与部分唯一索引 uk_ai_knowledge_ontology_proposal_pending_v20 同口径）。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean existsPendingProposal(
+            Long knowledgeBaseId,
+            String changeType,
+            String targetKind,
+            UUID sourceItemId,
+            UUID targetItemId) {
+        return Boolean.TRUE.equals(
+                jdbcTemplate.queryForObject(
+                        """
+                        SELECT EXISTS (
+                            SELECT 1 FROM ai_knowledge_ontology_proposal
+                            WHERE knowledge_base_id = ? AND change_type = ? AND target_kind = ?
+                              AND source_item_id = ? AND target_item_id IS NOT DISTINCT FROM CAST(? AS uuid)
+                              AND status = 'PENDING')
+                        """,
+                        Boolean.class,
+                        knowledgeBaseId,
+                        changeType,
+                        targetKind,
+                        sourceItemId,
+                        targetItemId));
     }
 
     /** 更新提案状态；reviewedBy 为空时（如 APPLIED、EXPIRED）保留原审核信息。 */
@@ -780,6 +1039,73 @@ public class OntologyStore {
                         status,
                         backfillId),
                 backfillId);
+    }
+
+    /** 回填行；targetVersionNo 取自目标版本。 */
+    public record BackfillRow(
+            UUID id,
+            Long knowledgeBaseId,
+            UUID targetVersionId,
+            int targetVersionNo,
+            String triggerKey,
+            String status,
+            int attempt) {}
+
+    @Transactional(readOnly = true)
+    public Optional<BackfillRow> findBackfill(UUID backfillId) {
+        return jdbcTemplate
+                .query(BACKFILL_SELECT, (rs, rowNum) -> backfill(rs), backfillId)
+                .stream()
+                .findFirst();
+    }
+
+    /** 锁定回填行，防止重复投递的任务并发改写状态（回填事务先锁本体行再锁回填行）。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<BackfillRow> lockBackfill(UUID backfillId) {
+        return jdbcTemplate
+                .query(
+                        BACKFILL_SELECT + " FOR UPDATE OF b",
+                        (rs, rowNum) -> backfill(rs),
+                        backfillId)
+                .stream()
+                .findFirst();
+    }
+
+    /**
+     * 回填成功后把知识库内全部 APPROVED 提案置为 APPLIED（AC-12）。回填收敛到当前项表状态，锁内所有已通过提案的结果版本都不晚于当前版本，因此一并生效。
+     *
+     * @return 置为 APPLIED 的提案数
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int applyApprovedProposals(Long knowledgeBaseId) {
+        return jdbcTemplate.update(
+                """
+                UPDATE ai_knowledge_ontology_proposal
+                SET status = 'APPLIED'
+                WHERE knowledge_base_id = ? AND status = 'APPROVED'
+                """,
+                knowledgeBaseId);
+    }
+
+    /** 当前生效版本的 ID 与版本号。 */
+    public record VersionRef(UUID versionId, int versionNo) {}
+
+    /** 读取当前版本指针（MVCC 读，不加锁）；发布时据此判断 run 冻结版本是否落后。 */
+    @Transactional(readOnly = true)
+    public VersionRef currentVersion(Long knowledgeBaseId) {
+        var versions =
+                jdbcTemplate.query(
+                        """
+                        SELECT current_version_id, current_version_no
+                        FROM ai_knowledge_ontology
+                        WHERE knowledge_base_id = ?
+                        """,
+                        (rs, rowNum) -> new VersionRef(rs.getObject(1, UUID.class), rs.getInt(2)),
+                        knowledgeBaseId);
+        if (versions.isEmpty()) {
+            throw new IllegalStateException("知识库缺少本体: " + knowledgeBaseId);
+        }
+        return versions.getFirst();
     }
 
     // ------------------------------------------------------------------ 本体向量
@@ -875,6 +1201,24 @@ public class OntologyStore {
                    parent_type_id, status, mapped_target_id, promoted_item_id, suspect_target_id,
                    blocked_reason, first_run_id
             FROM ai_knowledge_ontology_candidate
+            """;
+
+    private static final String PROPOSAL_SELECT =
+            """
+            SELECT id, knowledge_base_id, change_type, target_kind, source_item_id, target_item_id,
+                   payload::text, reason, impact::text, base_version_id, base_version_no, origin,
+                   status, result_version_id, review_comment
+            FROM ai_knowledge_ontology_proposal
+            """;
+
+    private static final String BACKFILL_SELECT =
+            """
+            SELECT b.id, b.knowledge_base_id, b.target_version_id, v.version_no, b.trigger_key,
+                   b.status, b.attempt
+            FROM ai_knowledge_ontology_backfill b
+            JOIN ai_knowledge_ontology_version v
+              ON v.id = b.target_version_id AND v.knowledge_base_id = b.knowledge_base_id
+            WHERE b.id = ?
             """;
 
     /** 由项表行构建快照：只含 ACTIVE 项；非生效实体类型与已合并关系类型沿重定向链解析到最终生效目标。 */
@@ -974,30 +1318,19 @@ public class OntologyStore {
             Function<T, String> status,
             Function<T, UUID> redirectTo,
             boolean skipUnresolved) {
-        var byId = new HashMap<UUID, T>();
-        rows.forEach(row -> byId.put(id.apply(row), row));
+        var codeById = new HashMap<UUID, String>();
+        rows.forEach(row -> codeById.put(id.apply(row), code.apply(row)));
         var result = new TreeMap<String, String>();
-        for (var row : rows) {
-            if (ACTIVE.equals(status.apply(row))) {
-                continue;
-            }
-            var visited = new HashSet<UUID>();
-            var current = row;
-            while (current != null && !ACTIVE.equals(status.apply(current))) {
-                if (!visited.add(id.apply(current))) {
-                    throw new IllegalStateException("本体重定向成环: " + code.apply(row));
-                }
-                var target = redirectTo.apply(current);
-                current = target == null ? null : byId.get(target);
-            }
-            if (current == null) {
+        for (var entry : OntologyRedirectResolver.resolve(rows, id, status, redirectTo).entrySet()) {
+            if (entry.getValue() == null) {
                 // 关系类型链路终止于 DELETED：其事实回填为未归类，不登记重定向
                 if (skipUnresolved) {
                     continue;
                 }
-                throw new IllegalStateException("本体重定向未指向生效项: " + code.apply(row));
+                throw new IllegalStateException(
+                        "本体重定向未指向生效项: " + codeById.get(entry.getKey()));
             }
-            result.put(code.apply(row), code.apply(current));
+            result.put(codeById.get(entry.getKey()), codeById.get(entry.getValue()));
         }
         return result;
     }
@@ -1064,6 +1397,36 @@ public class OntologyStore {
                 rs.getObject(11, UUID.class),
                 rs.getString(12),
                 rs.getObject(13, UUID.class));
+    }
+
+    private static ProposalRow proposal(ResultSet rs) throws SQLException {
+        return new ProposalRow(
+                rs.getObject(1, UUID.class),
+                rs.getLong(2),
+                rs.getString(3),
+                rs.getString(4),
+                rs.getObject(5, UUID.class),
+                rs.getObject(6, UUID.class),
+                rs.getString(7),
+                rs.getString(8),
+                rs.getString(9),
+                rs.getObject(10, UUID.class),
+                rs.getInt(11),
+                rs.getString(12),
+                rs.getString(13),
+                rs.getObject(14, UUID.class),
+                rs.getString(15));
+    }
+
+    private static BackfillRow backfill(ResultSet rs) throws SQLException {
+        return new BackfillRow(
+                rs.getObject(1, UUID.class),
+                rs.getLong(2),
+                rs.getObject(3, UUID.class),
+                rs.getInt(4),
+                rs.getString(5),
+                rs.getString(6),
+                rs.getInt(7));
     }
 
     private static void requireRetiredStatus(String status) {
