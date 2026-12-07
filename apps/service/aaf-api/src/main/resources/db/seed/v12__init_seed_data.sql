@@ -413,6 +413,14 @@ items (group_title, title, path, icon, sort_order, visible) AS (
     ('AI 创作',  'AIGC 任务',  '/studio/assets/history',       'wand-2',            3,  true),
     -- 知识库
     ('知识库',   '知识库',     '/studio/knowledge',           'database',          0,  true),
+    -- 知识库运维与本体后台：管理员可见（member/guest 按路径白名单只绑定 /studio/knowledge）
+    ('知识库',   '知识库运维', '/admin/knowledge',            'database-zap',      1,  true),
+    ('知识库',   '实体类型',   '/module/knowledge-entity-type',        'shapes',            2,  true),
+    ('知识库',   '关系类型',   '/module/knowledge-relation-type',      'git-compare-arrows',3,  true),
+    ('知识库',   '本体候选',   '/module/knowledge-ontology-candidate', 'sprout',            4,  true),
+    ('知识库',   '本体变更提案', '/module/knowledge-ontology-proposal',  'git-pull-request', 5, true),
+    ('知识库',   '本体版本',   '/module/knowledge-ontology-version',   'history',           6,  true),
+    ('知识库',   '本体回填',   '/module/knowledge-ontology-backfill',  'refresh-cw',        7,  true),
     -- 会员中心
     ('会员中心', '积分流水',   '/module/wallet-transaction',  'receipt',           1,  true),
     ('会员中心', '订阅套餐',   '/module/subscription-plan',   'credit-card',       2,  true),
@@ -420,14 +428,7 @@ items (group_title, title, path, icon, sort_order, visible) AS (
     -- 管理
     ('管理',     'AI 模型',    '/system/model',               'cpu',               0,  true),
     ('管理',     '兑换码',     '/module/credit-redeem-code',  'ticket',            1,  true),
-    ('管理',     '知识库运维', '/admin/knowledge',            'database-zap',      2,  true),
     ('管理',     '待办管理',   '/module/todo',                'check-square',      4,  true),
-    ('管理',     '本体变更提案', '/module/knowledge-ontology-proposal',  'git-pull-request', 5, true),
-    ('管理',     '本体候选',   '/module/knowledge-ontology-candidate', 'sprout',            6,  true),
-    ('管理',     '实体类型',   '/module/knowledge-entity-type',        'shapes',            7,  true),
-    ('管理',     '关系类型',   '/module/knowledge-relation-type',      'git-compare-arrows',8,  true),
-    ('管理',     '本体版本',   '/module/knowledge-ontology-version',   'history',           9,  true),
-    ('管理',     '本体回填',   '/module/knowledge-ontology-backfill',  'refresh-cw',        10, true),
     -- 系统
     ('系统',     '系统参数',   '/admin/system-config',        'sliders-horizontal',0,  true),
     ('系统',     '回收站',     '/trash',                      'trash-2',           1,  true),
