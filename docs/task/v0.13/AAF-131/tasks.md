@@ -88,14 +88,14 @@ changelog:
 
 ### 联调、验收与文档
 
-10. [ ] #13110 联调（developer-service + developer-webui）
+10. ❌ #13110 联调（developer-service + developer-webui）——12-06 取消，由 AAF-133 #13315 承接（入口改为资产管理上传）
     - 直传 RobotExpressive.glb、入库、检索问答、图谱关系、卡片与预览端到端跑通；3D 场景页冒烟
     verify: `pnpm check:affected` 全绿
-11. [ ] #13111 验收测试（tester）
+11. ❌ #13111 验收测试（tester）——12-06 取消，由 AAF-133 #13316 承接（一期知识库直传 Feature 作废）
     - `*AcceptanceTest.java` 覆盖二期 Feature（复用 AC 在管道层调用两次处理验证）；`*.accept.test.tsx` 覆盖一期 Feature
     - 产出 `test-report.md`
     verify: `pnpm acceptance:affected` 全绿
-12. [ ] #13112 文档同步（协调者）
+12. ❌ #13112 文档同步（协调者）——12-06 并入 AAF-133 #13317
     - PRD 多模态支持矩阵新增 GLB/glTF 为 `STRUCTURED`
     - `nexus-knowledge-tech.md` 补结构化导入器、确定性抽取与消歧
     verify: 文档链接有效
