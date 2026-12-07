@@ -57,6 +57,7 @@ import {
 } from "@/features/knowledge/constants"
 import { documentStatusDisplay, isModel3dDocument } from "@/features/knowledge/document-status"
 import { useStudioHeader } from "@/layouts/studio/header-store"
+import { useAssetKnowledgeProfiles } from "@/lib/api/rest/asset"
 import {
   useDeleteKnowledgeDocument,
   useKnowledgeBase,
@@ -71,25 +72,40 @@ import {
 } from "@/lib/api/rest/knowledge/knowledge"
 import { paths } from "@/lib/constants/paths"
 import { notify } from "@/lib/notification"
+import type { ModelAssetProfile } from "@/lib/types/asset"
 import type { KnowledgeChunk, KnowledgeDocument } from "@/lib/types/knowledge"
 import { cn } from "@/lib/utils/index"
 import { formatTimeAgo } from "@/lib/utils/time"
 
 // three 相关组件仅客户端渲染，打开预览时再加载
 const AssetPreviewDialog = dynamic(
-  () =>
-    import("@/features/knowledge/components/AssetPreviewDialog").then((m) => m.AssetPreviewDialog),
+  () => import("@/features/asset/components/AssetPreviewDialog").then((m) => m.AssetPreviewDialog),
   { ssr: false }
 )
+
+/** 资产概要批量接口单次上限。 */
+const ASSET_PROFILE_BATCH_LIMIT = 200
+
+/** 派生文档只读标记：由维护方同步，知识库侧不提供写操作。 */
+function ManagedByBadge({ managedBy }: { managedBy: string }) {
+  return (
+    <Badge variant="outline" className="text-muted-foreground">
+      由{managedBy}维护
+    </Badge>
+  )
+}
 
 function ChunkRow({
   kbId,
   documentId,
-  chunk
+  chunk,
+  readOnly
 }: {
   kbId: string
   documentId: number
   chunk: KnowledgeChunk
+  /** 派生文档不可启停分块 */
+  readOnly: boolean
 }) {
   const [expanded, setExpanded] = useState(false)
   const { mutate: setEnabled, isPending: toggling } = useSetChunkEnabled(kbId, documentId)
@@ -107,18 +123,20 @@ function ChunkRow({
           {chunk.pageNo !== null ? <span>第 {chunk.pageNo} 页</span> : null}
           {chunk.enabled ? null : <Badge variant="outline">已停用</Badge>}
         </span>
-        <Switch
-          checked={chunk.enabled}
-          disabled={toggling}
-          aria-label={chunk.enabled ? "停用分块" : "启用分块"}
-          onCheckedChange={(enabled) =>
-            setEnabled(
-              { chunkId: chunk.id, enabled },
-              { onSuccess: () => notify.success(enabled ? "分块已启用" : "分块已停用") }
-            )
-          }
-          className="h-4 w-7"
-        />
+        {readOnly ? null : (
+          <Switch
+            checked={chunk.enabled}
+            disabled={toggling}
+            aria-label={chunk.enabled ? "停用分块" : "启用分块"}
+            onCheckedChange={(enabled) =>
+              setEnabled(
+                { chunkId: chunk.id, enabled },
+                { onSuccess: () => notify.success(enabled ? "分块已启用" : "分块已停用") }
+              )
+            }
+            className="h-4 w-7"
+          />
+        )}
       </div>
       <button
         type="button"
@@ -152,6 +170,8 @@ function DocumentRow({ doc, kbId }: { doc: KnowledgeDocument; kbId: string }) {
   const chunks = chunkData?.list ?? []
   const chunkTotal = chunkData?.total ?? 0
   const status = documentStatusDisplay(doc)
+  // 派生文档由维护方同步：隐藏删除、重试与启停分块
+  const managedBy = doc.managedBy
 
   function handleDelete() {
     deleteDocument(doc.id, {
@@ -222,32 +242,38 @@ function DocumentRow({ doc, kbId }: { doc: KnowledgeDocument; kbId: string }) {
                 <ExternalLink />
               </Button>
             ) : null}
-            {doc.status === 3 ? (
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label="重试文档处理"
-                disabled={retrying}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  handleRetry()
-                }}
-              >
-                <RefreshCw className={retrying ? "animate-spin" : undefined} />
-              </Button>
-            ) : null}
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label="删除文档"
-              disabled={deleting}
-              onClick={(event) => {
-                event.stopPropagation()
-                setDeleteOpen(true)
-              }}
-            >
-              <Trash2 className="text-destructive" />
-            </Button>
+            {managedBy ? (
+              <ManagedByBadge managedBy={managedBy} />
+            ) : (
+              <>
+                {doc.status === 3 ? (
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="重试文档处理"
+                    disabled={retrying}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      handleRetry()
+                    }}
+                  >
+                    <RefreshCw className={retrying ? "animate-spin" : undefined} />
+                  </Button>
+                ) : null}
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="删除文档"
+                  disabled={deleting}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    setDeleteOpen(true)
+                  }}
+                >
+                  <Trash2 className="text-destructive" />
+                </Button>
+              </>
+            )}
           </div>
         </TableCell>
       </TableRow>
@@ -298,7 +324,9 @@ function DocumentRow({ doc, kbId }: { doc: KnowledgeDocument; kbId: string }) {
                       文档分块{chunkTotal > 0 ? `（${chunkTotal}）` : ""}
                     </h3>
                     <p className="text-muted-foreground text-xs">
-                      分块内容只读；停用后不参与检索，相关事实从图谱移除。修改内容请编辑源文档后重新导入。
+                      {managedBy
+                        ? `由${managedBy}维护：分块只读，需在${managedBy}中修改。`
+                        : "分块内容只读；停用后不参与检索，相关事实从图谱移除。修改内容请编辑源文档后重新导入。"}
                     </p>
                   </div>
                   {chunkLoading ? (
@@ -312,7 +340,13 @@ function DocumentRow({ doc, kbId }: { doc: KnowledgeDocument; kbId: string }) {
                   ) : (
                     <>
                       {chunks.map((chunk) => (
-                        <ChunkRow key={chunk.id} kbId={kbId} documentId={doc.id} chunk={chunk} />
+                        <ChunkRow
+                          key={chunk.id}
+                          kbId={kbId}
+                          documentId={doc.id}
+                          chunk={chunk}
+                          readOnly={managedBy !== null}
+                        />
                       ))}
                       {chunkTotal > chunks.length ? (
                         <p className="text-muted-foreground text-xs">
@@ -341,40 +375,11 @@ function DocumentRow({ doc, kbId }: { doc: KnowledgeDocument; kbId: string }) {
   )
 }
 
-/** 3D 资产卡片的删除操作。 */
-function AssetDeleteAction({ doc, kbId }: { doc: KnowledgeDocument; kbId: string }) {
-  const [open, setOpen] = useState(false)
-  const { mutate: deleteDocument, isPending: deleting } = useDeleteKnowledgeDocument(kbId)
-
-  return (
-    <>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        aria-label={`删除 ${doc.title}`}
-        disabled={deleting}
-        onClick={() => setOpen(true)}
-      >
-        <Trash2 className="text-destructive" />
-      </Button>
-      <ConfirmDialog
-        open={open}
-        onOpenChange={setOpen}
-        title="删除 3D 资产"
-        description={`确定删除「${doc.title}」吗？关联分块、向量和图谱数据将同步清理。`}
-        confirmText="删除"
-        variant="destructive"
-        onConfirm={() => deleteDocument(doc.id, { onSuccess: () => notify.success("文档已删除") })}
-      />
-    </>
-  )
-}
-
 export default function KnowledgeDetailPage({ params }: { params: Promise<{ id: string }> }) {
   useStudioHeader({ back: { href: "/studio/knowledge", label: "返回知识库列表" } })
   const { id } = use(params)
   const [category, setCategory] = useState<DocumentCategory>("ALL")
-  const [previewDocument, setPreviewDocument] = useState<KnowledgeDocument | null>(null)
+  const [previewDocumentId, setPreviewDocumentId] = useState<number | null>(null)
   const { data: knowledgeBase, isLoading } = useKnowledgeBase(id)
   const { data: stats } = useKnowledgeBaseStats(id)
   const { data: documentData } = useKnowledgeDocuments(id, toDocumentListParams(category))
@@ -388,8 +393,23 @@ export default function KnowledgeDetailPage({ params }: { params: Promise<{ id: 
   const descriptionId = useId()
 
   const documents = documentData?.list ?? []
-  const assets = documents.filter(isModel3dDocument)
-  const textDocuments = documents.filter((document) => !isModel3dDocument(document))
+  // "3D 资产"区域只放资产派生文档；非派生的模型类文档按普通文档列出
+  const isAssetDocument = (document: KnowledgeDocument) =>
+    document.managedBy !== null && isModel3dDocument(document)
+  const assets = documents.filter(isAssetDocument)
+  const textDocuments = documents.filter((document) => !isAssetDocument(document))
+  const assetIds = assets.slice(0, ASSET_PROFILE_BATCH_LIMIT).map((asset) => asset.id)
+  const { data: assetProfiles, isLoading: profilesLoading } = useAssetKnowledgeProfiles(
+    id,
+    assetIds
+  )
+  // 文档不在结果中或概要为 null 时不显示计数
+  const profileByDocumentId = new Map<number, ModelAssetProfile | null>(
+    (assetProfiles ?? []).map((item) => [item.documentId, item.profile])
+  )
+  // 派生文档 id 随修订变化：只预览列表当前返回的文档，列表刷新后旧 id 自动关闭预览
+  const previewDocument = assets.find((asset) => asset.id === previewDocumentId) ?? null
+  const previewProfile = previewDocument ? profileByDocumentId.get(previewDocument.id) : null
 
   function startEdit() {
     setEditName(knowledgeBase?.name ?? "")
@@ -564,14 +584,17 @@ export default function KnowledgeDetailPage({ params }: { params: Promise<{ id: 
                   <Asset3dCard
                     key={asset.id}
                     document={asset}
-                    onOpen={() => setPreviewDocument(asset)}
-                    action={<AssetDeleteAction doc={asset} kbId={id} />}
+                    profile={profileByDocumentId.get(asset.id) ?? null}
+                    profileLoading={profilesLoading}
+                    onOpen={() => setPreviewDocumentId(asset.id)}
                   />
                 ))}
               </div>
             </section>
           ) : category === "MODEL_3D" ? (
-            <p className="py-8 text-center text-muted-foreground text-sm">暂无 3D 资产</p>
+            <p className="py-8 text-center text-muted-foreground text-sm">
+              暂无 3D 资产。3D 模型在资产管理中上传，并选择同步到本知识库
+            </p>
           ) : null}
           {category === "MODEL_3D" ||
           (category === "ALL" && textDocuments.length === 0 && assets.length > 0) ? null : (
@@ -606,8 +629,9 @@ export default function KnowledgeDetailPage({ params }: { params: Promise<{ id: 
             <AssetPreviewDialog
               knowledgeBaseId={id}
               document={previewDocument}
+              drivenParts={previewProfile?.animationDrivenParts ?? null}
               onOpenChange={(open) => {
-                if (!open) setPreviewDocument(null)
+                if (!open) setPreviewDocumentId(null)
               }}
             />
           ) : null}

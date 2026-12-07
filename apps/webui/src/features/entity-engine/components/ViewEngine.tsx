@@ -31,7 +31,11 @@ import {
 import { paths } from "@/lib/constants/paths"
 import { cn } from "@/lib/utils/cn"
 import { useResolvedEntity } from "../hooks/use-resolved-entity"
-import { getCustomViewComponent, getViewComponent } from "../lib/component-registry"
+import {
+  getCustomViewComponent,
+  getViewComponent,
+  runMutationEffect
+} from "../lib/component-registry"
 import { BUILTIN_VIEW_KEYS } from "../lib/custom-views"
 import { withExpectedVersion } from "../lib/expected-version"
 import { parseSortParam, resolveSortingUpdater, serializeSorting } from "../lib/sort-params"
@@ -247,6 +251,7 @@ function ConnectedFormView({
 }) {
   const { data, isLoading } = useEntityDetail(entity, recordId, { queryToken })
   const { mutate: update, isPending: updating } = useCrudUpdate(entity)
+  const queryClient = useQueryClient()
 
   // EntityDef 显式声明只读时禁用提交；实际更新权限仍由后端 CRUD 授权最终校验。
   const isReadOnly = readOnly || entity.access?.update === false
@@ -262,7 +267,14 @@ function ConnectedFormView({
         update(
           { id: recordId, data: updateData },
           {
-            onSuccess: () => toast.success(`${entity.label}已保存`),
+            onSuccess: (record) => {
+              toast.success(`${entity.label}已保存`)
+              void runMutationEffect(entity.slug, {
+                queryClient,
+                operation: "update",
+                result: record
+              })
+            },
             onError: () => {}
           }
         )

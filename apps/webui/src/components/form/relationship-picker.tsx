@@ -30,6 +30,12 @@ interface RelationshipPickerProps extends FieldProps<string | string[]> {
   searchEndpoint?: string
   displayField?: string
   selectedOptions?: RelationOption[]
+  /** 从候选项中排除的记录 ID（如自引用时的当前记录） */
+  excludeIds?: string[]
+  /** 单选时显示"清除选择"，清除后回调空串 */
+  clearable?: boolean
+  /** 选项请求附加的查询参数 */
+  optionParams?: Record<string, string>
 }
 
 function avatarFallback(label: string) {
@@ -47,12 +53,25 @@ export function RelationshipPicker({
   placeholder = "搜索关联记录…",
   searchEndpoint,
   displayField = "name",
-  selectedOptions = []
+  selectedOptions = [],
+  excludeIds,
+  clearable = false,
+  optionParams
 }: RelationshipPickerProps) {
   const [open, setOpen] = useState(false)
-  const { query, setQuery, displayOptions, loading, recordRecent } = useRelationshipPicker(
-    searchEndpoint,
-    displayField
+  const {
+    query,
+    setQuery,
+    displayOptions: rawOptions,
+    loading,
+    recordRecent
+  } = useRelationshipPicker(searchEndpoint, displayField, optionParams)
+  const displayOptions = useMemo(
+    () =>
+      excludeIds?.length
+        ? rawOptions.filter((option) => !excludeIds.includes(option.id))
+        : rawOptions,
+    [excludeIds, rawOptions]
   )
 
   const selectedIds = multiple
@@ -153,6 +172,20 @@ export function RelationshipPicker({
               <CommandEmpty>
                 {loading ? "搜索中…" : query ? "无匹配结果" : "输入关键词开始搜索"}
               </CommandEmpty>
+              {clearable && !multiple && selectedIds.length > 0 ? (
+                <CommandGroup>
+                  <CommandItem
+                    value="__clear__"
+                    onSelect={() => {
+                      onChange("")
+                      setOpen(false)
+                      setQuery("")
+                    }}
+                  >
+                    <span className="text-muted-foreground">清除选择</span>
+                  </CommandItem>
+                </CommandGroup>
+              ) : null}
               {displayOptions.length > 0 ? (
                 <CommandGroup heading={query ? "搜索结果" : "可选记录"}>
                   {displayOptions.map((option) => {

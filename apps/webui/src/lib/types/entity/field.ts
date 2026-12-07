@@ -23,6 +23,8 @@ interface BaseFieldDef {
   description?: string
   /** 条件可见性表达式 */
   visibleWhen?: string
+  /** visibleWhen 为假时以 null 提交该字段（未声明时隐藏字段按原值提交） */
+  clearWhenHidden?: boolean
   /** 条件只读表达式 */
   readOnlyWhen?: string
   /** 条件必填表达式 */
@@ -128,6 +130,10 @@ export interface RelationshipField extends BaseFieldDef {
   displayField?: string
   /** 在父表单内嵌套编辑（子表模式） */
   inline?: boolean
+  /** 编辑时从选项中去掉当前记录（自引用关系使用；新建时无效果） */
+  excludeSelf?: boolean
+  /** 选项请求附加的查询参数（如 { operation: "UPDATE" } 只列可写记录，需目标资源选项接口支持） */
+  optionParams?: Record<string, string>
 }
 
 export interface RecordReferenceField extends BaseFieldDef {
@@ -160,8 +166,13 @@ export interface CodeField extends BaseFieldDef {
 export interface UploadField extends BaseFieldDef {
   type: "upload"
   accept?: string
+  /** 单文件大小上限（字节） */
   maxSize?: number
   multiple?: boolean
+  /** 专用上传端点（multipart）；指定时跳过 OSS 直传，未指定走通用文件上传 */
+  uploadEndpoint?: string
+  /** 提交时写入 DTO 的字段名，值为上传结果 fileId；未指定时按字段名提交文件 URL */
+  writeKey?: string
 }
 
 export interface SwitchField extends BaseFieldDef {

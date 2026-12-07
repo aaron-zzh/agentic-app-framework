@@ -5,15 +5,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.io.ByteArrayInputStream;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.ContentDisposition;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 
 import com.xuejiai.aaf.framework.logging.OperationLog;
@@ -73,32 +69,6 @@ class KnowledgeBaseControllerTest {
         assertThat(audit.type()).isEqualTo(OperationType.OTHER);
         assertThat(audit.bizNo()).isEqualTo("#{p0}");
         verify(service).rebuildGraphProjection(9L, "request-2");
-    }
-
-    @Test
-    @DisplayName("Given glb 文档原文件 When 读取 content Then 流式返回模型 MIME 且禁止 MIME 嗅探")
-    void should_stream_model_content_with_nosniff() throws Exception {
-        var service = mock(KnowledgeBaseService.class);
-        var controller = new KnowledgeBaseController(service, mock(HttpServletRequest.class));
-        var input = new ByteArrayInputStream(new byte[] {1, 2});
-        when(service.openModelContent(9L, 11L))
-                .thenReturn(
-                        new KnowledgeBaseService.DocumentContent(
-                                input, "model/gltf-binary", 2L, "机器人.glb"));
-
-        var response = controller.documentContent(9L, 11L);
-
-        assertThat(response.getHeaders().getContentType())
-                .isEqualTo(MediaType.parseMediaType("model/gltf-binary"));
-        assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
-        assertThat(response.getHeaders().getContentLength()).isEqualTo(2L);
-        assertThat(
-                        ContentDisposition.parse(
-                                        response.getHeaders()
-                                                .getFirst(HttpHeaders.CONTENT_DISPOSITION))
-                                .isInline())
-                .isTrue();
-        assertThat(response.getBody().getInputStream()).isSameAs(input);
     }
 
     private GraphProjectionStatusVO status(String state, boolean ready, String requestKey) {

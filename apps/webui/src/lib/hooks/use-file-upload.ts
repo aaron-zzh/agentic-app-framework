@@ -5,6 +5,7 @@
  * 统一上传链路：
  * - 默认 → 后端 POST /api/system/files/upload（存储类型由后端 aaf.storage.type 决定，local/s3/oss 任一）
  * - NEXT_PUBLIC_UPLOAD_MODE=oss → 切换到 useOssUpload（预签名 PUT 直传，不向浏览器暴露 STS 凭证）
+ * - 指定 endpoint → 强制 multipart 走该后端端点（如 /api/asset/models/files），不走 OSS 直传
  *
  * 文件类型支持：
  * - 图片：自动 Canvas 压缩（webp/jpeg）+ 获取尺寸
@@ -22,6 +23,7 @@
 
 import type { AxiosProgressEvent } from "axios"
 import { useCallback, useRef, useState } from "react"
+import { buildApiUrl } from "@/lib/api/config"
 import { backendApi } from "@/lib/api/rest/backend-client"
 import { useOssUpload } from "./use-oss-upload"
 
@@ -32,6 +34,11 @@ export type FileStoragePurpose = "MASTER" | "PUBLIC_ASSET"
 export interface FileUploadOptions {
   /** 服务端存储用途；默认 MASTER，禁止直接指定存储配置 ID */
   storagePurpose?: FileStoragePurpose
+  /**
+   * 专用后端上传端点（multipart，字段名 file）。指定时强制走该端点并跳过
+   * NEXT_PUBLIC_UPLOAD_MODE=oss 的预签名直传，保证服务端校验；未指定时行为不变
+   */
+  endpoint?: string
   /** 图片最大宽度（px），超过则等比缩放，默认 1920 */
   maxWidth?: number
   /** 图片最大高度（px），超过则等比缩放，默认 1920 */
@@ -47,7 +54,7 @@ export interface FileUploadOptions {
 export interface UploadResult {
   /** 文件记录 ID，提交业务请求时必须使用该值 */
   fileId: number
-  /** 上传后的访问 URL */
+  /** 上传后的访问 URL；专用端点不提供直链时为空串 */
   url: string
   /** 文件名 */
   name: string
@@ -59,6 +66,23 @@ export interface UploadResult {
   height?: number
   /** 后端存储 key（用于后续删除） */
   key?: string
+  /** 专用端点返回的文件格式（如 GLB） */
+  format?: string
+  /** 专用端点返回的内容哈希 */
+  contentHash?: string
+}
+
+/** 专用上传端点的返回结构：fileId 必有，其余字段按端点可选。 */
+interface EndpointUploadResponse {
+  fileId: number
+  url?: string
+  key?: string
+  fileName?: string
+  originalName?: string
+  fileSize?: number
+  size?: number
+  format?: string
+  contentHash?: string | null
 }
 
 /** 后端 FileController.upload 返回的 StoredFile。 */
@@ -137,6 +161,7 @@ export async function compressImage(
 export function useFileUpload(options: FileUploadOptions = {}) {
   const {
     storagePurpose = "MASTER",
+    endpoint,
     maxWidth = 1920,
     maxHeight = 1920,
     quality = 0.9,
@@ -148,24 +173,35 @@ export function useFileUpload(options: FileUploadOptions = {}) {
   const [progress, setProgress] = useState(0)
   const abortRef = useRef<AbortController | null>(null)
 
-  /** 后端直传：POST /system/files/upload (multipart/form-data) */
+  /** 后端直传：默认 POST /system/files/upload，指定 endpoint 时 POST 该端点（multipart/form-data） */
   const uploadToBackend = useCallback(
-    async (file: File, signal: AbortSignal): Promise<StoredFile> => {
+    async (file: File, signal: AbortSignal): Promise<EndpointUploadResponse> => {
       const form = new FormData()
       form.append("file", file)
 
+      const onUploadProgress = (e: AxiosProgressEvent) => {
+        if (e.total) setProgress(Math.round((e.loaded / e.total) * 100))
+      }
+      // 让 axios 自动设置 multipart boundary
+      const headers = { "Content-Type": undefined as unknown as string }
+
+      if (endpoint) {
+        return backendApi.post<EndpointUploadResponse>(buildApiUrl(endpoint), form, {
+          headers,
+          signal,
+          onUploadProgress
+        })
+      }
+
       const vo = await backendApi.post<StoredFile>("/system/files/upload", form, {
         params: { storagePurpose },
-        // 让 axios 自动设置 multipart boundary
-        headers: { "Content-Type": undefined as unknown as string },
+        headers,
         signal,
-        onUploadProgress: (e: AxiosProgressEvent) => {
-          if (e.total) setProgress(Math.round((e.loaded / e.total) * 100))
-        }
+        onUploadProgress
       })
-      return vo
+      return { fileId: vo.fileId, url: vo.url, key: vo.key }
     },
-    [storagePurpose]
+    [endpoint, storagePurpose]
   )
 
   /** 上传单个文件（图片自动压缩） */
@@ -202,12 +238,14 @@ export function useFileUpload(options: FileUploadOptions = {}) {
         setProgress(100)
         return {
           fileId: storedFile.fileId,
-          url: storedFile.url,
+          url: storedFile.url ?? "",
           key: storedFile.key,
-          name: compressed.name,
-          size: compressed.size,
+          name: storedFile.fileName ?? storedFile.originalName ?? compressed.name,
+          size: storedFile.fileSize ?? storedFile.size ?? compressed.size,
           width,
-          height
+          height,
+          ...(storedFile.format ? { format: storedFile.format } : {}),
+          ...(storedFile.contentHash ? { contentHash: storedFile.contentHash } : {})
         }
       } finally {
         setUploading(false)
@@ -246,7 +284,7 @@ export function useFileUpload(options: FileUploadOptions = {}) {
     outputFormat,
     skipCompressBelow
   })
-  const useOssMode = process.env.NEXT_PUBLIC_UPLOAD_MODE === "oss"
+  const useOssMode = !endpoint && process.env.NEXT_PUBLIC_UPLOAD_MODE === "oss"
 
   if (useOssMode) {
     const ossUploadMultiple = async (files: File[]): Promise<UploadResult[]> => {

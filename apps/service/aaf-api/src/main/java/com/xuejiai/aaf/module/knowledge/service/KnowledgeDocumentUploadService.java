@@ -2,13 +2,9 @@ package com.xuejiai.aaf.module.knowledge.service;
 
 import static com.xuejiai.aaf.common.exception.ExceptionUtil.exception;
 
-import java.io.File;
-import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -18,9 +14,6 @@ import org.springframework.web.multipart.MultipartFile;
 import com.xuejiai.aaf.common.enums.knowledge.DocumentStatusEnum;
 import com.xuejiai.aaf.common.exception.BusinessException;
 import com.xuejiai.aaf.common.exception.GlobalErrorCode;
-import com.xuejiai.aaf.framework.engine.knowledge.security.DocumentMagicBytes;
-import com.xuejiai.aaf.framework.storage.StorageException;
-import com.xuejiai.aaf.framework.storage.UploadLimits;
 import com.xuejiai.aaf.module.document.api.DocumentSourceApi;
 import com.xuejiai.aaf.module.document.api.DocumentSourceApi.SourceDocumentCommand;
 import com.xuejiai.aaf.module.knowledge.domain.KnowledgeBase;
@@ -28,8 +21,6 @@ import com.xuejiai.aaf.module.knowledge.domain.KnowledgeDocument;
 import com.xuejiai.aaf.module.knowledge.enums.KnowledgeFileCategory;
 import com.xuejiai.aaf.module.knowledge.repository.KnowledgeDocumentRepository;
 import com.xuejiai.aaf.module.system.file.api.FileStoragePort;
-import com.xuejiai.aaf.module.system.file.api.StoredFile;
-import com.xuejiai.aaf.module.system.file.enums.FileStoragePurpose;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -40,18 +31,12 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class KnowledgeDocumentUploadService {
 
-    private static final long BYTES_PER_MB = 1024L * 1024;
-
     private final KnowledgeDocumentRepository documentRepository;
     private final KnowledgeDocumentQueueService queueService;
     private final FileStoragePort fileUploadService;
     private final DocumentSourceApi documentSourceApi;
 
-    /** 知识库直传 glTF 模型的大小上限（字节），默认 50 MB。 */
-    @Value("${aaf.knowledge.model-max-size-bytes:52428800}")
-    private long modelMaxSizeBytes;
-
-    /** 上传文档库不支持的文件（docx/html/glTF 模型）：只建来源档案，由异步处理冻结解析文本版本。 */
+    /** 上传文档库不支持的文件（docx/html 等）：只建来源档案，由异步处理冻结解析文本版本；3D 模型拒收。 */
     @Transactional
     public List<KnowledgeDocument> upload(KnowledgeBase knowledgeBase, MultipartFile[] files) {
         if (files == null || files.length == 0) {
@@ -71,11 +56,11 @@ public class KnowledgeDocumentUploadService {
                 throw exception(GlobalErrorCode.BAD_REQUEST);
             }
             var fileType = extractFileType(originalFilename);
-            // glTF 模型走独立白名单与上限，其余扩展名沿用默认上传策略
-            var sourceFile =
-                    KnowledgeFileCategory.modelContentType(fileType)
-                            .map(contentType -> uploadModel(file, fileType, contentType))
-                            .orElseGet(() -> fileUploadService.uploadCurrent(file));
+            // 3D 模型只能经资产管理派生入库，知识库直传明确拒收
+            if (KnowledgeFileCategory.modelFileTypes().contains(fileType)) {
+                throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "3D 模型请在资产管理中上传");
+            }
+            var sourceFile = fileUploadService.uploadCurrent(file);
             uploadedKeys.add(sourceFile.key());
             var sourceDocument =
                     documentSourceApi.register(
@@ -166,6 +151,58 @@ public class KnowledgeDocumentUploadService {
         return saved;
     }
 
+    /**
+     * 新建派生知识文档：不持有存储文件，内容在处理时经派生来源提供者取得；事务提交后入队，与资源导入共用事务回调。
+     *
+     * <p>来源档案以当前操作者（{@code uploadedBy}）建档且不关联文件，清理知识文档时不会连带释放来源对象的文件；文档的组织、工作区与所有者取知识库。
+     * 调用方负责知识库写权限与来源键前缀校验。
+     */
+    @Transactional
+    KnowledgeDocument createDerived(
+            KnowledgeBase knowledgeBase,
+            String title,
+            String sourceKey,
+            String fileType,
+            long fileSize,
+            Long uploadedBy) {
+        if (title == null || title.isBlank() || sourceKey == null || uploadedBy == null) {
+            throw exception(GlobalErrorCode.BAD_REQUEST);
+        }
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            throw new IllegalStateException("派生知识文档建档必须在事务中执行");
+        }
+
+        var documents = new ArrayList<KnowledgeDocument>();
+        registerTransactionCallbacks(List.of(), documents);
+
+        var document = new KnowledgeDocument();
+        var sourceDocument =
+                documentSourceApi.register(
+                        new SourceDocumentCommand(
+                                null,
+                                title,
+                                "knowledge_source",
+                                "knowledge-derived:" + document.getStableId(),
+                                null,
+                                uploadedBy));
+        document.setKnowledgeBaseId(knowledgeBase.getId());
+        document.setSourceDocumentId(sourceDocument.id());
+        document.setUploadedBy(uploadedBy);
+        document.setSourceType("BUSINESS_OBJECT");
+        document.setSourceKey(sourceKey);
+        document.setTitle(title);
+        document.setFileType(fileType);
+        document.setFileSize(fileSize);
+        document.setStatus(DocumentStatusEnum.PENDING.getCode());
+        document.setChunkCount(0);
+        document.setOrgId(knowledgeBase.getOrgId());
+        document.setWorkspaceId(knowledgeBase.getWorkspaceId());
+        document.setOwnerId(knowledgeBase.getOwnerId());
+        var saved = documentRepository.save(document);
+        documents.add(saved);
+        return saved;
+    }
+
     private void registerTransactionCallbacks(
             List<String> uploadedKeys, List<KnowledgeDocument> documents) {
         TransactionSynchronizationManager.registerSynchronization(
@@ -207,82 +244,5 @@ public class KnowledgeDocumentUploadService {
     private String extractFileType(String filename) {
         var dot = filename.lastIndexOf('.');
         return dot < 0 ? "unknown" : filename.substring(dot + 1).toLowerCase(java.util.Locale.ROOT);
-    }
-
-    /**
-     * 上传 glTF 模型：先按声明大小判断超限（不读取内容），再校验文件头，最后以规范化 MIME 和模型专用限制走统一上传策略。
-     *
-     * <p>glb 只读取前 12 字节校验；gltf 为 JSON，需读取全文校验 {@code asset.version}（此时大小已确认不超限）。
-     */
-    private StoredFile uploadModel(MultipartFile file, String fileType, String contentType) {
-        if (file.getSize() > modelMaxSizeBytes) {
-            throw new BusinessException(
-                    GlobalErrorCode.BAD_REQUEST,
-                    "模型文件超过大小限制（最大 %d MB）".formatted(modelMaxSizeBytes / BYTES_PER_MB));
-        }
-        if (!DocumentMagicBytes.matches(readModelHeader(file, fileType), fileType)) {
-            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "文件内容不是有效的 glTF 2.0 模型");
-        }
-        var limits = new UploadLimits(KnowledgeFileCategory.modelContentTypes(), modelMaxSizeBytes);
-        return fileUploadService.uploadCurrent(
-                new ContentTypeOverrideFile(file, contentType), FileStoragePurpose.MASTER, limits);
-    }
-
-    private byte[] readModelHeader(MultipartFile file, String fileType) {
-        try {
-            if ("glb".equals(fileType)) {
-                try (var input = file.getInputStream()) {
-                    return input.readNBytes(DocumentMagicBytes.GLB_HEADER_LENGTH);
-                }
-            }
-            return file.getBytes();
-        } catch (IOException failure) {
-            throw new StorageException("模型文件读取失败", failure);
-        }
-    }
-
-    /** 以规范化 MIME 替换浏览器上报值的上传文件视图，其余行为委托原文件。 */
-    private record ContentTypeOverrideFile(MultipartFile delegate, String contentType)
-            implements MultipartFile {
-
-        @Override
-        public String getName() {
-            return delegate.getName();
-        }
-
-        @Override
-        public String getOriginalFilename() {
-            return delegate.getOriginalFilename();
-        }
-
-        @Override
-        public String getContentType() {
-            return contentType;
-        }
-
-        @Override
-        public boolean isEmpty() {
-            return delegate.isEmpty();
-        }
-
-        @Override
-        public long getSize() {
-            return delegate.getSize();
-        }
-
-        @Override
-        public byte[] getBytes() throws IOException {
-            return delegate.getBytes();
-        }
-
-        @Override
-        public InputStream getInputStream() throws IOException {
-            return delegate.getInputStream();
-        }
-
-        @Override
-        public void transferTo(File dest) throws IOException {
-            delegate.transferTo(dest);
-        }
     }
 }

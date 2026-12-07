@@ -71,6 +71,7 @@ class KnowledgeBaseDocumentServiceTest extends BaseMockitoUnitTest {
     @Mock private CrudEnforcementService crudEnforcementService;
     @Mock private CrudResourceCatalogEntry resourceEntry;
     @Mock private CrudEnforcementDecision<KnowledgeBase> enforcementDecision;
+    @Mock private KnowledgeDerivedSourceRegistry derivedSourceRegistry;
 
     @InjectMocks private KnowledgeBaseService service;
 

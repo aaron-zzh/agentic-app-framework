@@ -28,6 +28,7 @@ import { backendApi } from "@/lib/api/rest/backend-client"
 import { ApiError, crudKey, crudRequestConfig } from "@/lib/api/rest/crud"
 import { subscribe, waitForEvent } from "@/lib/realtime/event-registry"
 import type { RealtimeEvent } from "@/lib/realtime/event-stream"
+import { runMutationEffect } from "../lib/component-registry"
 import { type AsyncTaskStatus, AsyncTaskStatusIndicator } from "./AsyncTaskStatusIndicator"
 
 const ASYNC_TASK_EVENT_TYPE = "async-task.status"
@@ -198,6 +199,13 @@ export function EntityActions({ entity, position, record, selectedIds }: EntityA
         } else {
           await queryClient.invalidateQueries({ queryKey: crudKey(entity) })
           toast.success(`${action.label}成功`)
+          // 同步动作响应即结果（如资产 reparse/resync 返回记录与 warnings），交实体附加处理
+          void runMutationEffect(entity.slug, {
+            queryClient,
+            operation: "action",
+            actionKey: action.key,
+            result
+          })
         }
       } catch (error) {
         if (!isAbortError(error)) {

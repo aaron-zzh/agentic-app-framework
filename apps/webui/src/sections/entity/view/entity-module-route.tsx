@@ -1,6 +1,7 @@
 "use client"
 
 // 声明式自定义视图的组件注册（副作用引入）；新增自定义视图时在此追加
+import "@/features/asset/register-custom-views"
 import "@/features/knowledge/register-custom-views"
 import { entityRegistry } from "@/lib/modules/entity-registry"
 import { EntityCreateView } from "./entity-create-view"

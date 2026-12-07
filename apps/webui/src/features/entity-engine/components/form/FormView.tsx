@@ -13,20 +13,36 @@
 "use client"
 
 import { zodResolver } from "@hookform/resolvers/zod"
-import type { ReactNode } from "react"
-import { useEffect } from "react"
+import { useQuery } from "@tanstack/react-query"
+import type { FormEvent, ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { FormProvider, useForm, useFormContext } from "react-hook-form"
+import { toast } from "sonner"
 
 import { FieldErrorBoundary } from "@/components/common/FieldErrorBoundary"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { useSemanticDraggable } from "@/features/chatter/dnd/useSemanticDraggable"
+import { backendApi } from "@/lib/api/rest/backend-client"
+import {
+  buildRelationOptionsUrl,
+  toRelationOption
+} from "@/lib/hooks/use-relationship-picker"
+import { entityRegistry } from "@/lib/modules/entity-registry"
 import { useAuthStore } from "@/lib/store/auth-store"
 import { useConditionalFields } from "../../hooks/use-conditional-fields"
 import { buildZodSchema } from "../../lib/build-zod-schema"
 import { getFieldComponent } from "../../lib/component-registry"
-import type { DataFieldDef, EntityDef, FieldDef, LayoutField } from "../../types"
+import { buildFieldContext, evaluateCondition } from "../../lib/field-context"
+import type {
+  DataFieldDef,
+  EntityDef,
+  FieldDef,
+  LayoutField,
+  RelationshipField
+} from "../../types"
 import { registerDefaultComponents } from "../register"
 import { FieldViewer } from "./FieldViewer"
+import { type EntityFormRuntime, EntityFormRuntimeContext } from "./form-runtime-context"
 
 // 确保默认组件已注册（幂等，多次调用安全）
 registerDefaultComponents()
@@ -61,6 +77,28 @@ function relationWriteValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(relationWriteValue)
   if (isRecord(value) && "id" in value) return value.id
   return value
+}
+
+/** 单选关系清空（空串或 null）时提交 null。 */
+function relationshipPayloadValue(hasMany: boolean | undefined, value: unknown): unknown {
+  if (!hasMany && (value === "" || value === null)) return null
+  return relationWriteValue(value)
+}
+
+function uploadFileId(value: unknown): unknown {
+  if (isRecord(value)) return value.fileId
+  return value
+}
+
+function isEmptyUploadValue(value: unknown): boolean {
+  return value == null || value === "" || (Array.isArray(value) && value.length === 0)
+}
+
+/** 字段提交到 DTO 时使用的键名。 */
+function payloadKey(field: DataFieldDef): string {
+  if (field.type === "relationship" || field.type === "upload") return field.writeKey ?? field.name
+  if (field.type === "recordReference") return field.writeKey
+  return field.name
 }
 
 function isVisibleInMode(field: FieldDef, mode: FormMode): boolean {
@@ -124,11 +162,25 @@ function serializeRecordReference(
   return { [field.writeKey]: { resource, id: String(id) } }
 }
 
-/** 仅提交可写字段；关联展示对象按 writeKey 转为后端 DTO 所需 ID。 */
+/**
+ * 仅提交可写字段；关联展示对象按 writeKey 转为后端 DTO 所需 ID。
+ * - 单选关系清空时提交 null
+ * - 声明 writeKey 的上传字段提交 fileId；未选择文件时不提交
+ * - 声明 clearWhenHidden 且 visibleWhen 为假的字段以 null 提交
+ */
 function serializeEntityValues(fields: FieldDef[], values: Record<string, unknown>) {
   const payload: Record<string, unknown> = {}
+  const context = buildFieldContext(values)
   for (const field of fields) {
     if (field.type === "group" || field.type === "tabs" || field.type === "row" || field.readOnly) {
+      continue
+    }
+    if (
+      field.clearWhenHidden &&
+      field.visibleWhen &&
+      !evaluateCondition(field.visibleWhen, context)
+    ) {
+      payload[payloadKey(field)] = null
       continue
     }
     const value = values[field.name]
@@ -138,8 +190,13 @@ function serializeEntityValues(fields: FieldDef[], values: Record<string, unknow
       continue
     }
     if (value === undefined) continue
-    const key = field.type === "relationship" ? (field.writeKey ?? field.name) : field.name
-    payload[key] = field.type === "relationship" ? relationWriteValue(value) : value
+    if (field.type === "upload" && field.writeKey) {
+      if (isEmptyUploadValue(value)) continue
+      payload[field.writeKey] = Array.isArray(value) ? value.map(uploadFileId) : uploadFileId(value)
+      continue
+    }
+    payload[payloadKey(field)] =
+      field.type === "relationship" ? relationshipPayloadValue(field.hasMany, value) : value
   }
   return payload
 }
@@ -189,49 +246,137 @@ export function FormView({
     if (data) form.reset(data)
   }, [data, form])
 
-  const handleSubmit = form.handleSubmit((values) => {
+  // 上传进行中的字段集合；非空时拒绝提交
+  const [pendingUploads, setPendingUploads] = useState<ReadonlySet<string>>(() => new Set())
+  const setUploadPending = useCallback((fieldName: string, pending: boolean) => {
+    setPendingUploads((previous) => {
+      if (previous.has(fieldName) === pending) return previous
+      const next = new Set(previous)
+      if (pending) next.add(fieldName)
+      else next.delete(fieldName)
+      return next
+    })
+  }, [])
+  const uploading = pendingUploads.size > 0
+  const recordId = data?.id != null ? String(data.id) : undefined
+  const runtime = useMemo<EntityFormRuntime>(
+    () => ({ recordId, setUploadPending }),
+    [recordId, setUploadPending]
+  )
+
+  const submitValues = form.handleSubmit((values) => {
     onSubmit?.(serializeEntityValues(modeFields, values))
   })
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    if (uploading) {
+      event.preventDefault()
+      toast.info("文件上传中，请等待上传完成后再提交")
+      return
+    }
+    void submitValues(event)
+  }
+
+  // 新建时按 defaultValue 预选关系字段（仅当默认记录出现在选项中）
+  const relationshipDefaults =
+    mode === "create" && !data
+      ? visibleFields.filter(
+          (field): field is RelationshipField =>
+            field.type === "relationship" && hasRelationshipDefault(field.defaultValue)
+        )
+      : []
 
   if (loading) {
     return <FormSkeleton fields={fields.length} />
   }
 
   return (
-    <FormProvider {...form}>
-      <form
-        id={externalFormId}
-        onSubmit={readOnly ? undefined : handleSubmit}
-        className="@container min-h-[240px] space-y-4 overflow-auto @lg:p-6 @sm:p-5 p-4"
-      >
-        {layout
-          ? renderLayout(
-              layout as LayoutField[],
-              visibleFields,
-              entity,
-              labelLayout,
-              readOnly,
-              data
-            )
-          : renderLinear(visibleFields, entity, labelLayout, readOnly, data)}
+    <EntityFormRuntimeContext.Provider value={runtime}>
+      <FormProvider {...form}>
+        {relationshipDefaults.map((field) => (
+          <RelationshipDefaultSeeder key={field.name} field={field} />
+        ))}
+        <form
+          id={externalFormId}
+          onSubmit={readOnly ? undefined : handleSubmit}
+          className="@container min-h-[240px] space-y-4 overflow-auto @lg:p-6 @sm:p-5 p-4"
+        >
+          {layout
+            ? renderLayout(
+                layout as LayoutField[],
+                visibleFields,
+                entity,
+                labelLayout,
+                readOnly,
+                data
+              )
+            : renderLinear(visibleFields, entity, labelLayout, readOnly, data)}
 
-        {/* 审计信息只读区 */}
-        {auditFields.length > 0 && data && <AuditInfo fields={auditFields} data={data} />}
+          {/* 审计信息只读区 */}
+          {auditFields.length > 0 && data && <AuditInfo fields={auditFields} data={data} />}
 
-        {/* 只读态、无更新权限或外置保存动作时不渲染表单底部保存按钮 */}
-        {showSubmitAction && !readOnly && onSubmit && (
-          <div className="flex justify-end pt-4">
-            <button
-              type="submit"
-              className="rounded-md bg-primary px-4 py-2 font-medium text-primary-foreground text-sm hover:bg-primary/90"
-            >
-              保存
-            </button>
-          </div>
-        )}
-      </form>
-    </FormProvider>
+          {/* 只读态、无更新权限或外置保存动作时不渲染表单底部保存按钮 */}
+          {showSubmitAction && !readOnly && onSubmit && (
+            <div className="flex justify-end pt-4">
+              <button
+                type="submit"
+                disabled={uploading}
+                className="rounded-md bg-primary px-4 py-2 font-medium text-primary-foreground text-sm hover:bg-primary/90 disabled:opacity-50"
+              >
+                {uploading ? "文件上传中…" : "保存"}
+              </button>
+            </div>
+          )}
+        </form>
+      </FormProvider>
+    </EntityFormRuntimeContext.Provider>
   )
+}
+
+function hasRelationshipDefault(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0
+  return (typeof value === "string" && value.length > 0) || typeof value === "number"
+}
+
+function relationshipDefaultIds(value: unknown): string[] {
+  const values = Array.isArray(value) ? value : [value]
+  return values.flatMap((item) =>
+    typeof item === "string" || typeof item === "number" ? [String(item)] : []
+  )
+}
+
+/**
+ * 关系字段默认值预选：选项含 stableId 时按 stableId 匹配默认值，否则按记录 ID 匹配；
+ * 仅当它出现在选项接口返回中（含 optionParams 限定，如只列可写）且字段仍为空时写入表单。
+ */
+function RelationshipDefaultSeeder({ field }: { field: RelationshipField }) {
+  const { getValues, setValue } = useFormContext()
+  const endpoint = `${entityRegistry.requireResource(field.relationTo).apiPath}/_options`
+  const defaultIds = relationshipDefaultIds(field.defaultValue)
+  const displayField = field.displayField ?? "name"
+  const { data: options } = useQuery({
+    queryKey: ["relationship-default", endpoint, displayField, field.optionParams ?? null],
+    queryFn: async () => {
+      const records = await backendApi.get<Record<string, unknown>[]>(
+        buildRelationOptionsUrl(endpoint, { limit: 100, extraParams: field.optionParams })
+      )
+      return records.map((record) => toRelationOption(record, displayField))
+    }
+  })
+  const defaultKey = defaultIds.join(",")
+
+  useEffect(() => {
+    if (!options) return
+    const current = getValues(field.name)
+    if (current != null && current !== "" && !(Array.isArray(current) && current.length === 0)) {
+      return
+    }
+    const ids = defaultKey.split(",")
+    const matches = options.filter((option) => ids.includes(option.stableId ?? option.id))
+    if (matches.length === 0) return
+    setValue(field.name, field.hasMany ? matches : matches[0], { shouldValidate: false })
+  }, [options, defaultKey, field.name, field.hasMany, getValues, setValue])
+
+  return null
 }
 
 /** 线性渲染所有字段 */

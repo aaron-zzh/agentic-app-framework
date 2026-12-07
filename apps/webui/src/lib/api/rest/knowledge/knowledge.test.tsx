@@ -45,7 +45,7 @@ const DOCUMENT: KnowledgeDocument = {
   status: 2,
   errorMessage: null,
   chunkCount: 4,
-  assetProfile: null,
+  managedBy: null,
   createTime: "2026-07-31T10:00:00",
   updateTime: "2026-07-31T10:01:00"
 }
@@ -84,17 +84,6 @@ describe("knowledgeApi", () => {
       "/knowledge-bases/12/documents?pageNo=1&fileCategory=DOCUMENT"
     )
     expect(backendApiMock.get).toHaveBeenNthCalledWith(3, "/knowledge-bases/12/documents")
-  })
-
-  it("原文件应以 blob 方式读取 content 端点并关闭自动错误提示", async () => {
-    const blob = new Blob(["glTF"])
-    backendClientMock.get.mockResolvedValue({ data: blob })
-
-    await expect(knowledgeApi.documentContent(12, 41)).resolves.toBe(blob)
-    expect(backendClientMock.get).toHaveBeenCalledWith("/knowledge-bases/12/documents/41/content", {
-      responseType: "blob",
-      showError: false
-    })
   })
 
   it("检索应发送授权多库 wire contract 并默认包含公共库", async () => {

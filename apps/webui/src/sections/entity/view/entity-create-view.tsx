@@ -10,6 +10,7 @@
 
 "use client"
 
+import { useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
 import { Suspense, useCallback } from "react"
 import { toast } from "sonner"
@@ -19,6 +20,7 @@ import { Card } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { FormView } from "@/features/entity-engine/components/form/FormView"
 import { useResolvedEntity } from "@/features/entity-engine/hooks/use-resolved-entity"
+import { runMutationEffect } from "@/features/entity-engine/lib/component-registry"
 import type { EntityDef } from "@/features/entity-engine/types"
 import { useCrudCreate } from "@/lib/api/rest/crud"
 import { paths } from "@/lib/constants/paths"
@@ -32,6 +34,7 @@ interface Props {
 export function EntityCreateView({ entity, presentation = "page" }: Props) {
   const scopeReadOnly = useOrgStore(selectScopeReadOnly)
   const router = useRouter()
+  const queryClient = useQueryClient()
   const resolvedEntity = useResolvedEntity(entity)
   const { mutate: create, isPending } = useCrudCreate(entity)
   const isDialog = presentation === "dialog"
@@ -45,8 +48,9 @@ export function EntityCreateView({ entity, presentation = "page" }: Props) {
 
   const handleSubmit = (values: Record<string, unknown>) => {
     create(values, {
-      onSuccess: () => {
+      onSuccess: (record) => {
         toast.success(`${entity.label}已创建`)
+        void runMutationEffect(entity.slug, { queryClient, operation: "create", result: record })
         if (isDialog) {
           router.back()
           return

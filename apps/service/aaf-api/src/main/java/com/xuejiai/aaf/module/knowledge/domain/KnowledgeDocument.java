@@ -3,12 +3,9 @@ package com.xuejiai.aaf.module.knowledge.domain;
 import java.util.UUID;
 
 import org.hibernate.annotations.Formula;
-import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.SQLDelete;
-import org.hibernate.type.SqlTypes;
 
 import com.xuejiai.aaf.common.model.BaseEntity;
-import com.xuejiai.aaf.framework.engine.knowledge.importer.ModelAssetProfile;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -102,13 +99,4 @@ public class KnowledgeDocument extends BaseEntity {
     /** 文档摘要：入库发布后由系统根据文档内容自动生成，只读；由入库管道通过 JDBC 写入，JPA 不插入、不更新。 */
     @Column(name = "summary", length = 500, insertable = false, updatable = false)
     private String summary;
-
-    /** 3D 资产概要：随代际发布由入库管道通过 JDBC 写入，JPA 不插入、不更新；非结构化文档为 null。 */
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(
-            name = "asset_profile",
-            columnDefinition = "jsonb",
-            insertable = false,
-            updatable = false)
-    private ModelAssetProfile assetProfile;
 }

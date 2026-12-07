@@ -75,31 +75,10 @@ export interface KnowledgeDocument {
   status: KnowledgeDocumentStatus
   errorMessage: string | null
   chunkCount: number
-  /** 3D 资产概要：仅 glb/gltf 解析成功后有值；旧数据、未解析或解析失败为 null。 */
-  assetProfile: ModelAssetProfile | null
+  /** 派生文档的维护方名称（如"资产管理"），知识库侧只读；非派生文档为 null。 */
+  managedBy: string | null
   createTime: string
   updateTime: string
-}
-
-/** 三维坐标 [x, y, z]。 */
-export type Vec3Tuple = [number, number, number]
-
-/** 3D 资产概要（AAF-131 #13109）：后端解析 glTF 生成，只供列表与预览展示。 */
-export interface ModelAssetProfile {
-  /** 文件格式：glb 或 gltf。 */
-  format: string
-  parts: number
-  materials: number
-  animations: number
-  expressions: number
-  bones: number
-  triangles: number
-  /** 模型根空间包围盒最小点；无网格时为 null。 */
-  bboxMin: Vec3Tuple | null
-  /** 模型根空间包围盒最大点；无网格时为 null。 */
-  bboxMax: Vec3Tuple | null
-  /** 动画名 → 被驱动的部件节点名（清洗后，模型内重名追加 #下标）。 */
-  animationDrivenParts: Record<string, string[]>
 }
 
 /** 知识库统计。 */

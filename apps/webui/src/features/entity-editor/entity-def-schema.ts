@@ -103,6 +103,13 @@ export const entityDefJsonSchema = {
         placeholder: { type: "string", description: "占位文本" },
         description: { type: "string", description: "字段描述" },
         visibleWhen: { type: "string", description: "条件可见性表达式" },
+        clearWhenHidden: {
+          type: "boolean",
+          description: "visibleWhen 为假时以 null 提交该字段"
+        },
+        defaultValue: {
+          description: "默认值；relationship 字段为目标记录 ID（如 stable_id），不在选项中时不预选"
+        },
         readOnlyWhen: { type: "string", description: "条件只读表达式" },
         requiredWhen: { type: "string", description: "条件必填表达式" },
         options: {
@@ -121,7 +128,20 @@ export const entityDefJsonSchema = {
         },
         multiple: { type: "boolean", description: "是否多选" },
         relationTo: { type: "string", description: "关联目标的受信任资源标识" },
-        writeKey: { type: "string", description: "引用对象写入 DTO 的字段名" },
+        writeKey: {
+          type: "string",
+          description: "写入 DTO 的字段名（relationship/recordReference 为关联 ID，upload 为 fileId）"
+        },
+        displayField: { type: "string", description: "关联目标用于展示的字段" },
+        excludeSelf: {
+          type: "boolean",
+          description: "relationship 编辑时从选项中去掉当前记录（自引用）"
+        },
+        optionParams: {
+          type: "object",
+          additionalProperties: { type: "string" },
+          description: "relationship 选项请求附加的查询参数（如 operation=UPDATE 只列可写记录）"
+        },
         idValueType: { type: "string", enum: ["number", "string"] },
         allowedEntitySlugs: { type: "array", items: { type: "string" } },
         excludeEntitySlugs: { type: "array", items: { type: "string" } },
@@ -130,7 +150,11 @@ export const entityDefJsonSchema = {
         min: { type: "number", description: "最小值" },
         max: { type: "number", description: "最大值" },
         accept: { type: "string", description: "上传文件类型" },
-        maxSize: { type: "number", description: "上传文件大小限制" }
+        maxSize: { type: "number", description: "上传文件大小限制（字节）" },
+        uploadEndpoint: {
+          type: "string",
+          description: "upload 专用上传端点（multipart）；指定时跳过 OSS 直传"
+        }
       }
     },
     EntityAction: {
@@ -179,6 +203,29 @@ export const entityDefJsonSchema = {
         searchableFields: { type: "array", items: { type: "string" } },
         filterableFields: { type: "array", items: { type: "string" } },
         filterFields: { type: "array", items: { type: "string" } },
+        quickFilters: {
+          type: "array",
+          description: "快捷筛选；无值操作符（如 isNull）的 values 为空数组",
+          items: {
+            type: "object",
+            required: ["label", "conditions"],
+            properties: {
+              label: { type: "string" },
+              conditions: {
+                type: "array",
+                items: {
+                  type: "object",
+                  required: ["field", "operator", "values"],
+                  properties: {
+                    field: { type: "string" },
+                    operator: { type: "string" },
+                    values: { type: "array", items: { type: "string" } }
+                  }
+                }
+              }
+            }
+          }
+        },
         inlineEdit: { type: "boolean" },
         batchActions: { type: "array", items: { type: "string" } },
         pageSize: { type: "number" },

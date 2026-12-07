@@ -14,6 +14,7 @@ import com.xuejiai.aaf.common.enums.knowledge.DocumentStatusEnum;
 import com.xuejiai.aaf.common.exception.GlobalErrorCode;
 import com.xuejiai.aaf.common.util.JsonUtils;
 import com.xuejiai.aaf.framework.engine.knowledge.pipeline.KnowledgePipelineService;
+import com.xuejiai.aaf.framework.engine.knowledge.pipeline.PipelineResult;
 import com.xuejiai.aaf.framework.engine.meta.runtime.TaskExecutionInProgressException;
 import com.xuejiai.aaf.framework.messaging.event.SysEventPublisher;
 import com.xuejiai.aaf.framework.org.OrgContext;
@@ -45,6 +46,7 @@ public class KnowledgeDocumentQueueService implements TaskHandler {
     private final PermissionExecutionService permissionExecutionService;
     private final KnowledgeDocumentExecutionLeaseService executionLeaseService;
     private final SysEventPublisher eventPublisher;
+    private final KnowledgeDerivedSourceRegistry derivedSourceRegistry;
 
     public String enqueue(KnowledgeDocument document) {
         var payload =
@@ -144,22 +146,39 @@ public class KnowledgeDocumentQueueService implements TaskHandler {
         if (DocumentStatusEnum.COMPLETED.getCode().equals(document.getStatus())) {
             return;
         }
+        var derivedSource = derivedSourceRegistry.find(document);
+        if (derivedSource.isPresent()) {
+            // 派生文档不持有存储文件，由提供者按来源键取当前内容
+            var provider = derivedSource.get();
+            var sourceKey = document.getSourceKey();
+            requireSuccess(
+                    pipelineService.processImported(
+                            document.getKnowledgeBaseId(),
+                            document.getId(),
+                            document.getTitle(),
+                            () -> provider.load(sourceKey),
+                            executionGuard));
+            return;
+        }
         if (document.getFilePath() == null || document.getFilePath().isBlank()) {
             throw new IllegalStateException("知识库文档缺少存储文件");
         }
         try (var input = fileStoragePort.openByKey(document.getFilePath())) {
-            var result =
+            requireSuccess(
                     pipelineService.process(
                             document.getKnowledgeBaseId(),
                             document.getId(),
                             input,
                             document.getTitle(),
-                            executionGuard);
-            if (!result.success()) {
-                throw new IllegalStateException("知识库文档处理失败: " + result.errorMessage());
-            }
+                            executionGuard));
         } catch (java.io.IOException failure) {
             throw new IllegalStateException("关闭知识库文档输入流失败", failure);
+        }
+    }
+
+    private static void requireSuccess(PipelineResult result) {
+        if (!result.success()) {
+            throw new IllegalStateException("知识库文档处理失败: " + result.errorMessage());
         }
     }
 

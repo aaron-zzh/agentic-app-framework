@@ -11,15 +11,18 @@
 
 "use client"
 
-import { useCallback, useId, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useRef, useState } from "react"
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import type { DataFieldDef, EntityDef } from "@/features/entity-engine/types"
 import type { CrudFilterFieldMeta } from "@/lib/api/rest/crud"
-import type { QuickFilter } from "@/lib/types/entity"
+import { useRelationshipPicker } from "@/lib/hooks/use-relationship-picker"
+import { entityRegistry } from "@/lib/modules/entity-registry"
+import type { QuickFilter, RelationshipField } from "@/lib/types/entity"
 import { buildDateRangeFilter } from "../../../lib/date-range-filter"
 import type { FilterCondition } from "./FilterBuilder"
 import { formatFilterValue } from "./filter-value-label"
+import { filterFieldKey } from "./relationship-filter"
 
 type InputPhase = "idle" | "selectField" | "inputValue"
 
@@ -55,6 +58,8 @@ export function SearchBar({ entity, filters, onChange, capabilities }: SearchBar
   const [phase, setPhase] = useState<InputPhase>("idle")
   const [selectedField, setSelectedField] = useState<DataFieldDef | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  // 关系筛选值 → 显示名（仅本次会话选择过的值；其余回退显示 ID）
+  const [relationLabels, setRelationLabels] = useState<Record<string, string>>({})
 
   const allFields = entity.fields.filter((f): f is DataFieldDef => "name" in f)
   const capabilityFields = new Set(
@@ -64,10 +69,13 @@ export function SearchBar({ entity, filters, onChange, capabilities }: SearchBar
   )
   const configuredFields = entity.listView.filterableFields
   const configuredFilterableFields = configuredFields?.length
-    ? allFields.filter((field) => configuredFields.includes(field.name))
+    ? allFields.filter(
+        (field) =>
+          configuredFields.includes(field.name) || configuredFields.includes(filterFieldKey(field))
+      )
     : allFields
   const filterableFields = configuredFilterableFields.filter((field) =>
-    capabilityFields.has(field.name)
+    capabilityFields.has(filterFieldKey(field))
   )
 
   const filteredFields = query
@@ -102,17 +110,19 @@ export function SearchBar({ entity, filters, onChange, capabilities }: SearchBar
   const handleConfirmValue = useCallback(
     (value: string) => {
       if (!selectedField || !value.trim()) return
+      const conditionField = filterFieldKey(selectedField)
       const operators = capabilities.find(
-        (capability) => capability.field === selectedField.name
+        (capability) => capability.field === conditionField
       )?.operators
-      const preferredOperator = selectedField.type === "select" ? "eq" : "contains"
+      const preferredOperator =
+        selectedField.type === "select" || selectedField.type === "relationship" ? "eq" : "contains"
       const operator =
         operators?.find((candidate) => candidate.value === preferredOperator)?.value ??
         operators?.find((candidate) => candidate.value === "eq")?.value ??
         operators?.[0]?.value
       if (!operator) return
 
-      onChange([...filters, { field: selectedField.name, operator, values: [value.trim()] }])
+      onChange([...filters, { field: conditionField, operator, values: [value.trim()] }])
       setSelectedField(null)
       setPhase("idle")
       setQuery("")
@@ -180,6 +190,8 @@ export function SearchBar({ entity, filters, onChange, capabilities }: SearchBar
     (e: React.KeyboardEvent) => {
       if (e.key === "Enter") {
         e.preventDefault()
+        // 关系字段只能从选项中选择，回车不把输入文本当作 ID
+        if (phase === "inputValue" && selectedField?.type === "relationship") return
         if (phase === "inputValue") {
           handleConfirmValue(query)
         } else {
@@ -194,7 +206,7 @@ export function SearchBar({ entity, filters, onChange, capabilities }: SearchBar
         onChange(filters.slice(0, -1))
       }
     },
-    [phase, query, filters, onChange, handleConfirmValue, handleSearchSubmit]
+    [phase, query, filters, onChange, handleConfirmValue, handleSearchSubmit, selectedField]
   )
 
   // select 类型字段的选项
@@ -211,7 +223,10 @@ export function SearchBar({ entity, filters, onChange, capabilities }: SearchBar
   }, [])
   const suggestionOpen =
     phase === "selectField" ||
-    (phase === "inputValue" && (selectOptions !== null || selectedField?.type === "date"))
+    (phase === "inputValue" &&
+      (selectOptions !== null ||
+        selectedField?.type === "date" ||
+        selectedField?.type === "relationship"))
 
   return (
     <Popover
@@ -250,7 +265,7 @@ export function SearchBar({ entity, filters, onChange, capabilities }: SearchBar
 
           {/* 已选单条件 tag */}
           {visibleFilters.map(({ filter, index }) => {
-            const fieldDef = allFields.find((field) => field.name === filter.field)
+            const fieldDef = allFields.find((field) => filterFieldKey(field) === filter.field)
             const label = filter.field === "__search" ? "关键词" : (fieldDef?.label ?? filter.field)
             // select 字段显示 option label 而非原始 value
             const valueLabel = filter.values
@@ -260,7 +275,9 @@ export function SearchBar({ entity, filters, onChange, capabilities }: SearchBar
                       fieldDef as unknown as { options?: { value: string; label: string }[] }
                     ).options?.find((option) => option.value === value)?.label ??
                     formatFilterValue(value))
-                  : formatFilterValue(value)
+                  : fieldDef?.type === "relationship"
+                    ? (relationLabels[`${filter.field}:${value}`] ?? formatFilterValue(value))
+                    : formatFilterValue(value)
               )
               .join(filter.operator === "between" ? " 至 " : "、")
             const operatorLabel = OPERATOR_LABELS[filter.operator] ?? filter.operator
@@ -394,6 +411,19 @@ export function SearchBar({ entity, filters, onChange, capabilities }: SearchBar
               ))}
             </ul>
           )}
+          {phase === "inputValue" && selectedField?.type === "relationship" && (
+            <RelationOptionList
+              field={selectedField}
+              query={query}
+              onSelect={(id, label) => {
+                setRelationLabels((previous) => ({
+                  ...previous,
+                  [`${filterFieldKey(selectedField)}:${id}`]: label
+                }))
+                handleConfirmValue(id)
+              }}
+            />
+          )}
           {phase === "inputValue" && selectedField?.type === "date" && (
             <DateRangePopover onConfirm={handleConfirmDateRange} onCancel={closeSuggestions} />
           )}
@@ -409,6 +439,52 @@ function isSameFilterCondition(left: FilterCondition, right: FilterCondition): b
     left.operator === right.operator &&
     left.values.length === right.values.length &&
     left.values.every((value, index) => value === right.values[index])
+  )
+}
+
+/** 关系字段筛选选项：按输入文本搜索目标资源选项接口。 */
+function RelationOptionList({
+  field,
+  query,
+  onSelect
+}: {
+  field: RelationshipField
+  query: string
+  onSelect: (id: string, label: string) => void
+}) {
+  const target = entityRegistry.requireResource(field.relationTo)
+  const { setQuery, displayOptions, loading } = useRelationshipPicker(
+    `${target.apiPath}/_options`,
+    field.displayField,
+    field.optionParams
+  )
+
+  useEffect(() => {
+    setQuery(query)
+  }, [query, setQuery])
+
+  if (displayOptions.length === 0) {
+    return (
+      <p className="px-3 py-2 text-muted-foreground text-sm">
+        {loading ? "搜索中…" : "无匹配记录"}
+      </p>
+    )
+  }
+
+  return (
+    <ul className="max-h-48 overflow-auto p-1">
+      {displayOptions.map((option) => (
+        <li key={option.id}>
+          <button
+            type="button"
+            className="w-full rounded px-3 py-1.5 text-left text-sm hover:bg-muted"
+            onClick={() => onSelect(option.id, option.label)}
+          >
+            {option.label}
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 }
 

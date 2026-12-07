@@ -39,6 +39,10 @@ public interface KnowledgeDocumentRepository extends CrudEntityRepository<Knowle
     List<KnowledgeDocument> findByKnowledgeBaseIdAndSourceKeyStartingWithAndDeletedFalse(
             Long knowledgeBaseId, String sourceKeyPrefix);
 
+    /** 跨知识库按来源类型与来源键前缀查询；调用方按需在忽略组织过滤下调用（配合 v20 来源键前缀索引）。 */
+    List<KnowledgeDocument> findBySourceTypeAndSourceKeyStartingWithAndDeletedFalse(
+            String sourceType, String sourceKeyPrefix);
+
     @Query(
             "SELECT COALESCE(SUM(d.fileSize), 0) FROM KnowledgeDocument d WHERE d.knowledgeBaseId = :knowledgeBaseId AND d.deleted = false")
     long sumFileSizeByKnowledgeBaseId(Long knowledgeBaseId);

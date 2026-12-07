@@ -53,7 +53,7 @@ class TrustedKnowledgePublishTest {
                         null,
                         mock(OntologyEvolutionService.class));
 
-        var receipt = store.publish(run, null);
+        var receipt = store.publish(run);
 
         assertThat(receipt.chunkCount()).isEqualTo(2);
         assertThat(receipt.factCount()).isEqualTo(1);
@@ -97,7 +97,7 @@ class TrustedKnowledgePublishTest {
                         null,
                         mock(OntologyEvolutionService.class));
 
-        var receipt = store.publish(run, null);
+        var receipt = store.publish(run);
 
         assertThat(receipt.chunkCount()).isEqualTo(2);
         assertThat(statements).noneMatch(sql -> sql.contains("SET active_run_id"));

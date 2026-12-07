@@ -71,6 +71,11 @@ vi.mock("@/lib/api/rest/crud", () => ({
   useCrudCreate: () => ({ isPending: false, mutate: mockMutate })
 }))
 
+vi.mock("@tanstack/react-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-query")>()),
+  useQueryClient: () => ({})
+}))
+
 import type { EntityDef } from "@/features/entity-engine/types"
 import { EntityCreateView } from "./entity-create-view"
 

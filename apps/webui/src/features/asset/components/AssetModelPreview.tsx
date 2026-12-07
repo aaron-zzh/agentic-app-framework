@@ -1,13 +1,16 @@
 /**
- * 3D 资产预览对话框（AAF-131 #13105、#13109）：经原文件接口鉴权加载模型，交给共享 ModelViewer 渲染。
+ * 共享 3D 资产预览主体（AAF-133 #13312，由 AAF-131 AssetPreviewDialog 拆出）：画布 + 控制面板。
  *
  * 支持旋转缩放、播放模型自带动画、切换表情、点选部件查看部件名与材质。
  * 动画、表情、部件与材质列表全部取自已加载模型；驱动关系取自资产概要 `animationDrivenParts`，
  * 前端不重复推导，概要为 null 时不显示。交互状态只在本组件内，不进全局 store。
- * 依赖 three，引入方需以 `next/dynamic`（ssr: false）加载。
+ *
+ * 数据源由调用方注入：资产后台传 `useAssetModelFile` 的结果，知识库侧传知识库侧文件查询的结果。
+ * 切换模型时以 `key` 重挂载以重置交互状态。依赖 three，引入方需以 `next/dynamic`（ssr: false）加载。
  *
  * @example
- * <AssetPreviewDialog knowledgeBaseId={id} document={doc} onOpenChange={(open) => !open && close()} />
+ * const file = useAssetModelFile(asset.id)
+ * <AssetModelPreview key={asset.id} file={file} drivenParts={asset.profile?.animationDrivenParts ?? null} />
  *
  * @author AaronZZH & Kiro
  */
@@ -18,13 +21,6 @@ import { useState } from "react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle
-} from "@/components/ui/dialog"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
@@ -32,14 +28,23 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { type ModelAnimationState, ModelViewer } from "@/features/scene3d/viewer/ModelViewer"
 import type { ModelInfo } from "@/features/scene3d/viewer/model-binding"
 import { useModelBlobUrl } from "@/features/scene3d/viewer/use-model-blob-url"
-import { useKnowledgeDocumentContent } from "@/lib/api/rest/knowledge/knowledge"
-import type { KnowledgeDocument } from "@/lib/types/knowledge"
+import { cn } from "@/lib/utils/cn"
 
-interface AssetPreviewDialogProps {
-  knowledgeBaseId: string
-  /** 预览的文档；null 时对话框关闭 */
-  document: KnowledgeDocument | null
-  onOpenChange: (open: boolean) => void
+/** 模型文件来源：调用方以 TanStack Query 获取的查询结果。 */
+export interface AssetModelFileSource {
+  data: Blob | undefined
+  isError: boolean
+  /** 提供时加载失败提示显示"重试" */
+  refetch?: () => unknown
+}
+
+export interface AssetModelPreviewProps {
+  file: AssetModelFileSource
+  /** 资产概要中的动画 → 受驱动部件名；概要为 null 时不显示驱动关系 */
+  drivenParts: Record<string, string[]> | null
+  /** 加载失败时的说明文案 */
+  errorDescription?: string
+  className?: string
 }
 
 function ModelControls({
@@ -53,7 +58,6 @@ function ModelControls({
   onSelect
 }: {
   info: ModelInfo
-  /** 资产概要中的动画 → 受驱动部件名；概要为 null 时不显示驱动关系 */
   drivenParts: Record<string, string[]> | null
   animation: ModelAnimationState | null
   expression: string | null
@@ -200,31 +204,37 @@ function ModelControls({
   )
 }
 
-function AssetPreviewBody({
-  knowledgeBaseId,
-  document
-}: {
-  knowledgeBaseId: string
-  document: KnowledgeDocument
-}) {
-  const { data: blob, isError } = useKnowledgeDocumentContent(knowledgeBaseId, document.id)
-  const url = useModelBlobUrl(blob)
+export function AssetModelPreview({
+  file,
+  drivenParts,
+  errorDescription = "无法读取模型文件，请稍后重试",
+  className
+}: AssetModelPreviewProps) {
+  const url = useModelBlobUrl(file.data)
   const [info, setInfo] = useState<ModelInfo | null>(null)
   const [animation, setAnimation] = useState<ModelAnimationState | null>(null)
   const [expression, setExpression] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
 
-  if (isError) {
+  if (file.isError) {
+    const { refetch } = file
     return (
       <Alert variant="destructive">
         <AlertTitle>模型加载失败</AlertTitle>
-        <AlertDescription>无法读取原文件，请确认有该知识库的读权限后重试</AlertDescription>
+        <AlertDescription>
+          {errorDescription}
+          {refetch ? (
+            <Button variant="outline" size="xs" className="mt-2" onClick={() => void refetch()}>
+              重试
+            </Button>
+          ) : null}
+        </AlertDescription>
       </Alert>
     )
   }
 
   return (
-    <div className="grid h-[70vh] min-h-0 gap-4 md:grid-cols-[1fr_16rem]">
+    <div className={cn("grid h-[70vh] min-h-0 gap-4 md:grid-cols-[1fr_16rem]", className)}>
       <div className="min-h-0 overflow-hidden rounded-xl border bg-muted/30">
         {url ? (
           <ModelViewer
@@ -242,7 +252,7 @@ function AssetPreviewBody({
       {info ? (
         <ModelControls
           info={info}
-          drivenParts={document.assetProfile?.animationDrivenParts ?? null}
+          drivenParts={drivenParts}
           animation={animation}
           expression={expression}
           selected={selected}
@@ -256,29 +266,5 @@ function AssetPreviewBody({
         <Skeleton className="h-full" />
       )}
     </div>
-  )
-}
-
-export function AssetPreviewDialog({
-  knowledgeBaseId,
-  document,
-  onOpenChange
-}: AssetPreviewDialogProps) {
-  return (
-    <Dialog open={document !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-5xl">
-        <DialogHeader>
-          <DialogTitle>{document?.title ?? "3D 资产预览"}</DialogTitle>
-          <DialogDescription>拖动旋转、滚轮缩放；点击模型或部件列表查看部件材质</DialogDescription>
-        </DialogHeader>
-        {document ? (
-          <AssetPreviewBody
-            key={document.id}
-            knowledgeBaseId={knowledgeBaseId}
-            document={document}
-          />
-        ) : null}
-      </DialogContent>
-    </Dialog>
   )
 }

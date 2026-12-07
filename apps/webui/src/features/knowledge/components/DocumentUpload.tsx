@@ -1,5 +1,8 @@
 /**
  * 文档上传组件——拖拽 + 点击上传，支持进度展示
+ *
+ * 3D 模型（GLB、glTF）由资产管理维护（AAF-133 #13313）：选择或拖入时该项直接失败并引导到资产管理，不发请求；
+ * 服务端同样拒收，失败原因原样展示。有资产管理查看权限时"资产管理"渲染为链接。
  * @author AaronZZH & Kiro
  */
 
@@ -7,6 +10,7 @@
 
 import { useQueryClient } from "@tanstack/react-query"
 import { CheckCircle, Loader2, Upload, XCircle } from "lucide-react"
+import Link from "next/link"
 import { useCallback, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
@@ -14,45 +18,27 @@ import {
   invalidateKnowledgeDocumentQueries,
   knowledgeApi
 } from "@/lib/api/rest/knowledge/knowledge"
+import { useEntityAccess } from "@/lib/api/rest/user/permission"
+import { paths } from "@/lib/constants/paths"
 import { cn } from "@/lib/utils/cn"
 import { MODEL_3D_FILE_TYPES } from "../document-status"
 
-const SUPPORTED_EXTENSIONS = new Set([
-  "pdf",
-  "docx",
-  "md",
-  "markdown",
-  "html",
-  "htm",
-  "txt",
-  "glb",
-  "gltf"
-])
+const SUPPORTED_EXTENSIONS = new Set(["pdf", "docx", "md", "markdown", "html", "htm", "txt"])
 const ACCEPT = Array.from(SUPPORTED_EXTENSIONS, (extension) => `.${extension}`).join(",")
 
-/** 3D 模型上限，与后端 aaf.knowledge.model-max-size-bytes 默认值一致；后端仍会校验。 */
-const MODEL_MAX_BYTES = 50 * 1024 * 1024
+/** 资产管理实体 slug，与 EntityDef asset-model 一致。 */
+const ASSET_MODEL_SLUG = "asset-model"
+const MODEL_UPLOAD_REJECTED = "3D 模型请在资产管理中上传"
 
 function fileExtension(file: File): string | undefined {
   return file.name.split(".").pop()?.toLowerCase()
 }
 
-function isSupportedDocument(file: File): boolean {
-  const extension = fileExtension(file)
-  return extension !== undefined && SUPPORTED_EXTENSIONS.has(extension)
-}
-
 /** 上传前的本地校验，返回失败原因；通过返回 null。 */
 function validateFile(file: File): string | null {
-  if (!isSupportedDocument(file)) return "不支持的文件格式"
   const extension = fileExtension(file)
-  if (
-    extension !== undefined &&
-    MODEL_3D_FILE_TYPES.has(extension) &&
-    file.size > MODEL_MAX_BYTES
-  ) {
-    return "3D 模型最大 50 MB"
-  }
+  if (extension !== undefined && MODEL_3D_FILE_TYPES.has(extension)) return MODEL_UPLOAD_REJECTED
+  if (extension === undefined || !SUPPORTED_EXTENSIONS.has(extension)) return "不支持的文件格式"
   return null
 }
 
@@ -62,10 +48,23 @@ interface UploadItem {
   progress: number
   status: "uploading" | "completed" | "failed"
   error?: string
+  /** 3D 模型被拒，失败原因旁给资产管理入口 */
+  isModel?: boolean
 }
 
 interface DocumentUploadProps {
   knowledgeBaseId: string
+}
+
+/** "资产管理"入口：有资产查看权限时为链接，否则为纯文本。 */
+function AssetManagementEntry({ canView }: { canView: boolean }) {
+  return canView ? (
+    <Link href={paths.workspace.module(ASSET_MODEL_SLUG)} className="text-primary underline">
+      资产管理
+    </Link>
+  ) : (
+    <span>资产管理</span>
+  )
 }
 
 export function DocumentUpload({ knowledgeBaseId }: DocumentUploadProps) {
@@ -73,6 +72,8 @@ export function DocumentUpload({ knowledgeBaseId }: DocumentUploadProps) {
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const qc = useQueryClient()
+  const { data: assetAccess } = useEntityAccess(ASSET_MODEL_SLUG)
+  const canViewAssets = assetAccess?.read === true
 
   const uploadFile = useCallback(
     async (file: File) => {
@@ -86,7 +87,8 @@ export function DocumentUpload({ knowledgeBaseId }: DocumentUploadProps) {
             name: file.name,
             progress: 0,
             status: "failed",
-            error: invalidReason
+            error: invalidReason,
+            isModel: invalidReason === MODEL_UPLOAD_REJECTED
           }
         ])
         return
@@ -157,11 +159,11 @@ export function DocumentUpload({ knowledgeBaseId }: DocumentUploadProps) {
       >
         <Upload className="mb-2 size-8 text-muted-foreground" />
         <p className="font-medium text-sm">拖拽文件到此处，或点击选择</p>
-        <p className="text-muted-foreground text-xs">支持 PDF、Word（DOCX）、Markdown、HTML、TXT</p>
-        <p className="text-muted-foreground text-xs">
-          3D 模型（GLB、glTF）仅支持直接上传，最大 50 MB
-        </p>
       </div>
+      <p className="text-center text-muted-foreground text-xs">
+        支持 PDF、Word、Markdown、HTML、TXT。3D 模型请在「
+        <AssetManagementEntry canView={canViewAssets} />」中上传
+      </p>
       <input
         ref={inputRef}
         type="file"
@@ -182,7 +184,16 @@ export function DocumentUpload({ knowledgeBaseId }: DocumentUploadProps) {
                 {item.status === "uploading" && (
                   <Progress value={item.progress} className="mt-1 h-1.5" />
                 )}
-                {item.error && <p className="text-destructive text-xs">{item.error}</p>}
+                {item.error && (
+                  <p className="text-destructive text-xs">
+                    {item.error}
+                    {item.isModel ? (
+                      <>
+                        ，前往 <AssetManagementEntry canView={canViewAssets} />
+                      </>
+                    ) : null}
+                  </p>
+                )}
               </div>
               <Badge
                 variant={

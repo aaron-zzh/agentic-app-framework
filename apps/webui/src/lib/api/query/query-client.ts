@@ -5,7 +5,9 @@ import { ApiError } from "../errors"
 export function createQueryClient(): QueryClient {
   return new QueryClient({
     queryCache: new QueryCache({
-      onError: (error: unknown) => {
+      onError: (error: unknown, query) => {
+        // 查询声明 meta.handlesForbidden 时由调用方就地展示 403，不跳转
+        if (query.meta?.handlesForbidden === true) return
         if (error instanceof ApiError && error.code === 403) {
           toast.error("权限不足，无法访问该资源")
           if (typeof window !== "undefined") {

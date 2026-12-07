@@ -30,6 +30,7 @@ public class KnowledgeDocumentReferenceService
                 KnowledgeDocumentReferencePageDTO> {
 
     private final KnowledgeDocumentRepository repository;
+    private final KnowledgeDerivedSourceRegistry derivedSourceRegistry;
 
     @Override
     protected KnowledgeDocumentRepository getRepository() {
@@ -57,7 +58,7 @@ public class KnowledgeDocumentReferenceService
                 entity.getStatus(),
                 entity.getErrorMessage(),
                 entity.getChunkCount(),
-                entity.getAssetProfile(),
+                derivedSourceRegistry.managedBy(entity),
                 entity.getCreateTime(),
                 entity.getUpdateTime());
     }

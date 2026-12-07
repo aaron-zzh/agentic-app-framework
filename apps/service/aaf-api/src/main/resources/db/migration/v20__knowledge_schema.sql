@@ -92,7 +92,6 @@ CREATE TABLE ai_knowledge_document (
     error_message      VARCHAR(2000),
     chunk_count        INTEGER DEFAULT 0,
     summary            VARCHAR(500),
-    asset_profile      JSONB,
     create_by          BIGINT,
     create_by_type     VARCHAR(16),
     create_time        TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -110,11 +109,14 @@ CREATE TABLE ai_knowledge_document (
 );
 COMMENT ON TABLE ai_knowledge_document IS '知识库文档';
 COMMENT ON COLUMN ai_knowledge_document.summary IS '文档摘要：入库发布后由系统根据文档内容自动生成，只读，用于汇总知识库涵盖主题';
-COMMENT ON COLUMN ai_knowledge_document.asset_profile IS '3D 资产概要（部件/材质/动画数等）：结构化导入器产出，随代际发布写入，只供列表与预览展示，非结构化文档为空';
 CREATE INDEX idx_ai_knowledge_document_base_v20
     ON ai_knowledge_document (knowledge_base_id);
 CREATE UNIQUE INDEX uk_ai_knowledge_document_source_v20
     ON ai_knowledge_document (knowledge_base_id, source_type, source_key)
+    WHERE deleted = FALSE AND source_key IS NOT NULL;
+-- 跨知识库按来源键前缀查询派生文档（AAF-133）：text_pattern_ops 使 LIKE 'prefix%' 走索引
+CREATE INDEX idx_ai_knowledge_document_source_key_v20
+    ON ai_knowledge_document (source_type, source_key text_pattern_ops)
     WHERE deleted = FALSE AND source_key IS NOT NULL;
 
 -- ============================================================

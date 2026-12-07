@@ -94,10 +94,16 @@ function buildBaseSchema(field: DataFieldDef): z.ZodTypeAny {
     case "relationship": {
       const relationId = z.union([z.string(), z.number()])
       const relationValue = z.union([relationId, z.object({ id: relationId }).passthrough()])
-      return field.hasMany ? z.array(relationValue) : relationValue
+      // 未关联时服务端返回 null，清空后同样以 null 提交
+      return field.hasMany ? z.array(relationValue).nullable() : relationValue.nullable()
     }
-    case "upload":
-      return field.multiple ? z.array(z.string()) : z.string()
+    case "upload": {
+      if (!field.writeKey) return field.multiple ? z.array(z.string()) : z.string()
+      // writeKey 模式：值为上传结果对象（含 fileId）或已有 fileId；空串表示未选择
+      const fileId = z.union([z.number(), z.string()])
+      const fileValue = z.union([fileId, z.object({ fileId }).passthrough()])
+      return field.multiple ? z.array(fileValue).nullable() : fileValue.nullable()
+    }
     default:
       return z.unknown()
   }

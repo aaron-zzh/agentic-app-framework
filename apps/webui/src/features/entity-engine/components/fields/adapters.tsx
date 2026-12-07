@@ -5,12 +5,13 @@
 
 "use client"
 
+import { useMemo } from "react"
+
 import {
   FieldCascader,
   FieldMoney,
   FieldQuantity,
   FieldSignature,
-  FieldUpload,
   RelationshipPicker,
   RichTextEditor,
   Subtable
@@ -31,9 +32,9 @@ import type {
   RecordReferenceField,
   RelationshipField,
   SignatureField,
-  SubtableField,
-  UploadField
+  SubtableField
 } from "../../types"
+import { useEntityFormRuntime } from "../form/form-runtime-context"
 
 type RelationshipValue = {
   id: string | number
@@ -53,6 +54,9 @@ function isRelationshipValue(value: unknown): value is RelationshipValue {
 /** 关联字段适配器 */
 export function RelationshipInput({ name, value, onChange, error, disabled, field }: FieldProps) {
   const rel = field as RelationshipField
+  const runtime = useEntityFormRuntime()
+  const selfId = rel.excludeSelf ? runtime?.recordId : undefined
+  const excludeIds = useMemo(() => (selfId ? [selfId] : undefined), [selfId])
   const target = entityRegistry.requireResource(rel.relationTo)
   const targetDefinition = entityRegistry.getByResource(rel.relationTo)
   const relationValues = Array.isArray(value) ? value : value == null || value === "" ? [] : [value]
@@ -88,6 +92,9 @@ export function RelationshipInput({ name, value, onChange, error, disabled, fiel
         displayField={rel.displayField}
         searchEndpoint={`${target.apiPath}/_options`}
         selectedOptions={selectedOptions}
+        excludeIds={excludeIds}
+        clearable={!rel.hasMany && !rel.required}
+        optionParams={rel.optionParams}
       />
     </div>
   )
@@ -144,27 +151,6 @@ export function RichTextInput({ name, value, onChange, disabled, field }: FieldP
         disabled={disabled}
       />
     </div>
-  )
-}
-
-/** 文件上传适配器 */
-export function UploadInput({
-  name,
-  value: _value,
-  onChange: _onChange,
-  disabled,
-  field
-}: FieldProps) {
-  const uploadField = field as UploadField
-  return (
-    <FieldUpload
-      name={name}
-      label={field.label}
-      accept={uploadField.accept}
-      maxSize={uploadField.maxSize ? uploadField.maxSize / (1024 * 1024) : undefined}
-      multiple={uploadField.multiple}
-      disabled={disabled}
-    />
   )
 }
 

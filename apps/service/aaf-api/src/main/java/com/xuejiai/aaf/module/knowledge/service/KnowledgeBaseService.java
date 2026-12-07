@@ -2,7 +2,6 @@ package com.xuejiai.aaf.module.knowledge.service;
 
 import static com.xuejiai.aaf.common.exception.ExceptionUtil.exception;
 
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +27,7 @@ import com.xuejiai.aaf.common.model.PageParam;
 import com.xuejiai.aaf.common.model.PageResult;
 import com.xuejiai.aaf.framework.crud.BaseCrudService;
 import com.xuejiai.aaf.framework.crud.definition.CrudOperation;
+import com.xuejiai.aaf.framework.crud.dto.ResourceRefDTO;
 import com.xuejiai.aaf.framework.crud.enforcement.AccessMode;
 import com.xuejiai.aaf.framework.engine.knowledge.KnowledgeVectorService;
 import com.xuejiai.aaf.framework.engine.knowledge.embedding.EmbeddingProperties;
@@ -76,7 +76,6 @@ import com.xuejiai.aaf.module.knowledge.vo.KnowledgeSearchResponseVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeSearchResponseVO.CommunityVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeSearchResponseVO.SearchResultItemVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeSearchResponseVO.SourceVO;
-import com.xuejiai.aaf.module.system.file.api.FileStoragePort;
 
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
@@ -137,7 +136,7 @@ public class KnowledgeBaseService
     private final DocumentReferenceApi documentReferenceApi;
     private final DocumentVersionApi documentVersionApi;
     private final DocumentSourceApi documentSourceApi;
-    private final FileStoragePort fileStoragePort;
+    private final KnowledgeDerivedSourceRegistry derivedSourceRegistry;
 
     @Override
     protected KnowledgeBaseRepository getRepository() {
@@ -297,6 +296,37 @@ public class KnowledgeBaseService
         return List.of("name");
     }
 
+    /** 选项附带 stable_id，供关系字段按 {@code defaultValue}（stable_id）预选。 */
+    @Override
+    protected ResourceRefDTO toOption(KnowledgeBase entity) {
+        var option = super.toOption(entity);
+        return entity.getStableId() == null
+                ? option
+                : option.withStableId(entity.getStableId().toString());
+    }
+
+    /**
+     * 只列当前操作者可写（UPDATE）的知识库选项，供关系字段 {@code optionParams: {"operation":"UPDATE"}} 使用。
+     *
+     * <p>先按标准选项范围取至多 100 项，再逐项按 UPDATE 对象授权过滤后截断到 limit；不扩大可见范围，搜索命中超过 100 项时可能少返回。
+     */
+    public List<ResourceRefDTO> writableOptions(String keyword, Integer limit) {
+        var safeLimit = limit == null ? 20 : Math.max(1, Math.min(limit, 100));
+        return options(keyword, 100).stream()
+                .filter(option -> isWritable(option.id()))
+                .limit(safeLimit)
+                .toList();
+    }
+
+    private boolean isWritable(Long id) {
+        try {
+            requireWritableKnowledgeBase(id);
+            return true;
+        } catch (BusinessException denied) {
+            return false;
+        }
+    }
+
     /** 后台运维分页；绕过个人与记录范围，但始终保留租户范围。 */
     public PageResult<KnowledgeBaseMaintenanceVO> pageMaintenance(
             KnowledgeBaseMaintenancePageDTO request) {
@@ -430,31 +460,6 @@ public class KnowledgeBaseService
                 page.getContent().stream().map(this::toDocumentVO).toList(),
                 page.getTotalElements());
     }
-
-    /**
-     * 打开知识库内 glTF 模型文档的原文件，按知识库读权限校验；只开放 glb、gltf，其余类型拒绝。
-     *
-     * <p>调用方负责关闭返回的输入流（交给响应体流式写出）。
-     */
-    public DocumentContent openModelContent(Long id, Long documentId) {
-        requireEntity(id, CrudOperation.GET, AccessMode.DEFAULT);
-        var document = requireDocument(id, documentId);
-        var contentType =
-                KnowledgeFileCategory.modelContentType(document.getFileType())
-                        .orElseThrow(() -> exception(GlobalErrorCode.BAD_REQUEST));
-        if (document.getFilePath() == null || document.getFilePath().isBlank()) {
-            throw exception(GlobalErrorCode.NOT_FOUND);
-        }
-        return new DocumentContent(
-                fileStoragePort.openByKey(document.getFilePath()),
-                contentType,
-                document.getFileSize(),
-                document.getTitle());
-    }
-
-    /** 文档原文件流及其响应元数据。 */
-    public record DocumentContent(
-            InputStream input, String contentType, Long size, String filename) {}
 
     public KnowledgeSearchResponseVO search(KnowledgeSearchDTO request) {
         var channelWeights =
@@ -664,36 +669,53 @@ public class KnowledgeBaseService
                 chunks, truthStore.countDocumentChunks(documentId, document.getActiveRunId()));
     }
 
-    /** 启用/停用分块：停用后不参与检索，仅由其证据支撑的事实从图谱移除。 */
+    /** 启用/停用分块：停用后不参与检索，仅由其证据支撑的事实从图谱移除。派生文档由维护方维护，拒绝。 */
     public void setChunkEnabled(Long id, Long documentId, UUID chunkId, boolean enabled) {
         requireEntity(id, CrudOperation.UPDATE, AccessMode.DEFAULT);
-        requireDocument(id, documentId);
+        derivedSourceRegistry.requireNotDerived(requireDocument(id, documentId));
         if (!truthStore.setChunkEnabled(documentId, chunkId, enabled)) {
             throw exception(GlobalErrorCode.NOT_FOUND);
         }
     }
 
+    /** 删除知识库文档；派生文档由维护方经派生文档接口撤回，这里拒绝。 */
     @Transactional
     public void deleteDocument(Long id, Long documentId) {
         requireEntity(id, CrudOperation.UPDATE, AccessMode.DEFAULT);
-        revokeAndDeleteDocument(id, documentId);
-    }
-
-    private void revokeAndDeleteDocument(Long knowledgeBaseId, Long documentId) {
+        derivedSourceRegistry.requireNotDerived(requireDocument(id, documentId));
         try {
-            executionLeaseService.execute(
-                    documentId,
-                    guard -> {
-                        var document = requireDocument(knowledgeBaseId, documentId);
-                        guard.run();
-                        pipelineService.revokeDocument(documentId);
-                        guard.run();
-                        knowledgeDocumentRepository.delete(document);
-                        enqueueCleanupAfterCommit(document);
-                    });
+            revokeAndDeleteDocument(id, documentId);
         } catch (TaskExecutionInProgressException inProgress) {
             throw documentProcessingConflict(inProgress);
         }
+    }
+
+    /**
+     * 在执行租约内撤回并软删文档，提交后入队清理；文档正在处理时抛 {@link TaskExecutionInProgressException}，由调用方转换。
+     *
+     * <p>调用方负责知识库权限校验；包内供派生文档接口复用。
+     */
+    void revokeAndDeleteDocument(Long knowledgeBaseId, Long documentId) {
+        executionLeaseService.execute(
+                documentId,
+                guard -> {
+                    var document = requireDocument(knowledgeBaseId, documentId);
+                    guard.run();
+                    pipelineService.revokeDocument(documentId);
+                    guard.run();
+                    knowledgeDocumentRepository.delete(document);
+                    enqueueCleanupAfterCommit(document);
+                });
+    }
+
+    /** 校验当前操作者对知识库有写权限（UPDATE，默认访问模式）并返回知识库；包内供派生文档接口使用。 */
+    KnowledgeBase requireWritableKnowledgeBase(Long id) {
+        return requireEntity(id, CrudOperation.UPDATE, AccessMode.DEFAULT);
+    }
+
+    /** 校验当前操作者对知识库有读权限并返回知识库；包内供派生文档接口使用。 */
+    KnowledgeBase requireReadableKnowledgeBase(Long id) {
+        return requireEntity(id);
     }
 
     @Transactional
@@ -713,6 +735,10 @@ public class KnowledgeBaseService
                     documentId,
                     guard -> {
                         var document = requireDocument(id, documentId);
+                        if (accessMode == AccessMode.DEFAULT) {
+                            // 派生文档由维护方以新修订重建；运维模式保留重试
+                            derivedSourceRegistry.requireNotDerived(document);
+                        }
                         if (!DocumentStatusEnum.FAILED.getCode().equals(document.getStatus())) {
                             throw exception(GlobalErrorCode.BAD_REQUEST);
                         }
@@ -807,13 +833,17 @@ public class KnowledgeBaseService
                 skipped.add(new SkippedDocumentVO(document.id(), skipReason));
                 continue;
             }
-            knowledgeDocumentRepository
-                    .findByKnowledgeBaseIdAndSourceKeyStartingWithAndDeletedFalse(
-                            knowledgeBase.getId(), librarySourceKeyPrefix(document.id()))
-                    .forEach(
-                            previous ->
-                                    revokeAndDeleteDocument(
-                                            knowledgeBase.getId(), previous.getId()));
+            try {
+                knowledgeDocumentRepository
+                        .findByKnowledgeBaseIdAndSourceKeyStartingWithAndDeletedFalse(
+                                knowledgeBase.getId(), librarySourceKeyPrefix(document.id()))
+                        .forEach(
+                                previous ->
+                                        revokeAndDeleteDocument(
+                                                knowledgeBase.getId(), previous.getId()));
+            } catch (TaskExecutionInProgressException inProgress) {
+                throw documentProcessingConflict(inProgress);
+            }
             var plainText = "PLAIN_TEXT".equals(version.format());
             var saved =
                     uploadService.uploadResource(
@@ -1026,7 +1056,7 @@ public class KnowledgeBaseService
                 entity.getStatus(),
                 entity.getErrorMessage(),
                 entity.getChunkCount(),
-                entity.getAssetProfile(),
+                derivedSourceRegistry.managedBy(entity),
                 entity.getCreateTime(),
                 entity.getUpdateTime());
     }

@@ -39,6 +39,8 @@ import tools.jackson.databind.JsonNode;
  *   <li>每句只表达一个关系且全文唯一，作为三元组的 evidenceQuote；单节不超过 {@link ModelStructure#MAX_SECTION_CHARACTERS} 字，超出时拆为续节
  *   <li>驱动关系：动画的显著通道（旋转或平移幅度达到阈值）作用于部件的挂载骨骼或部件自身，或作用于蒙皮部件的有效关节（JOINTS_0 中权重大于
  *       {@link #MIN_JOINT_WEIGHT} 的关节）
+ *   <li>组成（AAF-133 D18）：带子模型引用导入时，在常规章节后写"组成：{模型名}"一节，并生成模型到子模型的
+ *       {@link #CONTAINS_MODEL} 三元组；子模型与本模型同名时只写文本不生成三元组
  * </ul>
  */
 @Component
@@ -46,7 +48,7 @@ import tools.jackson.databind.JsonNode;
 public class GltfImporter implements DocumentImporter {
 
     /** 导入器版本：解析算法、文本句式或本体片段变化时递增，结构化文档的 fingerprint 随之变化。 */
-    public static final String IMPORTER_VERSION = "gltf-importer/v1";
+    public static final String IMPORTER_VERSION = "gltf-importer/v2";
 
     /** 节点上限：按每节点约百字与 {@code maxCharacters=200_000} 对齐。 */
     static final int MAX_MODEL_NODES = 2000;
@@ -73,6 +75,7 @@ public class GltfImporter implements DocumentImporter {
     static final String USES_MATERIAL = "USES_MATERIAL";
     static final String DRIVES = "DRIVES";
     static final String HAS_EXPRESSION = "HAS_EXPRESSION";
+    static final String CONTAINS_MODEL = "CONTAINS_MODEL";
 
     /** 三元组所需的本体片段，管道在 run 冻结前登记。 */
     static final OntologyFragment ONTOLOGY =
@@ -125,7 +128,17 @@ public class GltfImporter implements DocumentImporter {
                                     true,
                                     false,
                                     false,
-                                    "属于部件")));
+                                    "属于部件"),
+                            new RelationTypeDecl(
+                                    CONTAINS_MODEL,
+                                    "包含",
+                                    "完整模型由子模型组成",
+                                    Set.of(MODEL),
+                                    Set.of(MODEL),
+                                    true,
+                                    false,
+                                    false,
+                                    "属于")));
 
     private static final int MAX_MODEL_NAME = 60;
     private static final int MAX_NODE_NAME = 100;
@@ -141,8 +154,23 @@ public class GltfImporter implements DocumentImporter {
         return Set.of("glb", "gltf");
     }
 
+    /** 原入口：等价于 {@code importDocument(input, filename, List.of())}。 */
     @Override
     public ImportResult importDocument(InputStream input, String filename) throws IOException {
+        return importDocument(input, filename, List.of());
+    }
+
+    /**
+     * 带组成的导入：在常规章节之后写"组成：{模型名}"一节，并为每个不同名的子模型生成一条
+     * ({模型名}, MODEL) -CONTAINS_MODEL[包含]-> ({子模型名}, MODEL) 确定性三元组。
+     * 挂载节点不属于本模型当前部件或骨骼名时，省略该子模型的挂载说明行（AAF-133 D17）。
+     *
+     * @param components 解析成功的直接子模型，按调用方给定顺序输出；为空时与原入口输出一致
+     */
+    public ImportResult importDocument(
+            InputStream input, String filename, List<ModelComponent> components)
+            throws IOException {
+        var children = components == null ? List.<ModelComponent>of() : List.copyOf(components);
         var bytes = input.readNBytes((int) Math.min(limits.maxModelBytes() + 1, Integer.MAX_VALUE - 8));
         if (bytes.length > limits.maxModelBytes()) {
             throw new IOException("glTF 模型超过大小限制: " + filename);
@@ -157,7 +185,8 @@ public class GltfImporter implements DocumentImporter {
         try {
             var binary = "glb".equals(extension(filename));
             var model = GltfModel.parse(bytes, binary, MAX_MODEL_NODES, guard);
-            var result = new Assembly(model, filename, binary ? "glb" : "gltf", guard).build();
+            var result =
+                    new Assembly(model, filename, binary ? "glb" : "gltf", guard).build(children);
             if (result.totalCharacters() > limits.maxCharacters()) {
                 throw new IOException("glTF 解析文本总字符数超过安全限制: " + filename);
             }
@@ -193,6 +222,14 @@ public class GltfImporter implements DocumentImporter {
     private static String point(double[] value) {
         return "(" + number(value[0]) + ", " + number(value[1]) + ", " + number(value[2]) + ")";
     }
+
+    /**
+     * 子模型引用（AAF-133 D18）。
+     *
+     * @param modelName 子模型解析得到的模型名（MODEL 实体名）
+     * @param mountNode 本模型中的部件或骨骼节点名，可空
+     */
+    public record ModelComponent(String modelName, String mountNode) {}
 
     /** 一次导入的解析状态。 */
     private static final class Assembly {
@@ -242,7 +279,7 @@ public class GltfImporter implements DocumentImporter {
             this.modelName = modelName(root, filename);
         }
 
-        private ImportResult build() throws IOException {
+        private ImportResult build(List<ModelComponent> components) throws IOException {
             collectNodes();
             collectPrimitives();
             var diagonal = diagonal();
@@ -279,6 +316,8 @@ public class GltfImporter implements DocumentImporter {
             writeMaterials();
             writeAnimations(animations, drivenBones);
             writeExpressions();
+            var nodeNames = nodeNames();
+            writeComposition(components, nodeNames);
             flush();
 
             var profileDriven = new LinkedHashMap<String, List<String>>();
@@ -304,7 +343,7 @@ public class GltfImporter implements DocumentImporter {
                     List.copyOf(sections),
                     modelName,
                     totalCharacters,
-                    new ModelStructure(IMPORTER_VERSION, triples, profile, ONTOLOGY));
+                    new ModelStructure(IMPORTER_VERSION, triples, profile, ONTOLOGY, nodeNames));
         }
 
         // ---------- 结构收集 ----------
@@ -809,6 +848,57 @@ public class GltfImporter implements DocumentImporter {
             }
         }
 
+        /** 部件与骨骼的唯一节点名：先部件后骨骼，各按节点下标升序，同一节点名只出现一次。 */
+        private List<String> nodeNames() {
+            var result = new LinkedHashSet<String>();
+            parts.forEach(part -> result.add(partNames.get(part)));
+            bones.forEach(bone -> result.add(boneNames.get(bone)));
+            return List.copyOf(result);
+        }
+
+        /**
+         * "组成"一节（AAF-133 D18）：子模型数量行；不同名子模型各一句"包含"并生成 CONTAINS_MODEL 三元组，同名子模型合并为一句；
+         * 与本模型同名的子模型只写文本不生成三元组；挂载说明行只写文本，挂载节点为空或不属于本模型时省略（D17）。
+         */
+        private void writeComposition(List<ModelComponent> components, List<String> nodeNames) {
+            var children =
+                    components.stream()
+                            .map(
+                                    component ->
+                                            new ModelComponent(
+                                                    cleanName(component.modelName(), MAX_MODEL_NAME),
+                                                    component.mountNode()))
+                            .filter(component -> !component.modelName().isEmpty())
+                            .toList();
+            if (children.isEmpty()) {
+                return;
+            }
+            var validNodes = new HashSet<>(nodeNames);
+            var selfKey = modelName.toLowerCase(Locale.ROOT);
+            begin("组成：" + modelName, 2);
+            line(modelName + " 由 " + children.size() + " 个子模型组成。");
+            for (var child : children) {
+                var childName = child.modelName();
+                if (childName.toLowerCase(Locale.ROOT).equals(selfKey)) {
+                    uniqueLine(modelName + " 包含同名子模型 " + childName + "。");
+                } else {
+                    fact(
+                            modelName + " 包含子模型 " + childName + "。",
+                            modelName,
+                            MODEL,
+                            "包含",
+                            CONTAINS_MODEL,
+                            childName,
+                            MODEL,
+                            "3D 模型");
+                }
+                var mountNode = child.mountNode();
+                if (mountNode != null && validNodes.contains(mountNode)) {
+                    uniqueLine("子模型 " + childName + " 挂载于节点 " + qualified(mountNode) + "。");
+                }
+            }
+        }
+
         private String qualified(String name) {
             return modelName + "/" + name;
         }
@@ -855,6 +945,13 @@ public class GltfImporter implements DocumentImporter {
             line(prefix + "：" + builder + "。");
         }
 
+        /** 只写文本的一行，与关系句共用去重集合，同一行只写一次。 */
+        private void uniqueLine(String text) {
+            if (sentences.add(text)) {
+                line(text);
+            }
+        }
+
         private void flush() {
             if (current != null && hasBody) {
                 sections.add(new DocumentSection(current.toString(), level, Map.of()));
@@ -872,6 +969,19 @@ public class GltfImporter implements DocumentImporter {
                 String relation,
                 String object,
                 String objectType) {
+            fact(sentence, subject, subjectType, predicate, relation, object, objectType, description(objectType));
+        }
+
+        /** 同上，客体描述由调用方给出（子模型的格式未知，描述用"3D 模型"）。 */
+        private void fact(
+                String sentence,
+                String subject,
+                String subjectType,
+                String predicate,
+                String relation,
+                String object,
+                String objectType,
+                String objectDescription) {
             if (!sentences.add(sentence)) {
                 return;
             }
@@ -889,7 +999,7 @@ public class GltfImporter implements DocumentImporter {
                             "ENTITY",
                             objectType,
                             null,
-                            description(objectType),
+                            objectDescription,
                             sentence,
                             null,
                             null,

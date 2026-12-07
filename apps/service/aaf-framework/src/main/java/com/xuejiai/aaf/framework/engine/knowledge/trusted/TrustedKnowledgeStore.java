@@ -24,7 +24,6 @@ import org.springframework.transaction.annotation.Transactional;
 import com.xuejiai.aaf.common.util.JsonUtils;
 import com.xuejiai.aaf.framework.engine.knowledge.chunker.DocumentChunk;
 import com.xuejiai.aaf.framework.engine.knowledge.graph.ExtractionContract;
-import com.xuejiai.aaf.framework.engine.knowledge.importer.ModelAssetProfile;
 import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyEvolutionService;
 import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologySnapshot;
 import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyStore;
@@ -760,16 +759,11 @@ public class TrustedKnowledgeStore {
         }
     }
 
-    /**
-     * 发布代际；代际复用（已 PUBLISHED）路径同样经此方法完成文档状态恢复。
-     *
-     * @param assetProfile 结构化导入器产出的资产概要，与发布在同一事务内写入 {@code asset_profile}；非结构化文档传 null（列置空）
-     */
+    /** 发布代际；代际复用（已 PUBLISHED）路径同样经此方法完成文档状态恢复。 */
     @Transactional
-    public PublishReceipt publish(RunContext run, ModelAssetProfile assetProfile) {
+    public PublishReceipt publish(RunContext run) {
         var current = lockDocument(run.documentId());
         var status = runStatus(run);
-        var assetProfileJson = assetProfile == null ? null : JsonUtils.toJsonString(assetProfile);
         if ("PUBLISHED".equals(status)) {
             if (!run.runId().equals(current.activeRunId())) {
                 throw new IllegalStateException("已发布知识代际不是文档当前代际");
@@ -780,12 +774,10 @@ public class TrustedKnowledgeStore {
                             UPDATE ai_knowledge_document
                             SET status = 2,
                                 chunk_count = (SELECT COUNT(*) FROM ai_knowledge_chunk WHERE run_id = ?),
-                                asset_profile = CAST(? AS jsonb),
                                 error_message = NULL, update_time = transaction_timestamp()
                             WHERE id = ? AND active_run_id = ?
                             """,
                             run.runId(),
-                            assetProfileJson,
                             run.documentId(),
                             run.runId());
             if (completed != 1) {
@@ -847,14 +839,12 @@ public class TrustedKnowledgeStore {
                         UPDATE ai_knowledge_document
                         SET active_run_id = ?, status = 2,
                             chunk_count = (SELECT COUNT(*) FROM ai_knowledge_chunk WHERE run_id = ?),
-                            asset_profile = CAST(? AS jsonb),
                             error_message = NULL, update_time = transaction_timestamp()
                         WHERE id = ? AND ingest_fence = ?
                           AND active_run_id IS NOT DISTINCT FROM ?
                         """,
                         run.runId(),
                         run.runId(),
-                        assetProfileJson,
                         run.documentId(),
                         run.fencingToken(),
                         run.expectedActiveRunId());

@@ -17,9 +17,13 @@
  *
  * // 获取某实体可用的批量操作
  * const actions = getBatchActions("document")
+ *
+ * // 注册实体写操作附加处理（保存、新建、动作成功后执行）
+ * registerMutationEffect("asset-model", ({ queryClient }) => invalidateAssetRelatedQueries(queryClient))
  * ```
  */
 
+import type { QueryClient } from "@tanstack/react-query"
 import type { ComponentType } from "react"
 
 import type { CellProps, CustomViewProps, FieldProps } from "../types"
@@ -53,6 +57,22 @@ export interface BatchActionDef {
 
 const batchActions = new Map<string, BatchActionDef>()
 
+/** 实体写操作成功后的附加处理上下文。 */
+export interface EntityMutationEffectContext {
+  queryClient: QueryClient
+  operation: "create" | "update" | "action"
+  /** operation=action 时为动作 key */
+  actionKey?: string
+  /** 写操作响应（记录或动作结果），结构由实体自行校验 */
+  result: unknown
+}
+
+/** 实体写操作成功后的附加处理：如失效 CRUD 以外的关联查询、展示响应中的提示。 */
+export type EntityMutationEffect = (context: EntityMutationEffectContext) => void | Promise<void>
+
+/** 实体写操作附加处理映射：EntityDef.slug → 处理函数 */
+const mutationEffects = new Map<string, EntityMutationEffect>()
+
 /** 注册表单字段组件 */
 export function registerFieldType(type: string, component: AnyFieldComponent): void {
   fieldComponents.set(type, component)
@@ -76,6 +96,19 @@ export function registerCustomView(name: string, component: ComponentType<Custom
 /** 注册批量操作 */
 export function registerBatchAction(action: BatchActionDef): void {
   batchActions.set(action.key, action)
+}
+
+/** 注册实体写操作附加处理；通用表单保存、新建与实体动作成功后调用 */
+export function registerMutationEffect(entitySlug: string, effect: EntityMutationEffect): void {
+  mutationEffects.set(entitySlug, effect)
+}
+
+/** 执行实体写操作附加处理；未注册时不做任何事 */
+export async function runMutationEffect(
+  entitySlug: string,
+  context: EntityMutationEffectContext
+): Promise<void> {
+  await mutationEffects.get(entitySlug)?.(context)
 }
 
 /** 获取表单字段组件 */
@@ -112,4 +145,5 @@ export function clearComponentRegistry(): void {
   viewComponents.clear()
   customViewComponents.clear()
   batchActions.clear()
+  mutationEffects.clear()
 }

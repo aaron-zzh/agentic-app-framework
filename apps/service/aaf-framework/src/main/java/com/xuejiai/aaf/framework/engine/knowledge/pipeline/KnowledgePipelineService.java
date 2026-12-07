@@ -31,7 +31,6 @@ import com.xuejiai.aaf.framework.engine.knowledge.graph.EntityResolutionPrompt;
 import com.xuejiai.aaf.framework.engine.knowledge.graph.ExtractedTriple;
 import com.xuejiai.aaf.framework.engine.knowledge.graph.ExtractionContract;
 import com.xuejiai.aaf.framework.engine.knowledge.importer.ImporterFactory;
-import com.xuejiai.aaf.framework.engine.knowledge.importer.ModelAssetProfile;
 import com.xuejiai.aaf.framework.engine.knowledge.importer.ModelStructure;
 import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyRegistrationPort;
 import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyStore;
@@ -89,11 +88,38 @@ public class KnowledgePipelineService {
     @Value("${aaf.knowledge.extraction-concurrency:4}")
     private int extractionConcurrency;
 
+    /** 原入口：按文件名选导入器后委托 {@link #processImported}；无导入器时以固定原因不可重试失败。 */
     public PipelineResult process(
             Long knowledgeBaseId,
             Long documentId,
             InputStream input,
             String filename,
+            Runnable executionGuard) {
+        return processImported(
+                knowledgeBaseId,
+                documentId,
+                filename,
+                () ->
+                        importerFactory
+                                .getImporter(filename)
+                                .orElseThrow(
+                                        () ->
+                                                new NonRetryableTaskException(
+                                                        UNSUPPORTED_FILE_TYPE_ERROR))
+                                .importDocument(input, filename),
+                executionGuard);
+    }
+
+    /**
+     * 已有导入步骤的入口：派生文档由来源提供者生成导入结果后走同一条代际入库流程。
+     *
+     * <p>导入在文档置为处理中之后执行，导入失败与其余步骤失败同样判文档失败；{@code title} 用于来源版本冻结与分块元数据。
+     */
+    public PipelineResult processImported(
+            Long knowledgeBaseId,
+            Long documentId,
+            String title,
+            ImportSource source,
             Runnable executionGuard) {
         var startTime = Instant.now();
         RunContext run = null;
@@ -101,15 +127,7 @@ public class KnowledgePipelineService {
             executionGuard.run();
             updateDocumentStatus(documentId, DocumentStatusEnum.PROCESSING.getCode(), 0, null);
             updateProgress(documentId, PipelineStep.IMPORT, 0, startTime);
-            // 无导入器属于确定性失败，重试不会改变结果，直接以固定原因不可重试失败
-            var importer =
-                    importerFactory
-                            .getImporter(filename)
-                            .orElseThrow(
-                                    () ->
-                                            new NonRetryableTaskException(
-                                                    UNSUPPORTED_FILE_TYPE_ERROR));
-            var importResult = importer.importDocument(input, filename);
+            var importResult = source.load();
             executionGuard.run();
             var fullText =
                     String.join(
@@ -118,8 +136,7 @@ public class KnowledgePipelineService {
                                     .map(section -> section.content())
                                     .toList());
             var contentHash = TrustedKnowledgeStore.sha256(fullText);
-            var sourceVersion =
-                    sourceVersionPort.freeze(documentId, filename, fullText, contentHash);
+            var sourceVersion = sourceVersionPort.freeze(documentId, title, fullText, contentHash);
 
             updateProgress(documentId, PipelineStep.CHUNK, 1, startTime);
             var structure = importResult.structure();
@@ -176,7 +193,7 @@ public class KnowledgePipelineService {
                             contract,
                             embeddingProperties.model());
             if ("READY".equals(run.status()) || "PUBLISHED".equals(run.status())) {
-                var receipt = truthStore.publish(run, assetProfile(structure));
+                var receipt = truthStore.publish(run);
                 documentSummaryService.summarize(run, true);
                 progressMap.remove(documentId);
                 return new PipelineResult(
@@ -198,7 +215,7 @@ public class KnowledgePipelineService {
                                     "document_id",
                                     documentId,
                                     "filename",
-                                    filename));
+                                    title));
             executionGuard.run();
 
             updateProgress(documentId, PipelineStep.STORE, 2, startTime);
@@ -219,7 +236,7 @@ public class KnowledgePipelineService {
 
             updateProgress(documentId, PipelineStep.PUBLISH, 5, startTime);
             truthStore.markReady(run);
-            var receipt = truthStore.publish(run, assetProfile(structure));
+            var receipt = truthStore.publish(run);
             documentSummaryService.summarize(run, false);
             progressMap.remove(documentId);
             return new PipelineResult(
@@ -265,11 +282,6 @@ public class KnowledgePipelineService {
 
     public Optional<PipelineProgress> getProgress(Long documentId) {
         return Optional.ofNullable(progressMap.get(documentId));
-    }
-
-    /** 结构化文档的资产概要随发布写入；非结构化文档为 null。 */
-    private static ModelAssetProfile assetProfile(ModelStructure structure) {
-        return structure == null ? null : structure.profile();
     }
 
     /**

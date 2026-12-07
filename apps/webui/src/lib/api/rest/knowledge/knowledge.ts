@@ -18,7 +18,7 @@ import type {
   UpdateKnowledgeBaseInput
 } from "@/lib/types/knowledge"
 import type { GraphProjectionStatus } from "../admin/knowledge"
-import { backendApi, backendClient } from "../backend-client"
+import { backendApi } from "../backend-client"
 import { buildQuery, type ListParams, type PageResult } from "../crud"
 
 const API_PATH = "/knowledge-bases"
@@ -65,18 +65,6 @@ export const knowledgeApi = {
   /** 文档详情。 */
   document: (id: KnowledgeResourceId, documentId: number) =>
     backendApi.get<KnowledgeDocument>(`${API_PATH}/${id}/documents/${documentId}`),
-
-  /**
-   * 文档原文件（按知识库读权限校验，后端只开放 glb/gltf）。
-   * 二进制流走原始 axios 通道，避免被 RestApiClient 的 ApiResult 解析劫持。
-   */
-  documentContent: (id: KnowledgeResourceId, documentId: number) =>
-    backendClient
-      .get<Blob>(`${API_PATH}/${id}/documents/${documentId}/content`, {
-        responseType: "blob",
-        showError: false
-      })
-      .then((response) => response.data),
 
   /** 删除文档。 */
   deleteDocument: (id: KnowledgeResourceId, documentId: number) =>
@@ -154,8 +142,6 @@ export const knowledgeKeys = {
     ["knowledge-bases", id, "documents", "list", params] as const,
   document: (id: KnowledgeResourceId, documentId: number) =>
     ["knowledge-bases", id, "documents", "detail", documentId] as const,
-  documentContent: (id: KnowledgeResourceId, documentId: number) =>
-    ["knowledge-bases", id, "documents", "content", documentId] as const,
   graph: (id: KnowledgeResourceId) => ["knowledge-bases", id, "graph"] as const,
   chunks: (kbId: KnowledgeResourceId, documentId: number) =>
     ["knowledge-bases", kbId, "chunks", documentId] as const
@@ -258,24 +244,6 @@ export function useKnowledgeDocument(id: KnowledgeResourceId, documentId: number
     queryKey: knowledgeKeys.document(id, documentId),
     queryFn: () => knowledgeApi.document(id, documentId),
     enabled: enabled && id !== ""
-  })
-}
-
-/**
- * 知识库文档原文件（3D 资产预览用）。原文件不变，会话内不重复拉取；
- * 关闭预览即不再观察，gcTime 为 0 立即释放大文件。
- */
-export function useKnowledgeDocumentContent(
-  id: KnowledgeResourceId,
-  documentId: number,
-  enabled = true
-) {
-  return useQuery({
-    queryKey: knowledgeKeys.documentContent(id, documentId),
-    queryFn: () => knowledgeApi.documentContent(id, documentId),
-    enabled: enabled && id !== "",
-    staleTime: Number.POSITIVE_INFINITY,
-    gcTime: 0
   })
 }
 

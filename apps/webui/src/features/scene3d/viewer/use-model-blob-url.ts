@@ -6,7 +6,7 @@
  * 公开静态模型（如 AAF-130 场景页）直接使用 URL，不经过本 Hook。
  *
  * @example
- * const { data: blob } = useKnowledgeDocumentContent(kbId, documentId)
+ * const { data: blob } = useAssetKnowledgeModelFile(kbId, documentId)
  * const url = useModelBlobUrl(blob)
  * return url ? <ModelViewer url={url} /> : <Skeleton />
  *

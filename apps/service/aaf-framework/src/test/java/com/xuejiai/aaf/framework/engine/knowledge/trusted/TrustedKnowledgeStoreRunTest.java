@@ -276,7 +276,7 @@ class TrustedKnowledgeStoreRunTest {
         assertThatThrownBy(
                         () ->
                                 new TrustedKnowledgeStore(jdbc, mock(OntologyStore.class), null)
-                                        .publish(run, null))
+                                        .publish(run))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("fencing");
     }

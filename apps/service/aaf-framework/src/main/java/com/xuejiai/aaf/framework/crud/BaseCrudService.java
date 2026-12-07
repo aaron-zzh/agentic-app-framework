@@ -628,8 +628,13 @@ public abstract class BaseCrudService<E extends BaseEntity, V, C, U, P extends P
                                         decision.scopeSpecification(), buildOptionSpec(keyword)),
                                 PageRequest.of(0, safeLimit, defaultSort()));
         return page.getContent().stream()
-                .map(entity -> new ResourceRefDTO(entity.getId(), optionDisplayName(entity), null))
+                .map(this::toOption)
                 .toList();
+    }
+
+    /** 把实体转为选择器选项；子类可覆写以附加可选字段（如 stableId），不得放宽可见范围。 */
+    protected ResourceRefDTO toOption(E entity) {
+        return new ResourceRefDTO(entity.getId(), optionDisplayName(entity), null);
     }
 
     // ==================== CRUD 元数据 ====================

@@ -1,16 +1,9 @@
 package com.xuejiai.aaf.module.knowledge.controller;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
-import org.springframework.core.io.InputStreamResource;
-import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Pageable;
-import org.springframework.http.ContentDisposition;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -33,6 +26,8 @@ import com.xuejiai.aaf.common.model.PageResult;
 import com.xuejiai.aaf.common.model.Result;
 import com.xuejiai.aaf.framework.crud.BaseCrudController;
 import com.xuejiai.aaf.framework.crud.BaseCrudService;
+import com.xuejiai.aaf.framework.crud.definition.CrudOperation;
+import com.xuejiai.aaf.framework.crud.dto.ResourceRefDTO;
 import com.xuejiai.aaf.framework.crud.enforcement.AccessMode;
 import com.xuejiai.aaf.framework.logging.OperationLog;
 import com.xuejiai.aaf.framework.logging.OperationType;
@@ -80,6 +75,8 @@ public class KnowledgeBaseController
                 KnowledgeBaseUpdateDTO,
                 PageParam> {
 
+    private static final String OPTIONS_OPERATION_PARAM = "operation";
+
     private final KnowledgeBaseService knowledgeBaseService;
     private final HttpServletRequest httpRequest;
 
@@ -111,6 +108,30 @@ public class KnowledgeBaseController
                 governanceRequested()
                         ? knowledgeBaseService.updateGovernance(id, request)
                         : knowledgeBaseService.update(id, request));
+    }
+
+    /**
+     * 选择器选项。
+     *
+     * <p>附加查询参数 {@code operation=UPDATE} 时只列当前操作者可写的知识库（EntityDef 关系字段 {@code optionParams}）；
+     * 方法签名须与基类一致以保持唯一 {@code GET /_options}，附加参数从请求读取。
+     */
+    @Override
+    @Operation(summary = "选择器选项", description = "operation=UPDATE 时只返回当前用户可写的知识库")
+    @PreAuthorize("isAuthenticated()")
+    @GetMapping("/_options")
+    public Result<List<ResourceRefDTO>> options(
+            @Parameter(description = "搜索关键词") @RequestParam(required = false) String q,
+            @Parameter(description = "返回数量，默认 20，最大 100") @RequestParam(defaultValue = "20")
+                    Integer limit) {
+        var operation = httpRequest.getParameter(OPTIONS_OPERATION_PARAM);
+        if (operation == null || operation.isBlank()) {
+            return Result.success(knowledgeBaseService.options(q, limit));
+        }
+        if (!CrudOperation.UPDATE.name().equals(operation.trim())) {
+            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "不支持的选项过滤操作");
+        }
+        return Result.success(knowledgeBaseService.writableOptions(q, limit));
     }
 
     /** 只识别 admin-maintenance；是否有权使用由 CRUD 安全管线的访问模式权限码判定。 */
@@ -267,7 +288,7 @@ public class KnowledgeBaseController
         return Result.success(knowledgeBaseService.requestCommunityRebuild(request.id()));
     }
 
-    @Operation(summary = "知识库文档列表（fileCategory：MODEL_3D 仅 glTF 模型，DOCUMENT 其余类型，缺省全部）")
+    @Operation(summary = "知识库文档列表（fileCategory：MODEL_3D 仅 glTF 模型（资产派生文档），DOCUMENT 其余类型，缺省全部）")
     @PreAuthorize("isAuthenticated()")
     @GetMapping("/{id}/documents")
     public Result<PageResult<KnowledgeDocumentVO>> documents(
@@ -275,27 +296,6 @@ public class KnowledgeBaseController
             @RequestParam(required = false) KnowledgeFileCategory fileCategory,
             Pageable pageable) {
         return Result.success(knowledgeBaseService.listDocuments(id, fileCategory, pageable));
-    }
-
-    @Operation(summary = "读取知识库 glTF 模型文档原文件（仅 glb、gltf）")
-    @PreAuthorize("isAuthenticated()")
-    @GetMapping("/{id}/documents/{documentId}/content")
-    public ResponseEntity<Resource> documentContent(
-            @PathVariable Long id, @PathVariable Long documentId) {
-        var content = knowledgeBaseService.openModelContent(id, documentId);
-        var disposition =
-                ContentDisposition.inline()
-                        .filename(content.filename(), StandardCharsets.UTF_8)
-                        .build();
-        var response =
-                ResponseEntity.ok()
-                        .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
-                        .header("X-Content-Type-Options", "nosniff")
-                        .contentType(MediaType.parseMediaType(content.contentType()));
-        if (content.size() != null) {
-            response.contentLength(content.size());
-        }
-        return response.body(new InputStreamResource(content.input()));
     }
 
     @Operation(summary = "知识库文档详情")

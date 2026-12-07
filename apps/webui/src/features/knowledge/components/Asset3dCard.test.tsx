@@ -27,14 +27,14 @@ const DOCUMENT: KnowledgeDocument = {
   status: 2,
   errorMessage: null,
   chunkCount: 0,
-  assetProfile: null,
+  managedBy: "资产管理",
   createTime: "2026-12-05T10:00:00",
   updateTime: "2026-12-05T10:00:00"
 }
 
 describe("Asset3dCard", () => {
   it("Given 已入库的 GLB When 渲染 Then 显示名称、格式与处理状态", () => {
-    render(<Asset3dCard document={DOCUMENT} onOpen={vi.fn()} />)
+    render(<Asset3dCard document={DOCUMENT} profile={null} onOpen={vi.fn()} />)
 
     expect(screen.getByText("RobotExpressive.glb")).toBeInTheDocument()
     expect(screen.getByText("GLB")).toBeInTheDocument()
@@ -45,6 +45,7 @@ describe("Asset3dCard", () => {
     render(
       <Asset3dCard
         document={{ ...DOCUMENT, status: 3, errorMessage: "存储读取失败" }}
+        profile={null}
         onOpen={vi.fn()}
       />
     )
@@ -54,11 +55,10 @@ describe("Asset3dCard", () => {
 
   it("Given 点击名称 When 触发 Then 打开预览", () => {
     const onOpen = vi.fn()
-    render(<Asset3dCard document={DOCUMENT} onOpen={onOpen} action={<span>操作区</span>} />)
+    render(<Asset3dCard document={DOCUMENT} profile={null} onOpen={onOpen} />)
 
     fireEvent.click(screen.getByRole("button", { name: "预览 RobotExpressive.glb" }))
 
     expect(onOpen).toHaveBeenCalledTimes(1)
-    expect(screen.getByText("操作区")).toBeInTheDocument()
   })
 })

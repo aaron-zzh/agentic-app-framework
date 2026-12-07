@@ -6,8 +6,8 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
 /**
  * 文档导入解析期资源限制配置——AAF-114 #11410 加固各 {@link DocumentImporter} 的解析边界。
  *
- * <p>{@code maxModelBytes} 为 glTF 模型解析上限（AAF-131），yml 中引用 {@code
- * aaf.knowledge.model-max-size-bytes}，与上传上限一致。
+ * <p>{@code maxModelBytes} 为 glTF 模型上限（AAF-131），框架中性键 {@code
+ * aaf.knowledge.document-import.max-model-bytes}；解析与业务侧模型上传校验共用同一上限。
  */
 @ConfigurationProperties(prefix = "aaf.knowledge.document-import")
 public record DocumentImportLimits(
