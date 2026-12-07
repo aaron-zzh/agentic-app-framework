@@ -292,9 +292,9 @@ ingestFingerprint = SHA-256(
 
 ### 固定输出契约
 
-事实抽取 Prompt 中的格式说明允许配置，但后端事实契约固定并版本化。v2 要求基础字段集合完整，并只允许额外出现可选 `validAt / invalidAt / attributes`；解析时要求顶层为 JSON 数组、字段类型完整、枚举合法、业务时间区间正向、attributes 为受限标量对象且不超过 16 KiB、置信度为 `[0,1]` 有限数，且证据逐字命中焦点块。一次响应必须先全量验证，再持久化任何事实；任一元素不合法则代际失败，不截取 JSON、不移除代码围栏、不补业务时间、不跳过坏元素。
+事实抽取 Prompt 中的格式说明允许配置，但后端事实契约固定并版本化。v2 要求基础字段集合完整，并只允许额外出现可选 `validAt / invalidAt / attributes`；解析时要求顶层为 JSON 数组、字段类型完整、枚举合法、业务时间区间正向、attributes 为受限标量对象且不超过 16 KiB、置信度为 `[0,1]` 有限数，且证据逐字命中焦点块。一次响应必须先全量验证，再持久化任何事实；任一元素的基础字段（结构、置信度、证据）不合法则代际失败，不截取 JSON、不移除代码围栏、不补业务时间、不跳过坏元素。
 
-当前契约为 `knowledge-fact-schema-v9`（AAF-122）。相对上述 v2 基线，v9 由 run 冻结的本体快照动态生成：`subjectType`、ENTITY 的 `objectType` 只能取生效实体类型编码，`relation` 只能取生效关系类型编码或 `__CANDIDATE__`，根字段 `candidates` 携带本块提出的新类型候选（每块 ≤ 20 个，证据必须来自 FOCUS）。本体校验按条执行：类型或关系编码不在快照中的事实、无事实引用的候选、ENTITY 客体缺类型的事实逐条丢弃，同块其他事实保留；LITERAL 短值（≤ 32 字符、无句子分隔符）沿用同一逐条丢弃规则。本体词表放在 user prompt 的 `<ONTOLOGY data="true">` 数据块中，经截断与转义，不进入 system prompt。schema、指令与词表块的完整定义见 [AAF-122 设计 #抽取契约动态化](../../../../task/v0.13/AAF-122/design.md#抽取契约动态化)。
+当前契约为 `knowledge-fact-schema-v9`（AAF-122）。相对上述 v2 基线，v9 由 run 冻结的本体快照动态生成：`subjectType`、ENTITY 的 `objectType` 只能取生效实体类型编码，`relation` 只能取生效关系类型编码或 `__CANDIDATE__`，根字段 `candidates` 携带本块提出的新类型候选（每块 ≤ 20 个，证据必须来自 FOCUS）。本体与 LITERAL 短值校验按条执行（基础字段校验仍按上述 v2 规则使代际失败）：类型或关系编码不在快照中的事实、无事实引用的候选、ENTITY 客体缺类型的事实逐条丢弃，同块其他事实保留；LITERAL 短值（≤ 32 字符、无句子分隔符）沿用同一逐条丢弃规则。本体词表放在 user prompt 的 `<ONTOLOGY data="true">` 数据块中，经截断与转义，不进入 system prompt。schema、指令与词表块的完整定义见 [AAF-122 设计 #抽取契约动态化](../../../../task/v0.13/AAF-122/design.md#抽取契约动态化)。
 
 实体消歧 Prompt 同样允许配置，但后端契约固定为精确字段对象：`LINK` 返回 `{"action":"LINK","entityId":"<candidate-uuid>"}`，其他两种结果分别返回 `{"action":"CREATE","entityId":null}` 或 `{"action":"REVIEW","entityId":null}`。`LINK` 只接受当前候选集合中的 UUID；`CREATE` 和 `REVIEW` 要求 `entityId` 为 JSON null。顶层非对象、未知或缺失字段、错误类型、未知 action、候选外 UUID 均使代际失败，不得静默转为 CREATE。
 
@@ -835,7 +835,7 @@ score(candidate) = baseWeight(candidate.baseId)
 
 ## v20 schema 与 v21 seed 已实现
 
-知识模块使用 v20-v399 号段。`db/migration/v20__knowledge_schema.sql` 只包含最终 DDL：直接创建知识库、文档、代际、chunk/embedding、事实证据、投影和延迟一致性约束，不包含 `ALTER TABLE` 或数据写入。`db/seed/v21__knowledge_seed.sql` 只包含生产必需数据：知识库 CRUD/`ADMIN_MAINTENANCE` 权限与角色授权、抽取/消歧 Prompt、模型偏好、平台向导知识库及其首个 PUBLISHED run、chunk 和投影 checkpoint，不包含 DDL。原 v21 时态 schema 迁移已删除，其结构语义全部属于 v20。
+知识模块的 schema 与 seed 位于历史号段（v20、v21，不再新增），EntityDef 种子用 v100-v199 号段（`view/v108__knowledge_entity_def.sql`）。`db/migration/v20__knowledge_schema.sql` 只包含最终 DDL：直接创建知识库、文档、代际、chunk/embedding、事实证据、投影和延迟一致性约束，不包含 `ALTER TABLE` 或数据写入。`db/seed/v21__knowledge_seed.sql` 只包含生产必需数据：知识库 CRUD/`ADMIN_MAINTENANCE` 权限与角色授权、抽取/消歧 Prompt、模型偏好、平台向导知识库及其首个 PUBLISHED run、chunk 和投影 checkpoint，不包含 DDL。原 v21 时态 schema 迁移已删除，其结构语义全部属于 v20。
 
 由于这组脚本尚未部署，`v2__ai_schema.sql` 不再创建临时知识表，`v3__doc_schema.sql` 直接定义 `source_file_id`。本基线不提供旧知识表的原地升级或 legacy 回填路径；已经执行过旧开发版脚本的本地数据库必须重建或重新建立 Flyway baseline。本任务未执行数据库迁移。
 

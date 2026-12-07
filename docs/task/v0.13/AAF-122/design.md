@@ -1289,7 +1289,7 @@ OntologyBackfillService ──outbox──→ KnowledgeGraphProjectionService.pr
 - **AC-03 依赖模型行为**："不产生同义候选"取决于模型是否复用已有类型。验收用录制回放桩，不验证真实模型质量。真实效果在 #12203 预研中抽样观察。
 - **类型编码**：需求要求编码"稳定"。本设计由模型给出英文编码建议（校验失败时生成哈希编码），显示名可以是中文，重命名只改显示名。
 - **未覆盖的规则**：同一实体在两个都已生效、互不相关的类型下被标注时，不会自动合并（符合 AC-17）。它们只能通过类型合并提案收敛，这是 #12201 副作用中本体回填无法自动处理的部分。
-- **#12222 没有对应 AC**：系统片段登记与确定性抽取来源来自 AAF-131，需求中没有验收标准。建议协调者在 requirement.md 补充以下 AC（编号续排），或明确由 AAF-131 的验收覆盖：
+- **#12222 的 AC**：系统片段登记与确定性抽取来源来自 AAF-131，以下 AC 已于 12-05 写入 requirement.md（AC-26 至 AC-30）：
   - **AC-26 片段登记**：Given 知识库没有 `PART` 类型与 `PART_OF` 关系，When 系统登记含二者的片段，Then 二者生效且本体版本号加 1；When 再次登记同一片段，Then 版本号不变。
   - **AC-27 登记冲突**：Given `PART_OF` 已生效且约束为 PART → MODEL，When 登记约束为 PART → PART 的同编码片段，Then 登记失败、本体不变、文档入库失败且不重试；同编码项为 MERGED 或 DELETED 时同样失败。
   - **AC-28 登记容量**：Given 生效实体类型已达上限，When 登记含新实体类型的片段，Then 登记失败且没有任何项被部分登记。
@@ -1353,6 +1353,6 @@ OntologyBackfillService ──outbox──→ KnowledgeGraphProjectionService.pr
 | AC-23 | v9 Schema 候选校验 |
 | AC-24 | 检索：按类型与关系类型 |
 | AC-25 | 管理后台 |
-| AC-26 至 AC-30（建议新增，见"对需求的反馈"） | 系统本体片段登记、实体消歧：类型 ID 与确定性分支 |
+| AC-26 至 AC-30 | 系统本体片段登记、实体消歧：类型 ID 与确定性分支 |
 
 #12220（图谱检索降噪）与 #12221（predicate 规范化）没有对应 AC，本设计保持其行为：`searchFactKeys` 的 Cypher 不变且 `predicate` 仍为中文显示名；predicate 规则原样进入 `BASE_INSTRUCTIONS`。
