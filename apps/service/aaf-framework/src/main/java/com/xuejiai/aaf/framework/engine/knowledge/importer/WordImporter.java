@@ -60,7 +60,7 @@ public class WordImporter implements DocumentImporter {
                 }
             }
 
-            return new ImportResult(sections, title, totalChars);
+            return new ImportResult(sections, title, totalChars, null);
         }
     }
 

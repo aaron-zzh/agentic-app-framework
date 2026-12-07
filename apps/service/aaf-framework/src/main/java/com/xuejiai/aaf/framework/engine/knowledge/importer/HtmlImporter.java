@@ -75,6 +75,6 @@ public class HtmlImporter implements DocumentImporter {
         if (totalChars > limits.maxCharacters()) {
             throw new IOException("HTML 内容总字符数超过安全限制: " + filename);
         }
-        return new ImportResult(sections, title, totalChars);
+        return new ImportResult(sections, title, totalChars, null);
     }
 }

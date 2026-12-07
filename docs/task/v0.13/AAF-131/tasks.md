@@ -70,18 +70,18 @@ changelog:
 
 ### 二期：解析入库（依赖 AAF-122 #12204～#12213、#12222）
 
-6. [ ] #13106 导入器契约与 GltfImporter（developer-service）
+6. ✅ #13106 导入器契约与 GltfImporter（developer-service）
    - `ImportResult` 增加 `ModelStructure`；按同步修改清单更新所有构造点与测试
    - `GltfImporter`：头校验、内嵌 glTF、外部引用拒绝、节点上限、面数规则、包围盒、驱动关系算法（显著通道、挂载骨骼、蒙皮有效关节、BIN 读取）、节点名清洗与模型内重名下标、primitive 去重、章节化文本、确定性三元组、资产概要、本体片段
    verify: 单测用 RobotExpressive.glb 断言部件 14、材质 3、动画 14、表情 3；`Wave` 驱动 `Shoulder.R`、`Arm.R`、`Hand.R` 且不驱动 `Hand.L`；超限与外部引用拒绝；单节不超过分块大小
-7. [ ] #13107 确定性抽取接入管道（developer-service）
+7. ✅ #13107 确定性抽取接入管道（developer-service）
    - `ensure` 在 fingerprint 与 `beginRun` 之前调用；fingerprint 追加导入器版本
    - `EntityExtractionService.prepareDeterministic` 复用现有校验与证据定位，按块分批调用（每批不超过 `MAX_FACTS_PER_CHUNK`）；结构化文档全部分块不调 LLM；按证据句定位分块，多命中取第一个
    - 完整性校验：`persist` 返回的被接受数不等于产出数即失败；`persist` 抛错判失败
    verify: 单测覆盖不调 LLM、证据定位、分批、完整性失败不发布、`ensure` 冲突失败；只追加 `importerVersion` 时文本文档 fingerprint 不变；管道层调用两次 `process`，第二次 `beginRun` 返回已发布 run 且不调用 `persist`
 8. [ ] #13108 确定性实体验收单测（developer-service，消歧分支由 AAF-122 #12222 实现）
    verify: 单测覆盖同名骨骼与网格不合并、跨模型同名不合并、`Hand.L` 与 `Hand.R` 不合并、重复入库复用实体
-9. [ ] #13109 资产概要（developer-service + developer-webui）
+9. ✅ #13109 资产概要（developer-service + developer-webui）
    - v20 `ai_knowledge_document.asset_profile`；在 `TrustedKnowledgeStore.publish` 事务内写入（经 `RunContext` 或参数），含代际复用路径
    - `KnowledgeDocumentVO` 与前端类型增加 `assetProfile`；卡片显示部件、材质、动画数；预览显示材质与驱动动画
    verify: 单测覆盖概要写入、复用路径、写入失败回滚、卡片字段

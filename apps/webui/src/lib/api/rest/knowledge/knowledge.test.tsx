@@ -45,6 +45,7 @@ const DOCUMENT: KnowledgeDocument = {
   status: 2,
   errorMessage: null,
   chunkCount: 4,
+  assetProfile: null,
   createTime: "2026-07-31T10:00:00",
   updateTime: "2026-07-31T10:01:00"
 }

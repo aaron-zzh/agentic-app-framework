@@ -1,5 +1,6 @@
 /**
- * 3D 资产卡片（AAF-131 #13104）：展示名称、格式与处理状态（含"解析待上线"），点击名称区域打开预览。
+ * 3D 资产卡片（AAF-131 #13104、#13109）：展示名称、格式与处理状态，点击名称区域打开预览。
+ * 有资产概要时显示部件、材质、动画数；概要为 null（旧数据、未解析或解析失败）时不显示。
  *
  * @example
  * <Asset3dCard document={doc} onOpen={() => setPreview(doc)} action={<DeleteButton />} />
@@ -12,7 +13,14 @@
 import { Box } from "lucide-react"
 import type { ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
-import { Card, CardAction, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle
+} from "@/components/ui/card"
 import type { KnowledgeDocument } from "@/lib/types/knowledge"
 import { cn } from "@/lib/utils/index"
 import { documentStatusDisplay } from "../document-status"
@@ -26,6 +34,7 @@ interface Asset3dCardProps {
 
 export function Asset3dCard({ document, onOpen, action }: Asset3dCardProps) {
   const status = documentStatusDisplay(document)
+  const profile = document.assetProfile
 
   return (
     <Card size="sm" className="transition-colors hover:bg-muted/40">
@@ -52,6 +61,13 @@ export function Asset3dCard({ document, onOpen, action }: Asset3dCardProps) {
         </CardDescription>
         {action ? <CardAction>{action}</CardAction> : null}
       </CardHeader>
+      {profile ? (
+        <CardContent>
+          <p className="text-muted-foreground text-xs">
+            部件 {profile.parts} · 材质 {profile.materials} · 动画 {profile.animations}
+          </p>
+        </CardContent>
+      ) : null}
     </Card>
   )
 }

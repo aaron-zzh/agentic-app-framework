@@ -74,6 +74,7 @@ const DOCUMENT: KnowledgeDocument = {
   status: 3,
   errorMessage: "暂不支持解析该文件类型",
   chunkCount: 0,
+  assetProfile: null,
   createTime: "2026-12-05T10:00:00",
   updateTime: "2026-12-05T10:00:00"
 }

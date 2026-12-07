@@ -80,7 +80,7 @@ public class MarkdownImporter implements DocumentImporter {
         if (totalChars > limits.maxCharacters()) {
             throw new IOException("Markdown 内容总字符数超过安全限制: " + filename);
         }
-        return new ImportResult(sections, title[0], totalChars);
+        return new ImportResult(sections, title[0], totalChars, null);
     }
 
     private String extractText(Node node) {

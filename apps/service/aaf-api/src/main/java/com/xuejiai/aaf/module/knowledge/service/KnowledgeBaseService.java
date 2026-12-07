@@ -1026,6 +1026,7 @@ public class KnowledgeBaseService
                 entity.getStatus(),
                 entity.getErrorMessage(),
                 entity.getChunkCount(),
+                entity.getAssetProfile(),
                 entity.getCreateTime(),
                 entity.getUpdateTime());
     }

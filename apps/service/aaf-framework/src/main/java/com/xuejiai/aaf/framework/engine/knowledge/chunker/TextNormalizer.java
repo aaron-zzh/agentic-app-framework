@@ -11,8 +11,10 @@ import java.util.regex.Pattern;
  *   <li>连续多个空行压缩为一个空行
  *   <li>连续 4 个以上的点、横线、下划线等压缩为 3 个，连续 3 个以上的省略号、破折号压缩为 2 个
  * </ul>
+ *
+ * <p>结构化导入器（如 glTF）用同一规则预先清洗名称，保证生成的证据句经分块规范化后仍能原样定位。
  */
-final class TextNormalizer {
+public final class TextNormalizer {
 
     private static final Pattern ZERO_WIDTH =
             Pattern.compile("[\\u200B\\u200C\\u200D\\u2060\\uFEFF]");
@@ -26,7 +28,7 @@ final class TextNormalizer {
 
     private TextNormalizer() {}
 
-    static String normalize(String text) {
+    public static String normalize(String text) {
         if (text == null || text.isEmpty()) {
             return "";
         }

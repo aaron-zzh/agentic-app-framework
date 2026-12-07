@@ -2,11 +2,13 @@ package com.xuejiai.aaf.framework.engine.knowledge.pipeline;
 
 import java.io.InputStream;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
@@ -18,17 +20,24 @@ import org.springframework.stereotype.Service;
 import com.xuejiai.aaf.common.enums.knowledge.DocumentStatusEnum;
 import com.xuejiai.aaf.framework.engine.knowledge.KnowledgeVectorService;
 import com.xuejiai.aaf.framework.engine.knowledge.chunker.AutoChunkStrategySelector;
+import com.xuejiai.aaf.framework.engine.knowledge.chunker.ChunkConfig;
 import com.xuejiai.aaf.framework.engine.knowledge.chunker.SectionAwareChunker;
 import com.xuejiai.aaf.framework.engine.knowledge.chunker.SectionOutlineBuilder;
 import com.xuejiai.aaf.framework.engine.knowledge.embedding.EmbeddingProperties;
 import com.xuejiai.aaf.framework.engine.knowledge.graph.ChunkFacts;
+import com.xuejiai.aaf.framework.engine.knowledge.graph.EntityExtractionPrompt;
 import com.xuejiai.aaf.framework.engine.knowledge.graph.EntityExtractionService;
 import com.xuejiai.aaf.framework.engine.knowledge.graph.EntityResolutionPrompt;
+import com.xuejiai.aaf.framework.engine.knowledge.graph.ExtractedTriple;
 import com.xuejiai.aaf.framework.engine.knowledge.graph.ExtractionContract;
 import com.xuejiai.aaf.framework.engine.knowledge.importer.ImporterFactory;
+import com.xuejiai.aaf.framework.engine.knowledge.importer.ModelAssetProfile;
+import com.xuejiai.aaf.framework.engine.knowledge.importer.ModelStructure;
+import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyRegistrationPort;
 import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyStore;
 import com.xuejiai.aaf.framework.engine.knowledge.summary.KnowledgeDocumentSummaryService;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.FocusExtractionContextAssembler;
+import com.xuejiai.aaf.framework.engine.knowledge.trusted.FocusExtractionContextAssembler.FocusContext;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeIngestConfigurationService;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.TrustedKnowledgeStore;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.TrustedKnowledgeStore.RunContext;
@@ -55,7 +64,7 @@ public class KnowledgePipelineService {
     private static final int EXTRACTION_CONTEXT_BUDGET = 12_000;
     private static final int MAX_ERROR_LENGTH = 2_000;
 
-    /** 无导入器的文件类型的固定失败原因；前端据此对 3D 资产显示"解析待上线"，修改须同步前端。 */
+    /** 无导入器的文件类型的固定失败原因（不可重试）。 */
     public static final String UNSUPPORTED_FILE_TYPE_ERROR = "暂不支持解析该文件类型";
 
     private final ImporterFactory importerFactory;
@@ -67,6 +76,7 @@ public class KnowledgePipelineService {
     private final FocusExtractionContextAssembler contextAssembler;
     private final KnowledgeIngestConfigurationService configurationService;
     private final OntologyStore ontologyStore;
+    private final OntologyRegistrationPort ontologyRegistrationPort;
     private final EntityExtractionService extractionService;
     private final KnowledgeDocumentStatusPort documentStatusPort;
     private final KnowledgeSourceVersionPort sourceVersionPort;
@@ -112,17 +122,20 @@ public class KnowledgePipelineService {
                     sourceVersionPort.freeze(documentId, filename, fullText, contentHash);
 
             updateProgress(documentId, PipelineStep.CHUNK, 1, startTime);
-            var chunkConfig = strategySelector.selectStrategy(knowledgeBaseId);
+            var structure = importResult.structure();
+            var chunkConfig = effectiveChunkConfig(knowledgeBaseId, structure);
             var chunkDigest = TrustedKnowledgeStore.sha256(chunkConfig.toString());
             var configuration = configurationService.resolve();
-            // AAF-131 在此之前对结构化文档调用 OntologyRegistrationPort.ensure；随后只读一次快照，
-            // 同一份快照既计入 fingerprint 又交给 beginRun 冻结，两次读取之间提交的新版本不会造成二者不一致
+            // 结构化文档先登记所需本体片段，再只读一次快照：同一份快照既计入 fingerprint 又交给 beginRun 冻结，
+            // 两次读取之间提交的新版本不会造成二者不一致；登记冲突以不可重试异常失败
+            if (structure != null && structure.ontology() != null) {
+                ontologyRegistrationPort.ensure(knowledgeBaseId, structure.ontology());
+            }
             var ontology = ontologyStore.currentSnapshot(knowledgeBaseId);
             var contract = ExtractionContract.forOntology(ontology);
-            var fingerprint =
-                    TrustedKnowledgeStore.sha256(
-                            String.join(
-                                    "|",
+            var fingerprintParts =
+                    new ArrayList<String>(
+                            Arrays.asList(
                                     contentHash,
                                     sourceVersion.checksum(),
                                     PARSER_VERSION,
@@ -144,6 +157,11 @@ public class KnowledgePipelineService {
                                     configuration.ontologyNormalizationPromptPairDigest(),
                                     configuration.ontologyNormalizationOutputContractVersion(),
                                     configuration.ontologyNormalizationConfigDigest()));
+            // 只对结构化文档追加导入器版本，文本文档 fingerprint 不变
+            if (structure != null) {
+                fingerprintParts.add(structure.importerVersion());
+            }
+            var fingerprint = TrustedKnowledgeStore.sha256(String.join("|", fingerprintParts));
             run =
                     truthStore.beginRun(
                             knowledgeBaseId,
@@ -158,7 +176,7 @@ public class KnowledgePipelineService {
                             contract,
                             embeddingProperties.model());
             if ("READY".equals(run.status()) || "PUBLISHED".equals(run.status())) {
-                var receipt = truthStore.publish(run);
+                var receipt = truthStore.publish(run, assetProfile(structure));
                 documentSummaryService.summarize(run, true);
                 progressMap.remove(documentId);
                 return new PipelineResult(
@@ -192,24 +210,16 @@ public class KnowledgePipelineService {
             executionGuard.run();
 
             updateProgress(documentId, PipelineStep.EXTRACT_FACTS, 4, startTime);
-            var chunkFacts = extractFacts(run, storedChunks, documentId, executionGuard);
-            executionGuard.run();
-            try {
-                extractionService.persist(run, chunkFacts, executionGuard);
-            } catch (TaskExecutionInProgressException inProgress) {
-                throw inProgress;
-            } catch (Exception persistFailure) {
-                log.warn(
-                        "知识库实体消歧或事实写入失败，降级跳过图谱事实，documentId={}, runId={}, 原因={}",
-                        documentId,
-                        run.runId(),
-                        persistFailure.getMessage());
+            if (structure != null) {
+                persistStructuredFacts(run, storedChunks, structure, executionGuard);
+            } else {
+                persistExtractedFacts(run, storedChunks, documentId, executionGuard);
             }
             executionGuard.run();
 
             updateProgress(documentId, PipelineStep.PUBLISH, 5, startTime);
             truthStore.markReady(run);
-            var receipt = truthStore.publish(run);
+            var receipt = truthStore.publish(run, assetProfile(structure));
             documentSummaryService.summarize(run, false);
             progressMap.remove(documentId);
             return new PipelineResult(
@@ -255,6 +265,108 @@ public class KnowledgePipelineService {
 
     public Optional<PipelineProgress> getProgress(Long documentId) {
         return Optional.ofNullable(progressMap.get(documentId));
+    }
+
+    /** 结构化文档的资产概要随发布写入；非结构化文档为 null。 */
+    private static ModelAssetProfile assetProfile(ModelStructure structure) {
+        return structure == null ? null : structure.profile();
+    }
+
+    /**
+     * 选择分块配置。结构化文档的块大小不小于 {@link ModelStructure#MAX_SECTION_CHARACTERS}，使导入器的每一节落在同一分块内、证据句不跨块；
+     * 策略与重叠沿用知识库配置。
+     */
+    private ChunkConfig effectiveChunkConfig(Long knowledgeBaseId, ModelStructure structure) {
+        var configured = strategySelector.selectStrategy(knowledgeBaseId);
+        if (structure == null || configured.chunkSize() >= ModelStructure.MAX_SECTION_CHARACTERS) {
+            return configured;
+        }
+        return new ChunkConfig(
+                configured.strategy(),
+                ModelStructure.MAX_SECTION_CHARACTERS,
+                configured.overlapSize());
+    }
+
+    /** 文本文档：逐块 LLM 抽取后写入；写入失败降级跳过图谱事实，仍发布分块。 */
+    private void persistExtractedFacts(
+            RunContext run,
+            List<StoredChunk> storedChunks,
+            Long documentId,
+            Runnable executionGuard) {
+        var chunkFacts = extractFacts(run, storedChunks, documentId, executionGuard);
+        executionGuard.run();
+        try {
+            extractionService.persist(run, chunkFacts, executionGuard);
+        } catch (TaskExecutionInProgressException inProgress) {
+            throw inProgress;
+        } catch (Exception persistFailure) {
+            log.warn(
+                    "知识库实体消歧或事实写入失败，降级跳过图谱事实，documentId={}, runId={}, 原因={}",
+                    documentId,
+                    run.runId(),
+                    persistFailure.getMessage());
+        }
+    }
+
+    /**
+     * 结构化文档：不调用 LLM，按证据句把导入器产出的三元组归属到分块（多命中取第一个），每块按单块事实上限分批构造后一次写入。
+     *
+     * <p>写入数必须等于产出数（约束拒绝、消歧丢弃都会使二者不等），否则文档失败且不发布；{@code persist} 抛错同样失败，不降级。
+     */
+    private void persistStructuredFacts(
+            RunContext run,
+            List<StoredChunk> storedChunks,
+            ModelStructure structure,
+            Runnable executionGuard) {
+        var triples = structure.triples();
+        var byChunk = new TreeMap<Integer, List<ExtractedTriple>>();
+        for (var triple : triples) {
+            byChunk.computeIfAbsent(locateChunk(storedChunks, triple), key -> new ArrayList<>())
+                    .add(triple);
+        }
+        var chunkFacts = new ArrayList<ChunkFacts>();
+        for (var entry : byChunk.entrySet()) {
+            executionGuard.run();
+            var chunk = storedChunks.get(entry.getKey());
+            var context =
+                    new FocusContext(chunk.stableId(), chunk.content(), List.of(), List.of());
+            var chunkTriples = entry.getValue();
+            for (var from = 0;
+                    from < chunkTriples.size();
+                    from += EntityExtractionPrompt.MAX_FACTS_PER_CHUNK) {
+                var to =
+                        Math.min(
+                                chunkTriples.size(),
+                                from + EntityExtractionPrompt.MAX_FACTS_PER_CHUNK);
+                chunkFacts.add(
+                        extractionService.prepareDeterministic(
+                                run, context, chunkTriples.subList(from, to)));
+            }
+        }
+        executionGuard.run();
+        var persisted =
+                chunkFacts.isEmpty() ? 0 : extractionService.persist(run, chunkFacts, executionGuard);
+        if (persisted != triples.size()) {
+            throw new NonRetryableTaskException(
+                    "结构事实写入不完整：导入器产出 "
+                            + triples.size()
+                            + " 条，写入 "
+                            + persisted
+                            + " 条（类型约束拒绝或实体消歧丢弃），未发布该版本");
+        }
+    }
+
+    /** 返回首个正文包含证据句的分块下标；找不到时以不可重试异常失败。 */
+    private int locateChunk(List<StoredChunk> storedChunks, ExtractedTriple triple) {
+        var quote = triple.evidenceQuote();
+        if (quote != null && !quote.isBlank()) {
+            for (var index = 0; index < storedChunks.size(); index++) {
+                if (storedChunks.get(index).content().contains(quote)) {
+                    return index;
+                }
+            }
+        }
+        throw new NonRetryableTaskException("结构三元组的证据句未落在任何分块内：" + quote);
     }
 
     /**

@@ -37,6 +37,6 @@ public class PlainTextImporter implements DocumentImporter {
                 content.isEmpty()
                         ? List.<DocumentSection>of()
                         : List.of(new DocumentSection(content, 0, Map.of()));
-        return new ImportResult(sections, filename, content.length());
+        return new ImportResult(sections, filename, content.length(), null);
     }
 }

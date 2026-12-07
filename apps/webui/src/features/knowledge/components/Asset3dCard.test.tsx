@@ -6,7 +6,6 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import type { KnowledgeDocument } from "@/lib/types/knowledge"
-import { UNSUPPORTED_PARSE_ERROR } from "../document-status"
 import { Asset3dCard } from "./Asset3dCard"
 
 const DOCUMENT: KnowledgeDocument = {
@@ -25,26 +24,29 @@ const DOCUMENT: KnowledgeDocument = {
   fileType: "glb",
   fileSize: 464_000,
   contentHash: null,
-  status: 3,
-  errorMessage: UNSUPPORTED_PARSE_ERROR,
+  status: 2,
+  errorMessage: null,
   chunkCount: 0,
+  assetProfile: null,
   createTime: "2026-12-05T10:00:00",
   updateTime: "2026-12-05T10:00:00"
 }
 
 describe("Asset3dCard", () => {
-  it("Given 一期上传的 GLB When 渲染 Then 显示名称、格式与解析待上线", () => {
+  it("Given 已入库的 GLB When 渲染 Then 显示名称、格式与处理状态", () => {
     render(<Asset3dCard document={DOCUMENT} onOpen={vi.fn()} />)
 
     expect(screen.getByText("RobotExpressive.glb")).toBeInTheDocument()
     expect(screen.getByText("GLB")).toBeInTheDocument()
-    expect(screen.getByText("解析待上线")).toBeInTheDocument()
-    expect(screen.queryByText("失败")).not.toBeInTheDocument()
+    expect(screen.getByText("已完成")).toBeInTheDocument()
   })
 
-  it("Given 其他原因失败 When 渲染 Then 显示失败", () => {
+  it("Given 解析失败 When 渲染 Then 显示失败", () => {
     render(
-      <Asset3dCard document={{ ...DOCUMENT, errorMessage: "存储读取失败" }} onOpen={vi.fn()} />
+      <Asset3dCard
+        document={{ ...DOCUMENT, status: 3, errorMessage: "存储读取失败" }}
+        onOpen={vi.fn()}
+      />
     )
 
     expect(screen.getByText("失败")).toBeInTheDocument()

@@ -181,7 +181,7 @@ class KnowledgePipelineServiceTest extends BaseMockitoUnitTest {
             when(importer.importDocument(any(), eq("note.md")))
                     .thenReturn(
                             new ImportResult(
-                                    List.of(new DocumentSection("正文", 1, Map.of())), "note", 2));
+                                    List.of(new DocumentSection("正文", 1, Map.of())), "note", 2, null));
         } catch (java.io.IOException impossible) {
             throw new IllegalStateException(impossible);
         }

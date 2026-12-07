@@ -87,3 +87,49 @@
 - 列表增 `fileCategory`：`MODEL_3D` / `DOCUMENT` / 缺省全部
 - 新增 `KnowledgeFileCategory`，统一模型类型与 MIME 映射
 - `DOCUMENT` 含 file_type 为空的文档
+
+## #13106 导入器契约与 GltfImporter
+
+✅ 12-06 — developer-service（未编译、未运行测试）
+
+- `ImportResult` 增 `structure`，全部构造点传 null
+- 新增 `GltfImporter`/`GltfModel`/`ModelStructure`/`ModelAssetProfile`
+- 偏差：旋转阈值 3°（Wave 中 UpperArm.R 仅 4.9°）
+- 偏差：重名下标按同类型判定；阈值与上限为常量
+- 删前端"解析待上线"分支；`TextNormalizer` 改 public
+
+> **注意**：单节上限 480 字，知识库分块小于此值时证据句可能跨块，#13107 完整性校验会判失败；挂载骨骼不含顶层节点，父节点带网格时记为挂载于部件；骨骼也产出 DRIVES（ANIMATION→BONE）；RobotExpressive 单测与 `src/test/resources/gltf/` 样本按用户要求未添加，待 #13110 前补齐。
+
+## #13107 确定性抽取接入管道
+
+✅ 12-06 — developer-service（未编译、未运行测试）
+
+- 结构化文档先 `ensure` 再读一次快照，fingerprint 追加导入器版本
+- 跳过 LLM；按证据句定位首个分块，每块按 100 条分批 `prepareDeterministic`
+- `persist` 写入数≠产出数或证据未落块即不可重试失败；persist 抛错不降级
+- 决策：模型文档块大小强制不小于 480（`ModelStructure.MAX_SECTION_CHARACTERS`），证据不跨块
+- 偏差：焦点上下文不带邻块；#13107 单测按用户要求未添加
+
+## #13109 资产概要（后端）
+
+✅ 12-06 — developer-service（未编译、未运行测试）
+
+- v20 `ai_knowledge_document` 增 `asset_profile JSONB`（直接改 v20）
+- 决策：`publish(run, ModelAssetProfile)` 参数传入，首发与代际复用两条 UPDATE 同写；非结构化传 null 置空；序列化失败随事务回滚
+- 实体 `assetProfile` 只读映射（JSON），`KnowledgeDocumentVO` 在 `chunkCount` 后增 `assetProfile`，两处构造点同步
+- 同步测试：`TrustedKnowledgePublishTest`、`TrustedKnowledgeStoreRunTest` 改为 `publish(run, null)`；概要写入/复用/回滚单测按用户要求未添加
+- 前端待办（developer-webui）：`KnowledgeDocument` 类型加 `assetProfile: { format; parts; materials; animations; expressions; bones; triangles; bboxMin/bboxMax: [x,y,z] | null; animationDrivenParts: Record<动画名, 部件名[]> } | null`；列表接口（`GET /{id}/documents`，权限不变）已返回；卡片显示部件/材质/动画数，预览驱动动画取 `animationDrivenParts`，材质名不在概要内，由预览从 GLB 读取
+
+> **注意**：旧数据或解析失败文档 `assetProfile` 为 null，前端需兜底；Hibernate JSON 反序列化 record（含 `double[]`）待 #13110 联调确认。
+
+## #13109 资产概要（前端）
+
+✅ 12-07 — developer-webui（未编译、未运行测试）
+
+- `KnowledgeDocument` 增 `assetProfile: ModelAssetProfile | null`
+- 卡片显示部件/材质/动画数，概要为 null 不显示
+- 预览：播放动画列驱动部件并在部件列表标"驱动"；选中部件列驱动动画
+- 决策：概要名与部件 key 或节点名任一相等即匹配
+- 三处测试夹具补 `assetProfile: null`；新增卡片字段单测按用户要求未添加
+
+> **注意**：后端按清洗名、忽略大小写判重名追加 `#下标`，前端按原名、区分大小写追加；含特殊字符或大小写重名的节点可能匹配不上，#13110 用 RobotExpressive 核对。

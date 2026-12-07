@@ -77,7 +77,7 @@ public class PdfImporter implements DocumentImporter {
             }
 
             var title = extractTitle(doc, filename);
-            return new ImportResult(sections, title, totalChars);
+            return new ImportResult(sections, title, totalChars, null);
         } catch (IOException failure) {
             throw new IllegalStateException("PDF 解析失败: " + filename, failure);
         }

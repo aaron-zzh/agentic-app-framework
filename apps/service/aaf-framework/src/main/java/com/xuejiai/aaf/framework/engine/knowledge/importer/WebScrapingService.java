@@ -40,7 +40,7 @@ public class WebScrapingService {
         var title = doc.title().isBlank() ? url : doc.title();
         var body = doc.body();
         if (body == null) {
-            return new ImportResult(List.of(), title, 0);
+            return new ImportResult(List.of(), title, 0, null);
         }
 
         // 移除噪声标签
@@ -52,7 +52,7 @@ public class WebScrapingService {
         // 解析为 sections
         var sections = extractSections(contentRoot);
         long totalChars = sections.stream().mapToLong(s -> s.content().length()).sum();
-        return new ImportResult(sections, title, totalChars);
+        return new ImportResult(sections, title, totalChars, null);
     }
 
     /** 批量抓取，每个 URL 间隔速率限制 */

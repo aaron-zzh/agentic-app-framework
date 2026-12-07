@@ -1,8 +1,9 @@
 /**
- * 3D 资产预览对话框（AAF-131 #13105）：经原文件接口鉴权加载模型，交给共享 ModelViewer 渲染。
+ * 3D 资产预览对话框（AAF-131 #13105、#13109）：经原文件接口鉴权加载模型，交给共享 ModelViewer 渲染。
  *
  * 支持旋转缩放、播放模型自带动画、切换表情、点选部件查看部件名与材质。
- * 动画、表情、部件与材质列表全部取自已加载模型；交互状态只在本组件内，不进全局 store。
+ * 动画、表情、部件与材质列表全部取自已加载模型；驱动关系取自资产概要 `animationDrivenParts`，
+ * 前端不重复推导，概要为 null 时不显示。交互状态只在本组件内，不进全局 store。
  * 依赖 three，引入方需以 `next/dynamic`（ssr: false）加载。
  *
  * @example
@@ -43,6 +44,7 @@ interface AssetPreviewDialogProps {
 
 function ModelControls({
   info,
+  drivenParts,
   animation,
   expression,
   selected,
@@ -51,6 +53,8 @@ function ModelControls({
   onSelect
 }: {
   info: ModelInfo
+  /** 资产概要中的动画 → 受驱动部件名；概要为 null 时不显示驱动关系 */
+  drivenParts: Record<string, string[]> | null
   animation: ModelAnimationState | null
   expression: string | null
   selected: string | null
@@ -59,6 +63,17 @@ function ModelControls({
   onSelect: (key: string | null) => void
 }) {
   const selectedPart = info.parts.find((part) => part.key === selected)
+  const isPart = (part: ModelInfo["parts"][number], name: string) =>
+    name === part.key || name === part.name
+  // 当前动画驱动的部件名；未播放动画或无概要时为 null
+  const animationParts = animation && drivenParts ? (drivenParts[animation.key] ?? []) : null
+  // 驱动选中部件的动画；未选中部件或无概要时为 null
+  const partAnimations =
+    selectedPart && drivenParts
+      ? Object.entries(drivenParts)
+          .filter(([, names]) => names.some((name) => isPart(selectedPart, name)))
+          .map(([name]) => name)
+      : null
 
   return (
     <div className="flex min-h-0 flex-col gap-3">
@@ -87,6 +102,13 @@ function ModelControls({
         ) : (
           <p className="text-muted-foreground text-xs">模型不含动画</p>
         )}
+        {animationParts ? (
+          <p className="text-muted-foreground text-xs">
+            {animationParts.length > 0
+              ? `驱动部件：${animationParts.join("、")}`
+              : "该动画不驱动任何部件"}
+          </p>
+        ) : null}
       </section>
       <section className="flex flex-col gap-1.5">
         <h3 className="text-muted-foreground text-xs">表情</h3>
@@ -128,6 +150,11 @@ function ModelControls({
                   onClick={() => onSelect(part.key)}
                 >
                   <span className="truncate">{part.name}</span>
+                  {animationParts?.some((name) => isPart(part, name)) ? (
+                    <Badge variant="outline" className="ml-auto">
+                      驱动
+                    </Badge>
+                  ) : null}
                 </Button>
               </li>
             ))}
@@ -148,6 +175,18 @@ function ModelControls({
                 ))
               : "无"}
           </div>
+          {partAnimations ? (
+            <div className="flex flex-wrap items-center gap-1 text-xs">
+              <span className="text-muted-foreground">驱动动画</span>
+              {partAnimations.length > 0
+                ? partAnimations.map((name) => (
+                    <Badge key={name} variant="outline">
+                      {name}
+                    </Badge>
+                  ))
+                : "无"}
+            </div>
+          ) : null}
         </section>
       ) : (
         <Empty className="p-2">
@@ -203,6 +242,7 @@ function AssetPreviewBody({
       {info ? (
         <ModelControls
           info={info}
+          drivenParts={document.assetProfile?.animationDrivenParts ?? null}
           animation={animation}
           expression={expression}
           selected={selected}
