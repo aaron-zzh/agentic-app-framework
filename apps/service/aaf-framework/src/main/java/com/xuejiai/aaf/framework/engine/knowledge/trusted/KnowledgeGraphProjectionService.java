@@ -64,7 +64,20 @@ public class KnowledgeGraphProjectionService {
                 }
             }
         }
-        projectedKnowledgeBaseIds.forEach(this::notifyGraphProjected);
+        projectedKnowledgeBaseIds.forEach(
+                knowledgeBaseId -> {
+                    markCommunityStale(knowledgeBaseId);
+                    notifyGraphProjected(knowledgeBaseId);
+                });
+    }
+
+    /** 图已变化：写社区待重算标记（仅已开启社区的库），由社区调度防抖并确认投影追平后重算。失败不影响投影结果。 */
+    private void markCommunityStale(Long knowledgeBaseId) {
+        try {
+            store.markCommunityStale(knowledgeBaseId);
+        } catch (RuntimeException failure) {
+            log.warn("写社区待重算标记失败，knowledgeBaseId={}", knowledgeBaseId, failure);
+        }
     }
 
     /**
@@ -286,6 +299,7 @@ public class KnowledgeGraphProjectionService {
                         requestKey);
                 return;
             }
+            markCommunityStale(rebuild.snapshot().knowledgeBaseId());
             log.info("知识图投影重建完成，knowledgeBaseId={}, requestKey={}", knowledgeBaseId, requestKey);
         } catch (RuntimeException failure) {
             store.completeGraphRebuild(rebuild, false, failure.getMessage());

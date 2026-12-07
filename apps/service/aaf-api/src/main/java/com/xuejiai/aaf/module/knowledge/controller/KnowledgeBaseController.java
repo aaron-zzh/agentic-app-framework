@@ -12,11 +12,13 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -24,11 +26,14 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.xuejiai.aaf.common.exception.BusinessException;
+import com.xuejiai.aaf.common.exception.GlobalErrorCode;
 import com.xuejiai.aaf.common.model.PageParam;
 import com.xuejiai.aaf.common.model.PageResult;
 import com.xuejiai.aaf.common.model.Result;
 import com.xuejiai.aaf.framework.crud.BaseCrudController;
 import com.xuejiai.aaf.framework.crud.BaseCrudService;
+import com.xuejiai.aaf.framework.crud.enforcement.AccessMode;
 import com.xuejiai.aaf.framework.logging.OperationLog;
 import com.xuejiai.aaf.framework.logging.OperationType;
 import com.xuejiai.aaf.module.knowledge.domain.KnowledgeBase;
@@ -49,11 +54,14 @@ import com.xuejiai.aaf.module.knowledge.vo.KnowledgeFactPageVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeFactQueryDTO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeGraphVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeGraphVO.GraphProjectionStatusVO;
+import com.xuejiai.aaf.module.knowledge.vo.KnowledgeOntologyActionDTO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeSearchDTO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeSearchResponseVO;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -73,6 +81,7 @@ public class KnowledgeBaseController
                 PageParam> {
 
     private final KnowledgeBaseService knowledgeBaseService;
+    private final HttpServletRequest httpRequest;
 
     @Override
     protected BaseCrudService<
@@ -83,6 +92,37 @@ public class KnowledgeBaseController
                     PageParam>
             getService() {
         return knowledgeBaseService;
+    }
+
+    /**
+     * 更新知识库。
+     *
+     * <p>携带治理 Header {@code X-AAF-Access-Mode: admin-maintenance} 时走治理入口，只能修改社区配置；
+     * 权限由 CRUD 安全管线按 {@code system:knowledge-base:access-mode:admin-maintenance} 校验。默认访问下社区配置只允许所有者修改。
+     */
+    @Override
+    @Operation(summary = "更新知识库")
+    @PreAuthorize("isAuthenticated()")
+    @PutMapping("/{id}")
+    public Result<KnowledgeBaseVO> update(
+            @Parameter(description = "知识库 ID") @PathVariable Long id,
+            @Validated @RequestBody KnowledgeBaseUpdateDTO request) {
+        return Result.success(
+                governanceRequested()
+                        ? knowledgeBaseService.updateGovernance(id, request)
+                        : knowledgeBaseService.update(id, request));
+    }
+
+    /** 只识别 admin-maintenance；是否有权使用由 CRUD 安全管线的访问模式权限码判定。 */
+    private boolean governanceRequested() {
+        var value = httpRequest.getHeader(AccessMode.HTTP_HEADER);
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        if (!AccessMode.ADMIN_MAINTENANCE.permissionSegment().equals(value.trim())) {
+            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "不支持的 CRUD 访问模式");
+        }
+        return true;
     }
 
     @Operation(summary = "后台运维知识库列表")
@@ -210,6 +250,21 @@ public class KnowledgeBaseController
     @PostMapping("/{id}/vector-projection/rebuild")
     public Result<GraphProjectionStatusVO> rebuildVectorProjection(@PathVariable Long id) {
         return Result.success(knowledgeBaseService.rebuildVectorProjection(id));
+    }
+
+    @Operation(
+            summary = "重算知识库社区",
+            description = "仅已开启社区的库；写入待重算标记，由社区调度防抖后执行，摘要费用记到知识库所有者")
+    @OperationLog(
+            module = "知识库",
+            type = OperationType.OTHER,
+            description = "重算知识库社区",
+            bizNo = "#{p0.id}")
+    @PreAuthorize("isAuthenticated()")
+    @PostMapping("/actions/rebuild-community")
+    public Result<KnowledgeBaseVO> rebuildCommunity(
+            @Valid @RequestBody KnowledgeOntologyActionDTO request) {
+        return Result.success(knowledgeBaseService.requestCommunityRebuild(request.id()));
     }
 
     @Operation(summary = "知识库文档列表（fileCategory：MODEL_3D 仅 glTF 模型，DOCUMENT 其余类型，缺省全部）")

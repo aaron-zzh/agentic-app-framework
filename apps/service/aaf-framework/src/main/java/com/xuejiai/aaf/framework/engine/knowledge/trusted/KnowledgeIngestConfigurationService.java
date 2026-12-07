@@ -35,6 +35,10 @@ public class KnowledgeIngestConfigurationService {
     public static final String DOCUMENT_SUMMARY_USER_PROMPT = "aaf.knowledge.document-summary.user";
     public static final String BASE_SUMMARY_SYSTEM_PROMPT = "aaf.knowledge.base-summary.system";
     public static final String BASE_SUMMARY_USER_PROMPT = "aaf.knowledge.base-summary.user";
+    public static final String COMMUNITY_SUMMARY_SYSTEM_PROMPT =
+            "aaf.knowledge.community-summary.system";
+    public static final String COMMUNITY_SUMMARY_USER_PROMPT =
+            "aaf.knowledge.community-summary.user";
 
     private final PromptTemplateService promptTemplates;
     private final ModelPreferenceRepository preferenceRepository;
@@ -78,6 +82,14 @@ public class KnowledgeIngestConfigurationService {
                 promptTemplates.requirePublished(DOCUMENT_SUMMARY_USER_PROMPT),
                 promptTemplates.requirePublished(BASE_SUMMARY_SYSTEM_PROMPT),
                 promptTemplates.requirePublished(BASE_SUMMARY_USER_PROMPT),
+                resolveSystemChatModel(CapabilityRoutingContext.CAP_KNOWLEDGE_SUMMARY));
+    }
+
+    /** 解析社区摘要使用的 Prompt 与系统模型；模型与文档摘要共用知识摘要能力偏好。 */
+    public CommunitySummarySnapshot resolveCommunitySummary() {
+        return new CommunitySummarySnapshot(
+                promptTemplates.requirePublished(COMMUNITY_SUMMARY_SYSTEM_PROMPT),
+                promptTemplates.requirePublished(COMMUNITY_SUMMARY_USER_PROMPT),
                 resolveSystemChatModel(CapabilityRoutingContext.CAP_KNOWLEDGE_SUMMARY));
     }
 
@@ -159,4 +171,8 @@ public class KnowledgeIngestConfigurationService {
             ResolvedPromptTemplate baseSystem,
             ResolvedPromptTemplate baseUser,
             String modelId) {}
+
+    /** 社区摘要的配置快照。 */
+    public record CommunitySummarySnapshot(
+            ResolvedPromptTemplate system, ResolvedPromptTemplate user, String modelId) {}
 }

@@ -48,6 +48,7 @@ public final class KnowledgeSearchToolHandler implements ContextAwareToolHandler
                 + "问题涉及多个方面或多个对象时（如“饮食和运动分别注意什么”“A 与 B 的区别”），按方面拆成多个独立检索语句分别调用本工具，"
                 + "每次只检索一个方面，汇总全部结果后再回答；首次结果不足以回答某一方面时，可换用更具体的说法再检索。"
                 + "检索结果为空时如实告知未找到相关资料，不要编造。"
+                + "结果可能附带 communities（知识库主题社区摘要），可用于理解背景，具体事实以资料片段为准。"
                 + "只接受 query 与 topK 参数，不接受知识库或文档 ID。";
     }
 
@@ -111,14 +112,15 @@ public final class KnowledgeSearchToolHandler implements ContextAwareToolHandler
                         "assistant-knowledge-search",
                         requireQuery(arguments.get("query")),
                         optionalTopK(arguments.get("topK")));
-        if (response.results().isEmpty()) {
+        if (response.results().isEmpty() && response.communities().isEmpty()) {
             return result(
                     new SearchResponse(
                             true,
                             "NO_MATCH",
                             "未检索到相关资料，请如实告知用户",
                             response.results(),
-                            response.degradedChannels()));
+                            response.degradedChannels(),
+                            response.communities()));
         }
         return result(response);
     }

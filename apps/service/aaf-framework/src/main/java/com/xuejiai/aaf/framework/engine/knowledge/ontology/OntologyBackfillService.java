@@ -167,8 +167,8 @@ public class OntologyBackfillService {
 
         // c：实体键重算与合并
         var merges = knowledgeStore.convergeEntityKeys(knowledgeBaseId, retyped);
-        // j2：AAF-130 社区失效挂点。merges 中实体所属社区置 STALE 并写 community_stale_at（内联 SQL，与
-        // TrustedKnowledgeStore.markSummaryStale 写法一致）。AAF-130 社区表尚未合入，由后合入者在此补充，与本事务同提交。
+        // j2：AAF-130 社区失效挂点。merges 中实体在已发布代际所属社区及其上层置 STALE，并写 community_stale_at，与本事务同提交
+        knowledgeStore.markMergedEntityCommunitiesStale(knowledgeBaseId, merges);
 
         // d：事实改指向幸存实体
         var changedFacts =

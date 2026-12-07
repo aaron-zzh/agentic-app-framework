@@ -638,6 +638,12 @@ final class DefaultRealtimeConversationSession implements RealtimeConversationSe
         for (var index = 0; index < items.size(); index++) {
             output.append("\n[").append(index + 1).append("] ").append(items.get(index).content());
         }
+        if (!result.communities().isEmpty()) {
+            output.append("\n主题背景（仅供理解，事实以上述片段为准）：");
+            for (var community : result.communities()) {
+                output.append("\n- ").append(community.title()).append("：").append(community.summary());
+            }
+        }
         return output.toString();
     }
 

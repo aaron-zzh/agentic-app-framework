@@ -101,4 +101,12 @@ public class KnowledgeBase extends BaseEntity {
      */
     @Column(name = "auto_inject", nullable = false)
     private Boolean autoInject = false;
+
+    /** 是否计算图谱社区；只有知识库所有者与 ADMIN_MAINTENANCE 可改。 */
+    @Column(name = "community_enabled", nullable = false)
+    private Boolean communityEnabled = false;
+
+    /** 检索时如何使用社区：NONE 不使用、LOCAL 附加命中分块所属社区摘要、DRIFT 社区匹配加权；只由服务端按知识库配置决定。 */
+    @Column(name = "community_search_mode", nullable = false, length = 16)
+    private String communitySearchMode = "NONE";
 }

@@ -17,8 +17,8 @@ VALUES (
       "icon": "database",
       "group": "knowledge",
       "groupLabel": "知识库",
-      "description": "知识库运维：统计、向量与图投影重建、失败文档重试",
-      "access": {"read": true, "create": false, "update": false, "delete": false},
+      "description": "知识库运维：统计、向量与图投影重建、失败文档重试、社区配置",
+      "access": {"read": true, "create": false, "update": true, "delete": false},
       "fields": [
         {"type":"number","name":"id","label":"ID","readOnly":true},
         {"type":"text","name":"name","label":"名称","readOnly":true},
@@ -37,15 +37,28 @@ VALUES (
         {"type":"number","name":"chunkOverlap","label":"分块重叠","readOnly":true},
         {"type":"number","name":"documentCount","label":"文档数","readOnly":true},
         {"type":"number","name":"status","label":"状态","readOnly":true},
+        {"type":"checkbox","name":"communityEnabled","label":"计算图谱社区"},
+        {"type":"select","name":"communitySearchMode","label":"社区检索模式",
+          "options":[
+            {"label":"不使用","value":"NONE"},
+            {"label":"LOCAL（附加命中分块所属社区摘要）","value":"LOCAL"},
+            {"label":"DRIFT（社区匹配加权）","value":"DRIFT"}
+          ]},
         {"type":"date","name":"createTime","label":"创建时间","readOnly":true,"includeTime":true},
         {"type":"date","name":"updateTime","label":"更新时间","readOnly":true,"includeTime":true}
       ],
       "listView": {
-        "columns": ["name","visibility","scopeCode","documentCount","status","updateTime"],
+        "columns": ["name","visibility","scopeCode","documentCount","status","communityEnabled","updateTime"],
         "defaultSort": "updateTime:desc",
         "searchableFields": ["name"],
         "filterableFields": ["visibility","status"]
       },
+      "actions": [
+        {"key":"rebuild-community","label":"重算社区","type":"single","execution":"sync",
+         "endpoint":"/api/knowledge-bases/actions/rebuild-community",
+         "confirmMessage":"将标记该知识库社区待重算，调度防抖后重新聚类并生成社区摘要，摘要费用记到知识库所有者，是否继续？",
+         "visibleWhen":"$record.communityEnabled === true","position":"rowAction"}
+      ],
       "customViews": [
         {
           "key": "ops",

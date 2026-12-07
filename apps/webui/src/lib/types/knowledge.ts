@@ -24,6 +24,9 @@ export type KnowledgeBaseVisibility = "PRIVATE" | "ORG" | "SYSTEM_PUBLIC"
 /** 分块策略：auto 使用默认块大小与重叠，semantic 使用知识库自定义块大小与重叠。 */
 export type KnowledgeChunkStrategy = "auto" | "semantic"
 
+/** 社区检索模式：NONE 不使用、LOCAL 附加命中分块所属社区摘要、DRIFT 社区匹配加权。 */
+export type KnowledgeCommunitySearchMode = "NONE" | "LOCAL" | "DRIFT"
+
 /** 知识库。 */
 export interface KnowledgeBase {
   id: number
@@ -43,6 +46,10 @@ export interface KnowledgeBase {
   chunkOverlap: number
   status: KnowledgeBaseStatus
   documentCount: number
+  /** 是否计算图谱社区；仅所有者与运维管理员可改。 */
+  communityEnabled: boolean
+  /** 社区检索模式；仅所有者与运维管理员可改。 */
+  communitySearchMode: KnowledgeCommunitySearchMode
   createTime: string
   updateTime: string
 }
@@ -100,6 +107,12 @@ export interface CreateKnowledgeBaseInput {
   chunkStrategy?: KnowledgeChunkStrategy
   chunkSize?: number
   chunkOverlap?: number
+}
+
+/** 更新知识库入参：局部更新；社区字段仅所有者可提交，非所有者提交时整次保存被拒。 */
+export interface UpdateKnowledgeBaseInput extends Partial<CreateKnowledgeBaseInput> {
+  communityEnabled?: boolean
+  communitySearchMode?: KnowledgeCommunitySearchMode
 }
 
 /** 图谱节点。 */
@@ -173,9 +186,46 @@ export interface SearchResultItem {
   source: SearchResultSource
 }
 
+/**
+ * 知识库社区检索状态。
+ * - NOT_APPLICABLE：当前检索模式不使用社区
+ * - DISABLED：知识库未开启社区
+ * - NOT_READY：尚无已发布社区或社区查询失败
+ * - SKIPPED_SOURCE_FILTER：带来源过滤，跳过社区
+ * - APPLIED：已应用社区
+ */
+export type KnowledgeCommunityStatus =
+  | "NOT_APPLICABLE"
+  | "DISABLED"
+  | "NOT_READY"
+  | "SKIPPED_SOURCE_FILTER"
+  | "APPLIED"
+
+/** 检索命中的社区摘要（LOCAL / DRIFT 附加的主题背景）。 */
+export interface KnowledgeSearchCommunity {
+  /** 所属知识库 stable_id */
+  knowledgeBaseId: string
+  /** 社区编号 */
+  communityId: number
+  /** 社区层级 */
+  level: number
+  /** 社区标题 */
+  title: string
+  /** 社区摘要 */
+  summary: string
+  /** 关键实体名称 */
+  keyEntities: string[]
+  /** 社区得分 */
+  score: number
+}
+
 /** 授权多库检索响应。 */
 export interface SearchResponse {
   results: SearchResultItem[]
   searchedKnowledgeBaseIds: string[]
   degradedChannels: KnowledgeSearchChannel[]
+  /** 命中的社区摘要 */
+  communities?: KnowledgeSearchCommunity[]
+  /** 各知识库社区检索状态，key 为知识库 stable_id */
+  communityStatuses?: Record<string, KnowledgeCommunityStatus>
 }

@@ -73,6 +73,7 @@ import com.xuejiai.aaf.module.knowledge.vo.KnowledgeGraphVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeGraphVO.GraphProjectionStatusVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeSearchDTO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeSearchResponseVO;
+import com.xuejiai.aaf.module.knowledge.vo.KnowledgeSearchResponseVO.CommunityVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeSearchResponseVO.SearchResultItemVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeSearchResponseVO.SourceVO;
 import com.xuejiai.aaf.module.system.file.api.FileStoragePort;
@@ -113,6 +114,9 @@ public class KnowledgeBaseService
     private static final String LIBRARY_SOURCE_TYPE = "BUSINESS_OBJECT";
     private static final Set<String> PLATFORM_ADMIN_AUTHORITIES =
             Set.of("ROLE_ADMIN", "ROLE_SUPER_ADMIN");
+
+    /** 当前写入的访问模式；只由 {@link #updateGovernance} 绑定，写入钩子拿不到访问模式，未绑定即默认访问。 */
+    private static final ScopedValue<AccessMode> WRITE_MODE = ScopedValue.newInstance();
 
     private final KnowledgeBaseRepository knowledgeBaseRepository;
     private final KnowledgeDocumentRepository knowledgeDocumentRepository;
@@ -157,6 +161,8 @@ public class KnowledgeBaseService
                 Objects.requireNonNullElse(entity.getChunkOverlap(), 50),
                 Objects.requireNonNullElse(entity.getDocumentCount(), 0L),
                 entity.getStatus(),
+                Boolean.TRUE.equals(entity.getCommunityEnabled()),
+                Objects.requireNonNullElse(entity.getCommunitySearchMode(), "NONE"),
                 entity.getCreateTime(),
                 entity.getUpdateTime());
     }
@@ -179,6 +185,14 @@ public class KnowledgeBaseService
 
     @Override
     protected void updateEntity(KnowledgeBase entity, KnowledgeBaseUpdateDTO request) {
+        if (governanceWrite()) {
+            // 治理访问绕过个人范围，只开放社区配置，不借此修改他人知识库的其余字段
+            if (hasNonCommunityChanges(request)) {
+                throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "治理模式只能修改知识库社区配置");
+            }
+        } else if (hasCommunityChanges(request)) {
+            requireOwner(entity);
+        }
         if (request.name() != null) {
             entity.setName(requireName(request.name()));
         }
@@ -200,7 +214,50 @@ public class KnowledgeBaseService
         if (request.chunkOverlap() != null) {
             entity.setChunkOverlap(request.chunkOverlap());
         }
+        if (request.communityEnabled() != null) {
+            if (request.communityEnabled() && !Boolean.TRUE.equals(entity.getCommunityEnabled())) {
+                // 开启社区即请求首轮计算，由社区调度防抖后执行
+                truthStore.requestCommunityRebuild(entity.getId());
+            }
+            entity.setCommunityEnabled(request.communityEnabled());
+        }
+        if (request.communitySearchMode() != null) {
+            entity.setCommunitySearchMode(request.communitySearchMode());
+        }
         validateChunkConfig(entity);
+    }
+
+    /** 运维管理员修改社区配置；按 UPDATE 与 ADMIN_MAINTENANCE 校验，且只允许社区字段。 */
+    @Transactional
+    public KnowledgeBaseVO updateGovernance(Long id, KnowledgeBaseUpdateDTO request) {
+        return ScopedValue.where(WRITE_MODE, AccessMode.ADMIN_MAINTENANCE)
+                .call(() -> updateWithAccess(id, request, AccessMode.ADMIN_MAINTENANCE));
+    }
+
+    private static boolean governanceWrite() {
+        return WRITE_MODE.isBound() && WRITE_MODE.get() == AccessMode.ADMIN_MAINTENANCE;
+    }
+
+    private static boolean hasCommunityChanges(KnowledgeBaseUpdateDTO request) {
+        return request.communityEnabled() != null || request.communitySearchMode() != null;
+    }
+
+    private static boolean hasNonCommunityChanges(KnowledgeBaseUpdateDTO request) {
+        return request.name() != null
+                || request.description() != null
+                || request.visibility() != null
+                || request.scopeCode() != null
+                || request.chunkStrategy() != null
+                || request.chunkSize() != null
+                || request.chunkOverlap() != null;
+    }
+
+    /** 默认访问下社区配置只允许知识库所有者修改；组织成员即使有写权限也不能开启社区计算（摘要费用记到所有者）。 */
+    private void requireOwner(KnowledgeBase entity) {
+        var ownerId = operatorContext.currentOwnerId().orElse(null);
+        if (ownerId == null || !ownerId.equals(entity.getOwnerId())) {
+            throw new BusinessException(GlobalErrorCode.FORBIDDEN, "只有知识库所有者或运维管理员可修改社区配置");
+        }
     }
 
     @Override
@@ -531,6 +588,21 @@ public class KnowledgeBaseService
     /** 本体后台动作的知识库对象级授权：按 UPDATE 与 ADMIN_MAINTENANCE 校验当前用户可维护该知识库。 */
     public void requireOntologyMaintainable(Long id) {
         requireEntity(id, CrudOperation.UPDATE, AccessMode.ADMIN_MAINTENANCE);
+    }
+
+    /**
+     * 管理后台手动重算社区：按 UPDATE 与 ADMIN_MAINTENANCE 校验，只写待重算标记，由社区调度防抖、确认投影追平后执行。
+     *
+     * <p>未开启社区的库不写标记，直接拒绝，避免运维误以为已触发计算。
+     */
+    @Transactional
+    public KnowledgeBaseVO requestCommunityRebuild(Long id) {
+        var knowledgeBase = requireEntity(id, CrudOperation.UPDATE, AccessMode.ADMIN_MAINTENANCE);
+        if (!Boolean.TRUE.equals(knowledgeBase.getCommunityEnabled())) {
+            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "知识库未开启社区计算");
+        }
+        truthStore.markCommunityStale(knowledgeBase.getId());
+        return toVO(knowledgeBase);
     }
 
     private GraphProjectionStatusVO graphProjectionStatus(KnowledgeBase knowledgeBase) {
@@ -880,7 +952,24 @@ public class KnowledgeBaseService
                 response.searchedKnowledgeBaseIds(),
                 response.degradedChannels().stream()
                         .map(Enum::name)
-                        .collect(java.util.stream.Collectors.toUnmodifiableSet()));
+                        .collect(java.util.stream.Collectors.toUnmodifiableSet()),
+                response.communities().stream()
+                        .map(
+                                community ->
+                                        new CommunityVO(
+                                                community.knowledgeBaseId(),
+                                                community.communityId(),
+                                                community.level(),
+                                                community.title(),
+                                                community.summary(),
+                                                community.keyEntities(),
+                                                community.score()))
+                        .toList(),
+                response.communityStatuses().entrySet().stream()
+                        .collect(
+                                java.util.stream.Collectors.toUnmodifiableMap(
+                                        java.util.Map.Entry::getKey,
+                                        entry -> entry.getValue().name())));
     }
 
     private KnowledgeDocument requireDocument(Long knowledgeBaseId, Long documentId) {

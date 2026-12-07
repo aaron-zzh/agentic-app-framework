@@ -74,7 +74,21 @@ public class DefaultKnowledgeSearchApi implements KnowledgeSearchApi {
                                                         hit.source().sourceKey(),
                                                         hit.source().sourceUri())))
                         .toList();
-        return new SearchResult(hits, response.degradedChannels());
+        var communities =
+                response.communities().stream()
+                        .map(
+                                community ->
+                                        new Community(
+                                                community.knowledgeBaseId(),
+                                                community.communityId(),
+                                                community.level(),
+                                                community.title(),
+                                                community.summary(),
+                                                community.keyEntities(),
+                                                community.score()))
+                        .toList();
+        return new SearchResult(
+                hits, response.degradedChannels(), communities, response.communityStatuses());
     }
 
     @Override

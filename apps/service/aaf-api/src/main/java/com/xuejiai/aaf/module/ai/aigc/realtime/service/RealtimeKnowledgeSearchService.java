@@ -33,6 +33,8 @@ public class RealtimeKnowledgeSearchService {
     private static final int MAX_QUERY_LENGTH = 500;
     private static final int MAX_RESULT_CONTENT_LENGTH = 1_500;
     private static final int MAX_TOTAL_CONTENT_LENGTH = 6_000;
+    private static final int MAX_COMMUNITY_SUMMARY_LENGTH = 800;
+    private static final int MAX_TOTAL_COMMUNITY_LENGTH = 2_000;
 
     private final KnowledgeSearchApi knowledgeSearchApi;
     private final PermissionExecutionService permissionExecutionService;
@@ -141,7 +143,34 @@ public class RealtimeKnowledgeSearchService {
                 "OK",
                 "检索完成",
                 items,
-                result.degradedChannels() == null ? Set.of() : result.degradedChannels());
+                result.degradedChannels() == null ? Set.of() : result.degradedChannels(),
+                communities(result.communities()));
+    }
+
+    /** 社区摘要单独限长，不挤占资料片段预算。 */
+    private List<SearchCommunity> communities(List<KnowledgeSearchApi.Community> communities) {
+        if (communities == null || communities.isEmpty()) {
+            return List.of();
+        }
+        var result = new ArrayList<SearchCommunity>();
+        var remainingLength = MAX_TOTAL_COMMUNITY_LENGTH;
+        for (var community : communities) {
+            if (remainingLength == 0) {
+                break;
+            }
+            var summary =
+                    truncate(
+                            Objects.requireNonNullElse(community.summary(), ""),
+                            Math.min(MAX_COMMUNITY_SUMMARY_LENGTH, remainingLength));
+            remainingLength -= summary.codePointCount(0, summary.length());
+            result.add(
+                    new SearchCommunity(
+                            community.knowledgeBaseId(),
+                            community.title(),
+                            summary,
+                            community.keyEntities()));
+        }
+        return result;
     }
 
     private String normalizeQuery(String query) {
@@ -185,13 +214,18 @@ public class RealtimeKnowledgeSearchService {
         return value.substring(0, value.offsetByCodePoints(0, maxLength));
     }
 
-    /** 提交给模型的精简检索结果。 */
+    /**
+     * 提交给模型的精简检索结果。
+     *
+     * @param communities 知识库服务端配置启用社区检索时附加的社区摘要，供模型理解主题背景
+     */
     public record SearchResponse(
             boolean success,
             String code,
             String message,
             List<SearchItem> results,
-            Set<String> degradedChannels) {
+            Set<String> degradedChannels,
+            List<SearchCommunity> communities) {
 
         public SearchResponse {
             code = Objects.requireNonNull(code, "code 不能为空");
@@ -202,10 +236,20 @@ public class RealtimeKnowledgeSearchService {
                             new LinkedHashSet<>(
                                     Objects.requireNonNull(
                                             degradedChannels, "degradedChannels 不能为空")));
+            communities = List.copyOf(Objects.requireNonNull(communities, "communities 不能为空"));
         }
 
         public static SearchResponse failure(String code, String message) {
-            return new SearchResponse(false, code, message, List.of(), Set.of());
+            return new SearchResponse(false, code, message, List.of(), Set.of(), List.of());
+        }
+    }
+
+    /** 社区摘要白名单字段。 */
+    public record SearchCommunity(
+            UUID knowledgeBaseId, String title, String summary, List<String> keyEntities) {
+
+        public SearchCommunity {
+            keyEntities = keyEntities == null ? List.of() : List.copyOf(keyEntities);
         }
     }
 

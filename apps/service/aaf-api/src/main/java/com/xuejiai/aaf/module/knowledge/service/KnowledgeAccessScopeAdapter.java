@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import com.xuejiai.aaf.framework.engine.knowledge.community.CommunityContracts.CommunitySearchMode;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeAccessScopePort;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeSearchContracts.AuthorizedKnowledgeBase;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeSearchContracts.AuthorizedQuery;
@@ -38,7 +39,8 @@ public class KnowledgeAccessScopeAdapter implements KnowledgeAccessScopePort {
         var candidates =
                 jdbcTemplate.query(
                         """
-                        SELECT stable_id, visibility, owner_id, org_id, workspace_id, scope_code
+                        SELECT stable_id, visibility, owner_id, org_id, workspace_id, scope_code,
+                               community_enabled, community_search_mode
                         FROM ai_knowledge_base
                         WHERE deleted = false AND status = 0
                           AND ((? AND visibility = 'SYSTEM_PUBLIC')
@@ -57,7 +59,9 @@ public class KnowledgeAccessScopeAdapter implements KnowledgeAccessScopePort {
                                         rs.getObject(3, Long.class),
                                         rs.getObject(4, Long.class),
                                         rs.getObject(5, Long.class),
-                                        rs.getString(6)),
+                                        rs.getString(6),
+                                        rs.getBoolean(7),
+                                        CommunitySearchMode.valueOf(rs.getString(8))),
                         query.includePublic(),
                         uuidArray(query.requestedKnowledgeBaseIds()));
         var allowed = new LinkedHashMap<UUID, AuthorizedKnowledgeBase>();
@@ -74,7 +78,12 @@ public class KnowledgeAccessScopeAdapter implements KnowledgeAccessScopePort {
             if (decision.allowed()) {
                 allowed.put(
                         candidate.id(),
-                        new AuthorizedKnowledgeBase(candidate.id(), candidate.visibility(), 1.0));
+                        new AuthorizedKnowledgeBase(
+                                candidate.id(),
+                                candidate.visibility(),
+                                1.0,
+                                candidate.communityEnabled(),
+                                candidate.communitySearchMode()));
             }
         }
         return new AuthorizedScope(Map.copyOf(allowed), snapshot.toString());
@@ -131,5 +140,7 @@ public class KnowledgeAccessScopeAdapter implements KnowledgeAccessScopePort {
             Long ownerId,
             Long orgId,
             Long workspaceId,
-            String scopeCode) {}
+            String scopeCode,
+            boolean communityEnabled,
+            CommunitySearchMode communitySearchMode) {}
 }

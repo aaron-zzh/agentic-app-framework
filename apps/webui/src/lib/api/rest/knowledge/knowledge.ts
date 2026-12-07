@@ -14,7 +14,8 @@ import type {
   KnowledgeDocument,
   KnowledgeDocumentFileCategory,
   SearchRequest,
-  SearchResponse
+  SearchResponse,
+  UpdateKnowledgeBaseInput
 } from "@/lib/types/knowledge"
 import type { GraphProjectionStatus } from "../admin/knowledge"
 import { backendApi, backendClient } from "../backend-client"
@@ -46,7 +47,7 @@ export const knowledgeApi = {
   create: (data: CreateKnowledgeBaseInput) => backendApi.post<KnowledgeBase>(API_PATH, data),
 
   /** 更新知识库。 */
-  update: (id: KnowledgeResourceId, data: Partial<CreateKnowledgeBaseInput>) =>
+  update: (id: KnowledgeResourceId, data: UpdateKnowledgeBaseInput) =>
     backendApi.put<KnowledgeBase>(`${API_PATH}/${id}`, data),
 
   /** 删除知识库。 */
@@ -315,7 +316,7 @@ export function useUpdateKnowledgeBase() {
       data
     }: {
       id: KnowledgeResourceId
-      data: Partial<CreateKnowledgeBaseInput>
+      data: UpdateKnowledgeBaseInput
     }) => knowledgeApi.update(id, data),
     onSuccess: async (_data, { id }) => {
       await Promise.all([

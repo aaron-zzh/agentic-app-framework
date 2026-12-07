@@ -68,7 +68,7 @@ class KnowledgeBaseSearchServiceTest {
         when(operatorContext.currentOperatorId()).thenReturn(Optional.of(1L));
         when(operatorContext.currentOwnerId()).thenReturn(Optional.of(1L));
         when(hybridSearchService.search(org.mockito.ArgumentMatchers.any()))
-                .thenReturn(new Response(List.of(), Set.of(), Set.of()));
+                .thenReturn(new Response(List.of(), Set.of(), Set.of(), List.of(), Map.of()));
 
         service.search(request);
 
@@ -89,7 +89,7 @@ class KnowledgeBaseSearchServiceTest {
         when(operatorContext.currentOperatorId()).thenReturn(Optional.of(1L));
         when(operatorContext.currentOwnerId()).thenReturn(Optional.of(1L));
         when(hybridSearchService.search(org.mockito.ArgumentMatchers.any()))
-                .thenReturn(new Response(List.of(), Set.of(), Set.of()));
+                .thenReturn(new Response(List.of(), Set.of(), Set.of(), List.of(), Map.of()));
 
         service.search(request);
 

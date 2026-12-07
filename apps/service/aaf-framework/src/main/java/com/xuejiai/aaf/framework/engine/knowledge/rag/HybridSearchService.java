@@ -17,6 +17,10 @@ import java.util.concurrent.Executors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
+import com.xuejiai.aaf.framework.engine.knowledge.community.CommunityContracts.CommunityContext;
+import com.xuejiai.aaf.framework.engine.knowledge.community.CommunityContracts.CommunitySearchMode;
+import com.xuejiai.aaf.framework.engine.knowledge.community.CommunityContracts.CommunityStatus;
+import com.xuejiai.aaf.framework.engine.knowledge.community.KnowledgeCommunityRetriever;
 import com.xuejiai.aaf.framework.engine.knowledge.search.SearchRequest;
 import com.xuejiai.aaf.framework.engine.knowledge.search.SimilaritySearchService;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeAccessScopePort;
@@ -33,7 +37,11 @@ import com.xuejiai.aaf.framework.intelligent.ai.rerank.RerankService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-/** 授权多库向量、全文和图检索：weighted RRF 融合召回，再经重排模型精排。 */
+/**
+ * 授权多库向量、全文和图检索：weighted RRF 融合召回，再经重排模型精排。
+ *
+ * <p>社区按各知识库服务端配置接入：DRIFT 召回前匹配社区、精排后对成员分块加权；LOCAL 为最终命中附加所属底层社区。
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -52,6 +60,7 @@ public class HybridSearchService {
     private final SimilaritySearchService similaritySearchService;
     private final TrustedKnowledgeStore truthStore;
     private final KnowledgeGraphProjectionService graphProjectionService;
+    private final KnowledgeCommunityRetriever communityRetriever;
 
     /** 重排服务为可选 Bean：未配置百炼 key 时不存在，检索保持融合排序。 */
     private final ObjectProvider<RerankService> rerankServiceProvider;
@@ -65,8 +74,11 @@ public class HybridSearchService {
                     "知识检索耗时: baseCount=0, authMs={}, totalMs={}, hitCount=0",
                     millisBetween(startedAt, authorizedAt),
                     millisBetween(startedAt, authorizedAt));
-            return new Response(List.of(), Set.of(), Set.of());
+            return new Response(List.of(), Set.of(), Set.of(), List.of(), Map.of());
         }
+        var sourceFilters = SourceFilters.from(query.sourceFilters());
+        var communityPlan = planCommunities(scope.knowledgeBases().values(), sourceFilters);
+        var driftCommunities = matchDrift(query, communityPlan);
         var degraded = ConcurrentHashMap.<Channel>newKeySet();
         // 各库并行检索，同一通道取各库中最慢的一次，即该通道对总耗时的贡献
         var channelMillis = new ConcurrentHashMap<Channel, Long>();
@@ -124,7 +136,7 @@ public class HybridSearchService {
         }
 
         var finalScope = accessScopePort.resolve(query);
-        var sourceFilters = SourceFilters.from(query.sourceFilters());
+        var finalBaseIds = finalScope.knowledgeBases().keySet();
         var ranked =
                 fused.entrySet().stream()
                         .sorted(
@@ -135,20 +147,22 @@ public class HybridSearchService {
                                         .thenComparing(Map.Entry::getKey))
                         .toList();
         var hits =
-                rerank(query, ranked).stream()
+                boostDrift(rerank(query, ranked), driftCommunities).stream()
                         .map(
                                 entry ->
                                         toHit(
                                                 entry.getKey(),
                                                 entry.getValue(),
-                                                finalScope.knowledgeBases().keySet(),
+                                                finalBaseIds,
                                                 sourceFilters))
                         .flatMap(java.util.Optional::stream)
                         .limit(query.topK())
                         .toList();
+        var communities = new ArrayList<CommunityContext>(driftCommunities);
+        communities.addAll(localCommunities(communityPlan, hits, fused));
         var finishedAt = System.nanoTime();
         log.info(
-                "知识检索耗时: baseCount={}, authMs={}, retrieveMs={}, vectorMs={}, keywordMs={}, graphMs={}, fuseMs={}, totalMs={}, hitCount={}, degraded={}",
+                "知识检索耗时: baseCount={}, authMs={}, retrieveMs={}, vectorMs={}, keywordMs={}, graphMs={}, fuseMs={}, totalMs={}, hitCount={}, degraded={}, communityCount={}",
                 scope.knowledgeBases().size(),
                 millisBetween(startedAt, authorizedAt),
                 millisBetween(authorizedAt, retrievedAt),
@@ -158,8 +172,146 @@ public class HybridSearchService {
                 millisBetween(retrievedAt, finishedAt),
                 millisBetween(startedAt, finishedAt),
                 hits.size(),
-                degraded);
-        return new Response(hits, finalScope.knowledgeBases().keySet(), Set.copyOf(degraded));
+                degraded,
+                communities.size());
+        // 社区上下文与状态都按最终授权范围复核，检索期间被撤权的知识库不回显
+        var statuses = new LinkedHashMap<UUID, CommunityStatus>();
+        communityPlan
+                .statuses()
+                .forEach(
+                        (baseId, status) -> {
+                            if (finalBaseIds.contains(baseId)) {
+                                statuses.put(baseId, status);
+                            }
+                        });
+        return new Response(
+                hits,
+                finalBaseIds,
+                Set.copyOf(degraded),
+                communities.stream()
+                        .filter(community -> finalBaseIds.contains(community.knowledgeBaseId()))
+                        .toList(),
+                statuses);
+    }
+
+    /**
+     * 按各知识库服务端配置决定社区用法与状态：NONE 不使用；未开启社区为 DISABLED；请求带来源过滤时全部跳过；没有已发布代际为 NOT_READY。
+     */
+    private CommunityPlan planCommunities(
+            java.util.Collection<AuthorizedKnowledgeBase> bases, SourceFilters sourceFilters) {
+        var statuses = new LinkedHashMap<UUID, CommunityStatus>();
+        var candidates = new LinkedHashMap<UUID, CommunitySearchMode>();
+        var filtered = !sourceFilters.toMap().isEmpty();
+        for (var base : bases) {
+            var baseId = base.knowledgeBaseId();
+            if (base.communitySearchMode() == CommunitySearchMode.NONE) {
+                statuses.put(baseId, CommunityStatus.NOT_APPLICABLE);
+            } else if (!base.communityEnabled()) {
+                statuses.put(baseId, CommunityStatus.DISABLED);
+            } else if (filtered) {
+                statuses.put(baseId, CommunityStatus.SKIPPED_SOURCE_FILTER);
+            } else {
+                candidates.put(baseId, base.communitySearchMode());
+            }
+        }
+        var plan = new CommunityPlan(statuses, new LinkedHashSet<>(), new LinkedHashSet<>());
+        if (candidates.isEmpty()) {
+            return plan;
+        }
+        Set<UUID> published;
+        try {
+            published = communityRetriever.publishedKnowledgeBases(candidates.keySet());
+        } catch (RuntimeException failure) {
+            log.warn("社区代际查询失败，本次检索不使用社区: {}", failure.getMessage());
+            published = Set.of();
+        }
+        for (var entry : candidates.entrySet()) {
+            var baseId = entry.getKey();
+            if (!published.contains(baseId)) {
+                statuses.put(baseId, CommunityStatus.NOT_READY);
+                continue;
+            }
+            statuses.put(baseId, CommunityStatus.APPLIED);
+            if (entry.getValue() == CommunitySearchMode.LOCAL) {
+                plan.localBases().add(baseId);
+            } else {
+                plan.driftBases().add(baseId);
+            }
+        }
+        return plan;
+    }
+
+    /** DRIFT 第一步：召回前按摘要向量匹配社区；查询失败时这些知识库按 NOT_READY 返回，检索本身不受影响。 */
+    private List<CommunityContext> matchDrift(AuthorizedQuery query, CommunityPlan plan) {
+        if (plan.driftBases().isEmpty()) {
+            return List.of();
+        }
+        try {
+            return communityRetriever.matchDrift(
+                    plan.driftBases(), query.query(), query.subject().subjectId());
+        } catch (RuntimeException failure) {
+            log.warn("DRIFT 社区匹配失败，本次检索不加权: {}", failure.getMessage());
+            plan.driftBases().forEach(baseId -> plan.statuses().put(baseId, CommunityStatus.NOT_READY));
+            plan.driftBases().clear();
+            return List.of();
+        }
+    }
+
+    /**
+     * DRIFT 精排后重新排序：{@code final = 1 / (RRF_K + rank) × (1 + driftBoost)}，rank 为精排名次（未精排时为融合名次），只有属于匹配社区的分块乘以加权。
+     *
+     * <p>只调整顺序，不过滤候选；命中分数仍为融合分数。
+     */
+    private List<Map.Entry<String, Aggregate>> boostDrift(
+            List<Map.Entry<String, Aggregate>> ordered, List<CommunityContext> driftCommunities) {
+        if (driftCommunities.isEmpty() || ordered.isEmpty()) {
+            return ordered;
+        }
+        Set<UUID> members;
+        try {
+            members =
+                    communityRetriever.memberChunks(
+                            driftCommunities,
+                            ordered.stream().map(entry -> entry.getValue().chunkId).toList());
+        } catch (RuntimeException failure) {
+            log.warn("DRIFT 社区成员判定失败，保持精排顺序: {}", failure.getMessage());
+            return ordered;
+        }
+        if (members.isEmpty()) {
+            return ordered;
+        }
+        var boost = 1 + communityRetriever.driftBoost();
+        var weighted = new ArrayList<Weighted>(ordered.size());
+        for (var rank = 0; rank < ordered.size(); rank++) {
+            var entry = ordered.get(rank);
+            var factor = members.contains(entry.getValue().chunkId) ? boost : 1.0;
+            weighted.add(new Weighted(entry, rank, factor / (RRF_K + rank + 1.0)));
+        }
+        weighted.sort(
+                Comparator.comparingDouble(Weighted::score)
+                        .reversed()
+                        .thenComparingInt(Weighted::rank));
+        return weighted.stream().map(Weighted::entry).toList();
+    }
+
+    /** LOCAL：最终命中分块所属的底层社区；查询失败时不附加社区，检索本身不受影响。 */
+    private List<CommunityContext> localCommunities(
+            CommunityPlan plan, List<Hit> hits, Map<String, Aggregate> fused) {
+        if (plan.localBases().isEmpty() || hits.isEmpty()) {
+            return List.of();
+        }
+        var chunkScores = new LinkedHashMap<UUID, Double>();
+        for (var hit : hits) {
+            if (plan.localBases().contains(hit.source().knowledgeBaseId())) {
+                chunkScores.merge(fused.get(hit.candidateKey()).chunkId, hit.score(), Math::max);
+            }
+        }
+        try {
+            return communityRetriever.localCommunities(plan.localBases(), chunkScores);
+        } catch (RuntimeException failure) {
+            log.warn("LOCAL 社区查询失败，本次检索不附加社区: {}", failure.getMessage());
+            return List.of();
+        }
     }
 
     private static long millisBetween(long startNanos, long endNanos) {
@@ -368,6 +520,12 @@ public class HybridSearchService {
             Channel channel,
             Set<UUID> factIds,
             Set<UUID> evidenceIds) {}
+
+    /** 本次检索的社区用法：各知识库状态，以及状态为 APPLIED 的 LOCAL 与 DRIFT 知识库。 */
+    private record CommunityPlan(
+            Map<UUID, CommunityStatus> statuses, Set<UUID> localBases, Set<UUID> driftBases) {}
+
+    private record Weighted(Map.Entry<String, Aggregate> entry, int rank, double score) {}
 
     private static final class Aggregate {
         private final UUID chunkId;

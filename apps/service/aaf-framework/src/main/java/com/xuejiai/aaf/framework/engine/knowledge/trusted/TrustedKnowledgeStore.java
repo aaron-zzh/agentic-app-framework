@@ -825,6 +825,12 @@ public class TrustedKnowledgeStore {
             // 旧代际向量随替换一并删除，避免残留在 HNSW 索引中挤占检索 topK
             jdbcTemplate.update(
                     "DELETE FROM ai_knowledge_embedding WHERE run_id = ?", previousRunId);
+            // 旧代际事实已失效：映射到该文档的社区置 STALE
+            markCommunitiesStale(
+                    run.knowledgeBaseId(),
+                    "SOURCE_SUPERSEDED",
+                    COMMUNITIES_BY_DOCUMENT,
+                    run.documentId());
         }
         var switched =
                 jdbcTemplate.update(
@@ -985,6 +991,8 @@ public class TrustedKnowledgeStore {
         refreshVectorCheckpoint(row.knowledgeBaseId(), watermark);
         markProjectionDesired(row.knowledgeBaseId(), "NEO4J", watermark);
         markSummaryStale(row.knowledgeBaseId());
+        markCommunitiesStale(
+                row.knowledgeBaseId(), "DOCUMENT_REVOKED", COMMUNITIES_BY_DOCUMENT, documentId);
     }
 
     /** 标记知识库涵盖主题待重算；值为最近一次文档变更时间，由汇总任务按该值 CAS 清除。 */
@@ -992,6 +1000,112 @@ public class TrustedKnowledgeStore {
         jdbcTemplate.update(
                 "UPDATE ai_knowledge_base SET ai_summary_stale_at = transaction_timestamp() WHERE id = ?",
                 knowledgeBaseId);
+    }
+
+    // ------------------------------------------------------------------ 社区待重算与失效（AAF-130）
+    // 只写 ai_knowledge_base 与 ai_knowledge_community，不依赖 kn/community 包；与原事务同提交
+
+    /** 已发布代际中映射到指定文档的底层社区。 */
+    private static final String COMMUNITIES_BY_DOCUMENT =
+            """
+            SELECT cc.community_id FROM ai_knowledge_community_chunk cc
+            JOIN published p ON p.id = cc.generation_id
+            WHERE cc.document_id = ?
+            """;
+
+    /** 已发布代际中映射到指定分块（stable_id）的底层社区。 */
+    private static final String COMMUNITIES_BY_CHUNK =
+            """
+            SELECT cc.community_id FROM ai_knowledge_community_chunk cc
+            JOIN published p ON p.id = cc.generation_id
+            WHERE cc.chunk_id = ?
+            """;
+
+    /** 已发布代际中指定实体所属的各层社区。 */
+    private static final String COMMUNITIES_BY_ENTITIES =
+            """
+            SELECT ec.community_id FROM ai_knowledge_entity_community ec
+            JOIN published p ON p.id = ec.generation_id
+            WHERE ec.entity_id = ANY(CAST(? AS uuid[]))
+            """;
+
+    /**
+     * 标记知识库社区待重算（仅已开启社区的库）；值为最近一次图变更时间，社区调度防抖后计算，发布时按读取值 CAS 清除。
+     *
+     * <p>写入点：增量投影完成、全量图重建成功与各失效挂点。
+     */
+    public void markCommunityStale(Long knowledgeBaseId) {
+        jdbcTemplate.update(
+                """
+                UPDATE ai_knowledge_base SET community_stale_at = transaction_timestamp()
+                WHERE id = ? AND community_enabled AND deleted = false
+                """,
+                knowledgeBaseId);
+    }
+
+    /**
+     * 开启社区时请求首轮计算。调用方在同一事务内把 {@code community_enabled} 置为 true，但实体尚未写回，因此不按该列过滤；事务回滚时标记一并回滚。
+     */
+    public void requestCommunityRebuild(Long knowledgeBaseId) {
+        jdbcTemplate.update(
+                """
+                UPDATE ai_knowledge_base SET community_stale_at = transaction_timestamp()
+                WHERE id = ? AND deleted = false
+                """,
+                knowledgeBaseId);
+    }
+
+    /**
+     * 实体合并失效挂点（AAF-122 回填步骤 j2）：败者与幸存者在已发布代际所属社区及其上层置 STALE，并写待重算标记。须在回填事务内调用。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void markMergedEntityCommunitiesStale(
+            Long knowledgeBaseId, List<EntityMerge> merges) {
+        if (merges.isEmpty()) {
+            return;
+        }
+        var entityIds = new LinkedHashSet<UUID>();
+        merges.forEach(
+                merge -> {
+                    entityIds.add(merge.loserId());
+                    entityIds.add(merge.survivorId());
+                });
+        markCommunitiesStale(
+                knowledgeBaseId, "ENTITY_MERGED", COMMUNITIES_BY_ENTITIES, uuidArray(entityIds));
+    }
+
+    /**
+     * 已发布代际中命中的社区及其全部上层社区置 STALE，并写待重算标记。检索排除 STALE 社区；发布新代际时其包含的社区恢复 ACTIVE。
+     *
+     * @param hitSql 选出命中社区 id 的子查询，可引用 CTE {@code published}（该库已发布代际）
+     */
+    private void markCommunitiesStale(
+            Long knowledgeBaseId, String reason, String hitSql, Object hitArg) {
+        jdbcTemplate.update(
+                """
+                WITH RECURSIVE published AS (
+                    SELECT id FROM ai_knowledge_community_generation
+                    WHERE knowledge_base_id = ? AND status = 'PUBLISHED'),
+                hit AS (%s),
+                affected AS (
+                    SELECT m.community_id, m.parent_community_id
+                    FROM ai_knowledge_community_membership m
+                    JOIN published p ON p.id = m.generation_id
+                    WHERE m.community_id IN (SELECT community_id FROM hit)
+                    UNION
+                    SELECT m.community_id, m.parent_community_id
+                    FROM ai_knowledge_community_membership m
+                    JOIN published p ON p.id = m.generation_id
+                    JOIN affected a ON a.parent_community_id = m.community_id)
+                UPDATE ai_knowledge_community c
+                SET status = 'STALE', stale_reason = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE c.id IN (SELECT community_id FROM affected) AND c.status = 'ACTIVE'
+                """
+                        .formatted(hitSql),
+                knowledgeBaseId,
+                hitArg,
+                reason);
+        markCommunityStale(knowledgeBaseId);
     }
 
     private PublishState lockDocument(Long documentId) {
@@ -1578,6 +1692,11 @@ public class TrustedKnowledgeStore {
         refreshVectorCheckpoint(knowledgeBaseId, watermark);
         markProjectionDesired(knowledgeBaseId, "NEO4J", watermark);
         refreshGraphCheckpoint(knowledgeBaseId);
+        if (enabled) {
+            markCommunityStale(knowledgeBaseId);
+        } else {
+            markCommunitiesStale(knowledgeBaseId, "CHUNK_DISABLED", COMMUNITIES_BY_CHUNK, chunkId);
+        }
         return true;
     }
 

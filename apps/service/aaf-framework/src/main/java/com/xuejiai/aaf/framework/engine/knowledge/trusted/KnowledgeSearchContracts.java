@@ -5,6 +5,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import com.xuejiai.aaf.framework.engine.knowledge.community.CommunityContracts.CommunityContext;
+import com.xuejiai.aaf.framework.engine.knowledge.community.CommunityContracts.CommunitySearchMode;
+import com.xuejiai.aaf.framework.engine.knowledge.community.CommunityContracts.CommunityStatus;
 import com.xuejiai.aaf.framework.security.authorization.AuthorizationSubject;
 
 /** NexusKB 授权检索合同。 */
@@ -215,16 +218,33 @@ public final class KnowledgeSearchContracts {
     }
 
     public record AuthorizedKnowledgeBase(
-            UUID knowledgeBaseId, Visibility visibility, double defaultWeight) {
+            UUID knowledgeBaseId,
+            Visibility visibility,
+            double defaultWeight,
+            boolean communityEnabled,
+            CommunitySearchMode communitySearchMode) {
         public AuthorizedKnowledgeBase {
             if (defaultWeight < 0) {
                 throw new IllegalArgumentException("知识库权重不能为负数");
             }
+            if (communitySearchMode == null) {
+                throw new IllegalArgumentException("社区检索模式不能为空");
+            }
         }
     }
 
+    /**
+     * 检索响应。
+     *
+     * @param communities 社区上下文，知识库均属于最终授权范围
+     * @param communityStatuses 最终授权范围内各知识库本次社区能力的实际状态
+     */
     public record Response(
-            List<Hit> hits, Set<UUID> searchedKnowledgeBaseIds, Set<Channel> degradedChannels) {
+            List<Hit> hits,
+            Set<UUID> searchedKnowledgeBaseIds,
+            Set<Channel> degradedChannels,
+            List<CommunityContext> communities,
+            Map<UUID, CommunityStatus> communityStatuses) {
         public Response {
             hits = hits == null ? List.of() : List.copyOf(hits);
             searchedKnowledgeBaseIds =
@@ -232,6 +252,9 @@ public final class KnowledgeSearchContracts {
                             ? Set.of()
                             : Set.copyOf(searchedKnowledgeBaseIds);
             degradedChannels = degradedChannels == null ? Set.of() : Set.copyOf(degradedChannels);
+            communities = communities == null ? List.of() : List.copyOf(communities);
+            communityStatuses =
+                    communityStatuses == null ? Map.of() : Map.copyOf(communityStatuses);
         }
     }
 

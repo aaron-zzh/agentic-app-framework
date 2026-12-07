@@ -220,7 +220,7 @@ public class KnowledgeDocumentSummaryService {
     }
 
     /** 单遍替换模板占位符，数据中出现的花括号文本不会被再次替换。 */
-    static String fill(String template, Map<String, String> values) {
+    public static String fill(String template, Map<String, String> values) {
         var matcher = PLACEHOLDER.matcher(template);
         var result = new StringBuilder();
         while (matcher.find()) {

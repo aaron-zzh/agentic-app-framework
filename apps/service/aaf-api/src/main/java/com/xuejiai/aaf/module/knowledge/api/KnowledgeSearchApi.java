@@ -1,6 +1,7 @@
 package com.xuejiai.aaf.module.knowledge.api;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -27,11 +28,31 @@ public interface KnowledgeSearchApi {
             int topK,
             double threshold) {}
 
-    record SearchResult(List<SearchHit> hits, Set<String> degradedChannels) {}
+    /**
+     * 检索结果。
+     *
+     * @param communities 社区摘要，按知识库服务端配置附加
+     * @param communityStatuses 各知识库本次社区能力状态
+     */
+    record SearchResult(
+            List<SearchHit> hits,
+            Set<String> degradedChannels,
+            List<Community> communities,
+            Map<UUID, String> communityStatuses) {}
 
     record SearchHit(String content, double score, Source source) {}
 
     record Source(UUID knowledgeBaseId, UUID documentId, String sourceKey, String sourceUri) {}
+
+    /** 社区摘要；knowledgeBaseId 为知识库 stable_id。 */
+    record Community(
+            UUID knowledgeBaseId,
+            Long communityId,
+            int level,
+            String title,
+            String summary,
+            List<String> keyEntities,
+            double score) {}
 
     /**
      * 知识库概要。

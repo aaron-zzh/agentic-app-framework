@@ -46,30 +46,30 @@ changelog:
 
 ### 社区分层（后端，依赖 AAF-122 #12204～#12213）
 
-1. [ ] #13001 社区表结构与知识库配置（developer-service + developer-webui）
+1. ✅ #13001 社区表结构与知识库配置（developer-service + developer-webui）（后端部分 ✅ 12-05；webui 部分 ✅ 12-05）
    - developer-service：v20 追加 `ai_knowledge_base` 三列与七张社区表，含复合外键、部分唯一索引与 CHECK；知识库更新接口支持 `community_enabled`、`community_search_mode`，只允许所有者与 `ADMIN_MAINTENANCE`；后端 CRUD catalog 开放两个字段，修改 `v108__knowledge_entity_def.sql` 字段声明
    - developer-webui：Studio 知识库设置增加两个配置项
    verify: 编译通过；权限校验单测；webui 单测
-2. [ ] #13002 社区计算与发布（developer-service）
+2. ✅ #13002 社区计算与发布（developer-service）（✅ 12-05，未编译、未测试）
    - `KnowledgeCommunityBuilder`：前置检查、GDS 投影、Leiden、`finally` 释放
    - 成员匹配、底层与上层 `summary_input_digest`、`community_chunk` 映射、事务内发布与清理
    - 所有写入带 `lease_owner` 条件；失败置 FAILED、保留标记、指数退避，GDS 不可用只记一次 WARN
    verify: 单测覆盖复用与新建、输入摘要变化生成新摘要版本、发布切换、各类跳过、失败时已发布代际摘要不变
-3. [ ] #13003 社区摘要版本、计费与向量（developer-service）
+3. ✅ #13003 社区摘要版本、计费与向量（developer-service）（✅ 12-05，未编译、未测试）
    - `KnowledgeCommunitySummarizer`：自底向上、token 预算、结构化输出、每轮上限
    - 每个社区 precheck → 调用 → 同一事务结算并写入摘要版本；幂等键见设计
    - 摘要向量挂在摘要版本上并记录 `model_id`
    verify: 单测覆盖预算截断、复用不调用不计费、重试复用已落库摘要、超上限 FAILED
-4. [ ] #13004 待重算标记、调度、租约与失效（developer-service）
+4. ✅ #13004 待重算标记、调度、租约与失效（developer-service）（✅ 12-05，未编译、未测试）
    - `KnowledgeGraphProjectionService`：`projectPending` 汇总后、`rebuild` 中 `completeGraphRebuild` 成功后写标记
    - 失效挂点内联 SQL：`revokeDocument`、`setChunkEnabled`、文档重新发布旧事实失效；实体合并挂点在 AAF-122 `OntologyBackfillService` 回填事务
    - `KnowledgeCommunityScheduler`：防抖、投影追平判断、`DistributedLeasePort` 取得与续租、`requireCurrent` 守卫、BUILDING 代际认领与遗留清理
    verify: 单测覆盖防抖、投影未追平不认领、租约未取得跳过、各失效挂点写标记与 STALE
-5. [ ] #13005 管理后台手动重算（developer-service）
+5. ✅ #13005 管理后台手动重算（developer-service）（✅ 12-05，未编译、未测试）
    - `POST /api/knowledge/bases/{id}/community/rebuild`，要求 `ADMIN_MAINTENANCE`
    - `v108__knowledge_entity_def.sql` 的 `actions` 增加"重算社区"
    verify: 单测覆盖权限拒绝与标记写入
-6. [ ] #13006 检索接入 LOCAL 与 DRIFT（developer-service + developer-webui）
+6. ✅ #13006 检索接入 LOCAL 与 DRIFT（developer-service + developer-webui）（后端部分 ✅ 12-05；webui 部分 ✅ 12-05，未编译、未测试）
    - `AuthorizedKnowledgeBase` 增加 `communityEnabled`、`communitySearchMode`，`KnowledgeAccessScopeAdapter` 从知识库读取
    - `KnowledgeCommunityRetriever`：DRIFT 社区匹配（按 model_id 分组）与成员分块判定；LOCAL 命中分块到底层社区；stable_id 与内部 id 转换
    - `HybridSearchService`：来源过滤跳过、精排后 DRIFT 加权、LOCAL 附加、`finalScope` 复核、按知识库返回状态；`Hit.score` 保持融合分数

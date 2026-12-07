@@ -20,6 +20,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
 
+import com.xuejiai.aaf.framework.engine.knowledge.community.CommunityContracts.CommunitySearchMode;
+import com.xuejiai.aaf.framework.engine.knowledge.community.KnowledgeCommunityRetriever;
 import com.xuejiai.aaf.framework.engine.knowledge.search.SimilaritySearchService;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeAccessScopePort;
 import com.xuejiai.aaf.framework.engine.knowledge.trusted.KnowledgeGraphProjectionService;
@@ -45,6 +47,7 @@ class HybridSearchServiceTest {
     @Mock private SimilaritySearchService similaritySearchService;
     @Mock private TrustedKnowledgeStore truthStore;
     @Mock private KnowledgeGraphProjectionService graphProjectionService;
+    @Mock private KnowledgeCommunityRetriever communityRetriever;
     @Mock private ObjectProvider<RerankService> rerankServiceProvider;
 
     private HybridSearchService service;
@@ -57,6 +60,7 @@ class HybridSearchServiceTest {
                         similaritySearchService,
                         truthStore,
                         graphProjectionService,
+                        communityRetriever,
                         rerankServiceProvider);
     }
 
@@ -69,8 +73,8 @@ class HybridSearchServiceTest {
         var chunk2 = UUID.randomUUID();
         var query = query(Set.of(base1, base2), Map.of());
         var bases = new LinkedHashMap<UUID, AuthorizedKnowledgeBase>();
-        bases.put(base1, new AuthorizedKnowledgeBase(base1, Visibility.PRIVATE, 1.0));
-        bases.put(base2, new AuthorizedKnowledgeBase(base2, Visibility.SYSTEM_PUBLIC, 1.0));
+        bases.put(base1, new AuthorizedKnowledgeBase(base1, Visibility.PRIVATE, 1.0, false, CommunitySearchMode.NONE));
+        bases.put(base2, new AuthorizedKnowledgeBase(base2, Visibility.SYSTEM_PUBLIC, 1.0, false, CommunitySearchMode.NONE));
         when(accessScopePort.resolve(query)).thenReturn(new AuthorizedScope(bases, "v1"));
         when(truthStore.keywordSearch("query", Set.of(base1), NO_SOURCE_FILTERS, 30))
                 .thenReturn(List.of(new SearchCandidate(chunk1, "相同正文", 0.9)));
@@ -101,9 +105,9 @@ class HybridSearchServiceTest {
         var bases =
                 Map.of(
                         base1,
-                        new AuthorizedKnowledgeBase(base1, Visibility.PRIVATE, 1.0),
+                        new AuthorizedKnowledgeBase(base1, Visibility.PRIVATE, 1.0, false, CommunitySearchMode.NONE),
                         base2,
-                        new AuthorizedKnowledgeBase(base2, Visibility.PRIVATE, 1.0));
+                        new AuthorizedKnowledgeBase(base2, Visibility.PRIVATE, 1.0, false, CommunitySearchMode.NONE));
         when(accessScopePort.resolve(query)).thenReturn(new AuthorizedScope(bases, "v1"));
         when(truthStore.keywordSearch("query", Set.of(base1), NO_SOURCE_FILTERS, 30))
                 .thenReturn(List.of(new SearchCandidate(chunk1, "低权重", 0.9)));
@@ -132,10 +136,10 @@ class HybridSearchServiceTest {
                         new AuthorizedScope(
                                 Map.of(
                                         base1,
-                                        new AuthorizedKnowledgeBase(base1, Visibility.PRIVATE, 1.0),
+                                        new AuthorizedKnowledgeBase(base1, Visibility.PRIVATE, 1.0, false, CommunitySearchMode.NONE),
                                         base2,
                                         new AuthorizedKnowledgeBase(
-                                                base2, Visibility.PRIVATE, 1.0)),
+                                                base2, Visibility.PRIVATE, 1.0, false, CommunitySearchMode.NONE)),
                                 "v1"));
         when(truthStore.keywordSearch("query", Set.of(base1), NO_SOURCE_FILTERS, 30))
                 .thenReturn(List.of(new SearchCandidate(higher, "B", 0.9)));
@@ -161,7 +165,7 @@ class HybridSearchServiceTest {
                 new AuthorizedScope(
                         Map.of(
                                 baseId,
-                                new AuthorizedKnowledgeBase(baseId, Visibility.PRIVATE, 1.0)),
+                                new AuthorizedKnowledgeBase(baseId, Visibility.PRIVATE, 1.0, false, CommunitySearchMode.NONE)),
                         "v1");
         var revokedScope = new AuthorizedScope(Map.of(), "v2");
         when(accessScopePort.resolve(query)).thenReturn(initialScope, revokedScope);
@@ -203,7 +207,7 @@ class HybridSearchServiceTest {
                                 Map.of(
                                         baseId,
                                         new AuthorizedKnowledgeBase(
-                                                baseId, Visibility.PRIVATE, 1.0)),
+                                                baseId, Visibility.PRIVATE, 1.0, false, CommunitySearchMode.NONE)),
                                 "v1"));
         when(truthStore.isProjectionReady(baseId, "NEO4J")).thenReturn(true);
         when(graphProjectionService.searchFactKeys("query", Set.of(baseId), NO_SOURCE_FILTERS, 30))
@@ -248,7 +252,7 @@ class HybridSearchServiceTest {
                                 Map.of(
                                         baseId,
                                         new AuthorizedKnowledgeBase(
-                                                baseId, Visibility.PRIVATE, 1.0)),
+                                                baseId, Visibility.PRIVATE, 1.0, false, CommunitySearchMode.NONE)),
                                 "v1"));
         when(truthStore.isProjectionReady(baseId, "NEO4J")).thenReturn(false);
 

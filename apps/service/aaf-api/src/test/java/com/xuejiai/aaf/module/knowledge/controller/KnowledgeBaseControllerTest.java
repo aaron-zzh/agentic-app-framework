@@ -21,6 +21,8 @@ import com.xuejiai.aaf.framework.logging.OperationType;
 import com.xuejiai.aaf.module.knowledge.service.KnowledgeBaseService;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeGraphVO.GraphProjectionStatusVO;
 
+import jakarta.servlet.http.HttpServletRequest;
+
 class KnowledgeBaseControllerTest {
 
     private static final String ADMIN_ONLY = "hasAnyRole('ORG_ADMIN', 'ADMIN', 'SUPER_ADMIN')";
@@ -42,7 +44,7 @@ class KnowledgeBaseControllerTest {
     @DisplayName("Given 管理员查询图投影状态 When 调用控制器 Then 返回服务状态")
     void should_return_graph_projection_status() {
         var service = mock(KnowledgeBaseService.class);
-        var controller = new KnowledgeBaseController(service);
+        var controller = new KnowledgeBaseController(service, mock(HttpServletRequest.class));
         var status = status("READY", true, "request-1");
         when(service.getGraphProjectionStatus(9L)).thenReturn(status);
 
@@ -56,7 +58,7 @@ class KnowledgeBaseControllerTest {
     @DisplayName("Given 幂等键 When 请求重建图投影 Then 委托服务且记录运维审计")
     void should_delegate_rebuild_with_request_key_and_audit() throws Exception {
         var service = mock(KnowledgeBaseService.class);
-        var controller = new KnowledgeBaseController(service);
+        var controller = new KnowledgeBaseController(service, mock(HttpServletRequest.class));
         var status = status("READY", true, "request-2");
         when(service.rebuildGraphProjection(9L, "request-2")).thenReturn(status);
 
@@ -77,7 +79,7 @@ class KnowledgeBaseControllerTest {
     @DisplayName("Given glb 文档原文件 When 读取 content Then 流式返回模型 MIME 且禁止 MIME 嗅探")
     void should_stream_model_content_with_nosniff() throws Exception {
         var service = mock(KnowledgeBaseService.class);
-        var controller = new KnowledgeBaseController(service);
+        var controller = new KnowledgeBaseController(service, mock(HttpServletRequest.class));
         var input = new ByteArrayInputStream(new byte[] {1, 2});
         when(service.openModelContent(9L, 11L))
                 .thenReturn(

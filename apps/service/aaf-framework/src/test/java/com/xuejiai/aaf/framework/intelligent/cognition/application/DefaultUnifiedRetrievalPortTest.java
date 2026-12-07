@@ -6,6 +6,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -54,7 +55,7 @@ class DefaultUnifiedRetrievalPortTest {
         when(memoryRetrieval.retrieve(any()))
                 .thenReturn(new MemoryRetrievalResult(List.of(atom), List.of(), List.of()));
         when(knowledgeSearch.search(any(AuthorizedQuery.class)))
-                .thenReturn(new Response(List.of(hit("kb-1")), Set.of(), Set.of()));
+                .thenReturn(new Response(List.of(hit("kb-1")), Set.of(), Set.of(), List.of(), Map.of()));
 
         var port =
                 new DefaultUnifiedRetrievalPort(
@@ -75,7 +76,7 @@ class DefaultUnifiedRetrievalPortTest {
     @Test
     void knowledgeSearchUsesResolvedSubjectNotUnresolved() {
         when(knowledgeSearch.search(any(AuthorizedQuery.class)))
-                .thenReturn(new Response(List.of(hit("kb-1")), Set.of(), Set.of()));
+                .thenReturn(new Response(List.of(hit("kb-1")), Set.of(), Set.of(), List.of(), Map.of()));
 
         var port =
                 new DefaultUnifiedRetrievalPort(
@@ -96,7 +97,7 @@ class DefaultUnifiedRetrievalPortTest {
     @Test
     void skipsMemoryChannelWhenUserIdMissing() {
         when(knowledgeSearch.search(any(AuthorizedQuery.class)))
-                .thenReturn(new Response(List.of(), Set.of(), Set.of()));
+                .thenReturn(new Response(List.of(), Set.of(), Set.of(), List.of(), Map.of()));
 
         var port =
                 new DefaultUnifiedRetrievalPort(
