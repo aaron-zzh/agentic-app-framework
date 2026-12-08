@@ -413,14 +413,8 @@ items (group_title, title, path, icon, sort_order, visible) AS (
     ('AI 创作',  'AIGC 任务',  '/studio/assets/history',       'wand-2',            3,  true),
     -- 知识库
     ('知识库',   '知识库',     '/studio/knowledge',           'database',          0,  true),
-    -- 知识库运维与本体后台：管理员可见（member/guest 按路径白名单只绑定 /studio/knowledge）
+    -- 知识库运维：管理员可见（member/guest 按路径白名单只绑定 /studio/knowledge）；本体管理子菜单见下方
     ('知识库',   '知识库运维', '/admin/knowledge',            'database-zap',      1,  true),
-    ('知识库',   '实体类型',   '/module/knowledge-entity-type',        'shapes',            2,  true),
-    ('知识库',   '关系类型',   '/module/knowledge-relation-type',      'git-compare-arrows',3,  true),
-    ('知识库',   '本体候选',   '/module/knowledge-ontology-candidate', 'sprout',            4,  true),
-    ('知识库',   '本体变更提案', '/module/knowledge-ontology-proposal',  'git-pull-request', 5, true),
-    ('知识库',   '本体版本',   '/module/knowledge-ontology-version',   'history',           6,  true),
-    ('知识库',   '本体回填',   '/module/knowledge-ontology-backfill',  'refresh-cw',        7,  true),
     -- 会员中心
     ('会员中心', '积分流水',   '/module/wallet-transaction',  'receipt',           1,  true),
     ('会员中心', '订阅套餐',   '/module/subscription-plan',   'credit-card',       2,  true),
@@ -1667,6 +1661,34 @@ SET current_version_id = inserted_version.id,
 FROM inserted_version
 WHERE document.id = inserted_version.document_id;
 
+
+-- 知识库 → 本体管理（二级菜单，管理员可见）
+INSERT INTO sys_menu (parent_id, title, path, icon, sort_order, menu_type, visible)
+SELECT g.id, '本体管理', NULL, 'layers', 2, 'MENU', true
+FROM sys_menu g
+WHERE g.parent_id IS NULL AND g.title = '知识库' AND g.deleted = false
+  AND NOT EXISTS (
+    SELECT 1 FROM sys_menu m WHERE m.parent_id = g.id AND m.title = '本体管理' AND m.deleted = false
+  );
+
+WITH ontology_menu AS (
+  SELECT m.id FROM sys_menu m
+  JOIN sys_menu g ON g.id = m.parent_id AND g.parent_id IS NULL AND g.title = '知识库' AND g.deleted = false
+  WHERE m.title = '本体管理' AND m.deleted = false
+),
+items (title, path, icon, sort_order) AS (
+  VALUES
+    ('实体类型',     '/module/knowledge-entity-type',        'shapes',             0),
+    ('关系类型',     '/module/knowledge-relation-type',      'git-compare-arrows', 1),
+    ('本体候选',     '/module/knowledge-ontology-candidate', 'sprout',             2),
+    ('本体变更提案', '/module/knowledge-ontology-proposal',  'git-pull-request',   3),
+    ('本体版本',     '/module/knowledge-ontology-version',   'history',            4),
+    ('本体回填',     '/module/knowledge-ontology-backfill',  'refresh-cw',         5)
+)
+INSERT INTO sys_menu (parent_id, title, path, icon, sort_order, menu_type, visible)
+SELECT o.id, i.title, i.path, i.icon, i.sort_order, 'MENU', true
+FROM items i CROSS JOIN ontology_menu o
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE path = i.path AND deleted = false);
 
 -- ==================== 角色菜单绑定（必须在 sys_menu 数据插入之后执行） ====================
 
