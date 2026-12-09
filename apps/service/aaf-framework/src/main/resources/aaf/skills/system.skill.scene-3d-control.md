@@ -2,7 +2,7 @@
 code: system.skill.scene-3d-control
 name: 3D 场景控制
 summary: 结合 3D 场景知识库回答部件、材质、动画与供应商关系，并用 scene_control 在画布上播放动画、切换表情、高亮或聚焦部件
-version: 3
+version: 1
 visibility: INTERNAL
 toolAccessMode: RESTRICT
 changeSummary: AAF-133 #S4 优先使用会话结构化输入变量 currentAssetId/currentAssetName 作为当前资产，未取得清单时先 DESCRIBE
