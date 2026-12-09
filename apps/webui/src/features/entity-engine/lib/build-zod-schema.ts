@@ -23,6 +23,8 @@ export function buildZodSchema(fields: FieldDef[]): z.ZodObject<Record<string, z
     if (field.type === "group" || field.type === "tabs" || field.type === "row") continue
 
     const dataField = field as DataFieldDef
+    // 只读字段仅展示、不由用户输入，不参与校验（否则其 null 值会让提交静默失败）
+    if (dataField.readOnly) continue
     shape[dataField.name] = buildFieldSchema(dataField)
   }
 

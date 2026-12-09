@@ -256,9 +256,21 @@ export function FormView({
     [recordId, fields, setUploadPending]
   )
 
-  const submitValues = form.handleSubmit((values) => {
-    onSubmit?.(serializeEntityValues(modeFields, values))
-  })
+  const submitValues = form.handleSubmit(
+    (values) => {
+      onSubmit?.(serializeEntityValues(modeFields, values))
+    },
+    (errors) => {
+      // 校验失败给出提示，避免字段错误不在可视区域时"点保存没反应"
+      const labels = Object.keys(errors).map((name) => {
+        const field = modeFields.find(
+          (f): f is DataFieldDef => "name" in f && (f as DataFieldDef).name === name
+        )
+        return field?.label ?? name
+      })
+      toast.error(`请检查以下字段：${labels.join("、")}`)
+    }
+  )
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     if (uploading) {
       event.preventDefault()
@@ -619,10 +631,7 @@ function FieldRenderer({
 
   const spanClass = field.colSpan === "full" ? COL_SPAN_FULL_CLASS : undefined
   const fieldEl = (
-    <div
-      className={cn("group relative", spanClass)}
-      style={{ opacity: isDragging ? 0.5 : 1 }}
-    >
+    <div className={cn("group relative", spanClass)} style={{ opacity: isDragging ? 0.5 : 1 }}>
       <FieldErrorBoundary fieldName={field.label ?? field.name}>
         <Component
           name={field.name}
