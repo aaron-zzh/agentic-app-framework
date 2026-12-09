@@ -28,5 +28,5 @@ public interface ErrorCodeConstants {
             ErrorCode.of(12_000_013, 409, "父模型派生文档入库中，请稍后再试");
     ErrorCode ASSET_MODEL_PARENT_VERSION_CONFLICT = ErrorCode.of(12_000_014, 409, "父模型已被修改，请重试");
     ErrorCode ASSET_MODEL_NOT_PARSED = ErrorCode.of(12_000_015, 400, "解析失败的资产不能同步到知识库");
-    ErrorCode ASSET_MODEL_DISPLAY_NAME_INVALID = ErrorCode.of(12_000_016, 400, "动画/表情显示名无效：{0}");
+    ErrorCode ASSET_MODEL_SCENE_CONFIG_INVALID = ErrorCode.of(12_000_016, 400, "3D 场景配置无效：{0}");
 }

@@ -15,8 +15,8 @@
 import { defineToolkit } from "@assistant-ui/react"
 import { SceneControlCard, type SceneControlCardProps } from "./SceneControlCard"
 
-const renderSceneControl = ({ toolCallId, result, isError }: SceneControlCardProps) => (
-  <SceneControlCard toolCallId={toolCallId} result={result} isError={isError} />
+const renderSceneControl = ({ toolCallId, args, result, isError }: SceneControlCardProps) => (
+  <SceneControlCard toolCallId={toolCallId} args={args} result={result} isError={isError} />
 )
 
 export const sceneControlToolkit = defineToolkit({

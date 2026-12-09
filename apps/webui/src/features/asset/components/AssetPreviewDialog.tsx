@@ -28,7 +28,7 @@ import {
 } from "@/components/ui/dialog"
 import { ApiError } from "@/lib/api/errors"
 import { useAssetKnowledgeModelFile } from "@/lib/api/rest/asset"
-import type { AssetDisplayNames } from "@/lib/types/asset"
+import type { AssetSceneConfig } from "@/lib/types/asset"
 import { AssetModelPreview } from "./AssetModelPreview"
 
 /** 预览目标：只用文档列表当前返回的派生文档 id 与标题。 */
@@ -43,8 +43,8 @@ interface AssetPreviewDialogProps {
   document: AssetPreviewTarget | null
   /** 资产概要中的动画 → 受驱动部件名；无概要时为 null */
   drivenParts: Record<string, string[]> | null
-  /** 动画与表情中文名；无概要时为 null，显示原名 */
-  displayNames: AssetDisplayNames | null
+  /** 3D 场景配置，取动画与表情中文名；无概要时为 null，显示原名 */
+  sceneConfig: AssetSceneConfig | null
   onOpenChange: (open: boolean) => void
 }
 
@@ -63,12 +63,12 @@ function AssetPreviewBody({
   knowledgeBaseId,
   document,
   drivenParts,
-  displayNames
+  sceneConfig
 }: {
   knowledgeBaseId: string
   document: AssetPreviewTarget
   drivenParts: Record<string, string[]> | null
-  displayNames: AssetDisplayNames | null
+  sceneConfig: AssetSceneConfig | null
 }) {
   const file = useAssetKnowledgeModelFile(knowledgeBaseId, document.id)
   const { description, retryable } = describeFileError(file.error)
@@ -80,7 +80,7 @@ function AssetPreviewBody({
         refetch: retryable ? file.refetch : undefined
       }}
       drivenParts={drivenParts}
-      displayNames={displayNames}
+      sceneConfig={sceneConfig}
       errorDescription={description}
     />
   )
@@ -90,7 +90,7 @@ export function AssetPreviewDialog({
   knowledgeBaseId,
   document,
   drivenParts,
-  displayNames,
+  sceneConfig,
   onOpenChange
 }: AssetPreviewDialogProps) {
   return (
@@ -106,7 +106,7 @@ export function AssetPreviewDialog({
             knowledgeBaseId={knowledgeBaseId}
             document={document}
             drivenParts={drivenParts}
-            displayNames={displayNames}
+            sceneConfig={sceneConfig}
           />
         ) : null}
       </DialogContent>

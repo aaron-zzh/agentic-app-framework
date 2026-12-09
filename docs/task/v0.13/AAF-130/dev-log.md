@@ -217,3 +217,15 @@
 - `GlobalChatter` 读登记：技能锁定 target、独立线程 key、注入 toolkit，工具栏固定标题禁切换；projectContext 优先
 - 3D 场景页删右侧 `<Chatter>`，改 `useChatterLayoutPreference("panel")` + 登记，画布占满
 - 修正 `scene-control-toolkit` 注释用法示例
+
+## 执行事件精简 S2/S3/S5（未分配任务号）
+
+✅ 12-06 — developer-service（按用户要求未编译、未运行测试/lint）
+
+- S2：Mapper 对 TOOL_RESULT_TEXT_DELTA 只缓冲失败预览，不产事件
+- S3：ARGS_DELTA/COMPLETED 仅 content.draft.upsert 产出
+- S5：TOOL_RESULT_START 不产事件；轨迹工具耗时取 STARTED→终态
+- 删 mapToolResultStart/mapToolResultTextDelta 与轨迹 executionStartedAt
+- 同步 AgentScopeEventMapperTest、ExecutionTraceRecorderTest 断言
+
+> **注意**：枚举与 AafAiTaskEventRegistry 公开名未删；前端 use-copywriting.ts 隐藏列表中 af.tool.result_started/result_progress 已无来源，未改。依据 [execution-events-review.md](execution-events-review.md)。

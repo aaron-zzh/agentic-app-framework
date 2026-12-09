@@ -420,7 +420,7 @@ function ModelCanvas({
       key={modelId}
       file={file}
       drivenParts={profile?.animationDrivenParts ?? null}
-      displayNames={detail?.displayNames ?? null}
+      sceneConfig={detail?.sceneConfig ?? null}
       errorDescription="无法读取模型文件，请稍后重试"
     />
   )

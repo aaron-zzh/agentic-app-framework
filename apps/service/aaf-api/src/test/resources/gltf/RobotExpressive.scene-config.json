@@ -1,0 +1,270 @@
+{
+  "parts": {
+    "Torso": {
+      "name": "躯干",
+      "supplier": "SUP-01",
+      "assembly": "ASM-TORSO",
+      "version": "v2.0",
+      "replaces": [
+        "Torso@v1.5"
+      ],
+      "description": "机器人主体与根部件，承载头部、双肩与双腿的连接座，内部布置主控板与电池仓"
+    },
+    "Head": {
+      "name": "头部",
+      "supplier": "SUP-03",
+      "assembly": "ASM-HEAD",
+      "version": "v2.1",
+      "replaces": [
+        "Head@v2.0"
+      ],
+      "description": "集成黑色面罩显示屏与表情驱动模块，可显示生气、惊讶、难过等表情"
+    },
+    "Shoulder.L": {
+      "name": "左肩",
+      "supplier": "SUP-01",
+      "assembly": "ASM-LEFT-ARM",
+      "version": "v1.0",
+      "description": "左臂与躯干之间的肩关节外壳，与右肩为左右对称件"
+    },
+    "Arm.L": {
+      "name": "左臂",
+      "supplier": "SUP-02",
+      "assembly": "ASM-LEFT-ARM",
+      "version": "v1.1",
+      "replaces": [
+        "Arm.L@v1.0"
+      ],
+      "description": "左侧上臂与前臂一体外壳，内含左臂肘关节舵机"
+    },
+    "Hand.L": {
+      "parent": "Arm.L",
+      "name": "左手",
+      "supplier": "SUP-04",
+      "assembly": "ASM-LEFT-ARM",
+      "version": "v1.2",
+      "replaces": [
+        "Hand.L@v1.1"
+      ],
+      "description": "左手掌与手指组件，掌心为灰色金属骨架，外覆主体涂装外壳"
+    },
+    "Shoulder.R": {
+      "name": "右肩",
+      "supplier": "SUP-01",
+      "assembly": "ASM-RIGHT-ARM",
+      "version": "v1.0",
+      "description": "右臂与躯干之间的肩关节外壳，与左肩为左右对称件"
+    },
+    "Arm.R": {
+      "name": "右臂",
+      "supplier": "SUP-02",
+      "assembly": "ASM-RIGHT-ARM",
+      "version": "v1.1",
+      "replaces": [
+        "Arm.R@v1.0"
+      ],
+      "description": "右侧上臂与前臂一体外壳，内含右臂肘关节舵机，挥手、出拳与点赞动作主要由右臂完成"
+    },
+    "Hand.R": {
+      "parent": "Arm.R",
+      "name": "右手",
+      "supplier": "SUP-05",
+      "assembly": "ASM-RIGHT-ARM",
+      "version": "v1.3",
+      "replaces": [
+        "Hand.R@v1.2",
+        "Hand.R@v1.1"
+      ],
+      "description": "右手掌与手指组件，结构与左手对称，但由第二供应商供货且版本更新"
+    },
+    "Leg.L": {
+      "name": "左大腿",
+      "supplier": "SUP-02",
+      "assembly": "ASM-LEFT-LEG",
+      "version": "v1.0",
+      "description": "左侧大腿外壳，上端连接躯干髋部，下端连接左小腿"
+    },
+    "LowerLeg.L": {
+      "name": "左小腿",
+      "supplier": "SUP-02",
+      "assembly": "ASM-LEFT-LEG",
+      "version": "v1.0",
+      "description": "左侧小腿外壳，内含左膝关节舵机，下端连接左脚"
+    },
+    "Foot.L": {
+      "parent": "LowerLeg.L",
+      "name": "左脚",
+      "supplier": "SUP-04",
+      "assembly": "ASM-LEFT-LEG",
+      "version": "v1.0",
+      "description": "左脚掌，灰色金属底板，与右脚为同材质同供应商的对称件"
+    },
+    "Leg.R": {
+      "name": "右大腿",
+      "supplier": "SUP-02",
+      "assembly": "ASM-RIGHT-LEG",
+      "version": "v1.0",
+      "description": "右侧大腿外壳，上端连接躯干髋部，下端连接右小腿"
+    },
+    "LowerLeg.R": {
+      "name": "右小腿",
+      "supplier": "SUP-02",
+      "assembly": "ASM-RIGHT-LEG",
+      "version": "v1.1",
+      "replaces": [
+        "LowerLeg.R@v1.0"
+      ],
+      "description": "右侧小腿外壳，内含右膝关节舵机，因膝关节加固比左小腿多一次改版"
+    },
+    "Foot.R": {
+      "parent": "LowerLeg.R",
+      "name": "右脚",
+      "supplier": "SUP-04",
+      "assembly": "ASM-RIGHT-LEG",
+      "version": "v1.0",
+      "description": "右脚掌，灰色金属底板，与左脚为同材质同供应商的对称件"
+    }
+  },
+  "materials": {
+    "Main": {
+      "name": "主体涂装外壳",
+      "category": "塑料",
+      "description": "ABS 与 PC 合金注塑外壳，表面主色涂装，用于躯干、头部、双肩、双臂、双手与腿部外壳等外观件"
+    },
+    "Grey": {
+      "name": "灰色金属结构件",
+      "category": "金属",
+      "description": "阳极氧化铝合金，用于躯干骨架、头部支架、手掌骨架与脚掌底板"
+    },
+    "Black": {
+      "name": "黑色面罩",
+      "category": "塑料",
+      "description": "黑色亚克力面罩，覆盖头部表情显示屏，只用于头部"
+    }
+  },
+  "animations": {
+    "Idle": {
+      "name": "待机",
+      "loop": true,
+      "holdOnFinish": false
+    },
+    "Walking": {
+      "name": "行走",
+      "loop": true,
+      "holdOnFinish": false
+    },
+    "Running": {
+      "name": "奔跑",
+      "loop": true,
+      "holdOnFinish": false
+    },
+    "Dance": {
+      "name": "跳舞",
+      "loop": true,
+      "holdOnFinish": false
+    },
+    "Wave": {
+      "name": "挥手",
+      "loop": false,
+      "holdOnFinish": false
+    },
+    "Punch": {
+      "name": "出拳",
+      "loop": false,
+      "holdOnFinish": false
+    },
+    "ThumbsUp": {
+      "name": "点赞",
+      "loop": false,
+      "holdOnFinish": false
+    },
+    "Yes": {
+      "name": "点头",
+      "loop": false,
+      "holdOnFinish": false
+    },
+    "No": {
+      "name": "摇头",
+      "loop": false,
+      "holdOnFinish": false
+    },
+    "Jump": {
+      "name": "跳跃",
+      "loop": false,
+      "holdOnFinish": false
+    },
+    "WalkJump": {
+      "name": "边走边跳",
+      "loop": false,
+      "holdOnFinish": false
+    },
+    "Sitting": {
+      "name": "坐下",
+      "loop": false,
+      "holdOnFinish": true
+    },
+    "Standing": {
+      "name": "起立",
+      "loop": false,
+      "holdOnFinish": false
+    },
+    "Death": {
+      "name": "倒地",
+      "loop": false,
+      "holdOnFinish": true
+    }
+  },
+  "expressions": {
+    "Angry": {
+      "name": "生气"
+    },
+    "Surprised": {
+      "name": "惊讶"
+    },
+    "Sad": {
+      "name": "难过"
+    }
+  },
+  "suppliers": {
+    "SUP-01": {
+      "name": "星衡精密结构件有限公司",
+      "region": "江苏苏州"
+    },
+    "SUP-02": {
+      "name": "远帆注塑科技有限公司",
+      "region": "广东东莞"
+    },
+    "SUP-03": {
+      "name": "灵眸光电科技有限公司",
+      "region": "广东深圳"
+    },
+    "SUP-04": {
+      "name": "稳步机电有限公司",
+      "region": "浙江宁波"
+    },
+    "SUP-05": {
+      "name": "锐手智控科技有限公司",
+      "region": "四川成都"
+    }
+  },
+  "assemblies": {
+    "ASM-TORSO": {
+      "name": "躯干总成"
+    },
+    "ASM-HEAD": {
+      "name": "头部总成"
+    },
+    "ASM-LEFT-ARM": {
+      "name": "左臂总成"
+    },
+    "ASM-RIGHT-ARM": {
+      "name": "右臂总成"
+    },
+    "ASM-LEFT-LEG": {
+      "name": "左腿总成"
+    },
+    "ASM-RIGHT-LEG": {
+      "name": "右腿总成"
+    }
+  }
+}

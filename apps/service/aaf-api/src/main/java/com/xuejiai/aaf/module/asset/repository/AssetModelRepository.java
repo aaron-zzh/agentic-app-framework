@@ -24,6 +24,14 @@ public interface AssetModelRepository extends CrudEntityRepository<AssetModel> {
     /** 按 stable_id 批量读取未删除资产；知识库卡片概要批量接口使用。 */
     List<AssetModel> findByStableIdInAndDeletedFalse(Collection<UUID> stableIds);
 
+    /** 3D 场景读取（D30）：在当前组织过滤下按工作区、stable_id 与解析状态读取，不在 runIgnoring 内调用。 */
+    Optional<AssetModel> findByStableIdAndWorkspaceIdAndParseStatusAndDeletedFalse(
+            UUID stableId, Long workspaceId, String parseStatus);
+
+    /** 3D 场景资产列表（D30）：当前工作区指定解析状态的资产，按更新时间倒序；不在 runIgnoring 内调用。 */
+    List<AssetModel> findByWorkspaceIdAndParseStatusAndDeletedFalseOrderByUpdateTimeDesc(
+            Long workspaceId, String parseStatus);
+
     /** 未删除的直接子模型数量；删除父模型前在层级锁内调用。 */
     long countByParentIdAndDeletedFalse(Long parentId);
 

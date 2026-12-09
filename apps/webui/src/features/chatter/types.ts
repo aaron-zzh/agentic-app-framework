@@ -72,6 +72,14 @@ export interface ChatterProjectContext {
   threadId: string
 }
 
+/**
+ * 页面会话上下文：经 AG-UI `forwardedProps.pageContext` 随 run 提交，仅 CHAT 模式消费。
+ * 后端白名单仅 `assetId`（资产 stable_id，UUID 字符串），校验可读后映射为结构化输入变量；只是提示，不是授权。
+ */
+export interface ChatterPageContext {
+  assetId?: string
+}
+
 /** Chatter 组件 Props */
 export interface ChatterProps {
   preset: ChatterPreset

@@ -170,6 +170,14 @@ export interface RichTextField extends BaseFieldDef {
 
 export interface JsonField extends BaseFieldDef {
   type: "json"
+  /** 显示"从文件导入"按钮：浏览器端读取本地 JSON 文件内容填入编辑器，随表单保存（不上传文件） */
+  importFile?: JsonImportFileOptions
+}
+
+/** json 字段文件导入配置。 */
+export interface JsonImportFileOptions {
+  /** 文件选择框的 accept，缺省 ".json,application/json" */
+  accept?: string
 }
 
 export interface CodeField extends BaseFieldDef {

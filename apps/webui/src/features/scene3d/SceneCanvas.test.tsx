@@ -11,6 +11,7 @@ import { useSceneStore } from "./scene-store"
 import type { ModelViewerProps } from "./viewer/ModelViewer"
 
 const viewer = vi.hoisted(() => ({ props: null as unknown }))
+const MODEL_BLOB = vi.hoisted(() => new Blob(["glb"]))
 
 vi.mock("./viewer/ModelViewer", () => ({
   ModelViewer: (props: unknown) => {
@@ -19,19 +20,28 @@ vi.mock("./viewer/ModelViewer", () => ({
   }
 }))
 
+// 模型文件经场景文件接口取得 blob，再转为 objectURL；此处只验证映射，不发请求
+vi.mock("@/lib/api/rest/scene3d", () => ({
+  isSceneAssetUnavailable: () => false,
+  useSceneAssetFile: () => ({ data: MODEL_BLOB, isError: false, error: null })
+}))
+
+vi.mock("./viewer/use-model-blob-url", () => ({
+  useModelBlobUrl: () => "blob:scene-model"
+}))
+
 function lastProps(): ModelViewerProps {
   return viewer.props as ModelViewerProps
 }
 
 const MANIFEST: SceneManifest = {
-  sceneId: "robot",
+  assetId: "robot",
   name: "机器人",
-  model: "/models/scene3d/robot/RobotExpressive.glb",
+  model: "/api/scene3d/assets/robot/file",
   parts: [
     {
-      key: "head",
+      key: "Head",
       name: "头部",
-      node: "Head",
       parent: null,
       materials: ["Main"],
       supplier: "s1",
@@ -43,8 +53,8 @@ const MANIFEST: SceneManifest = {
   ],
   materials: [{ key: "Main", name: "主材质", category: "", description: "" }],
   animations: [
-    { key: "Idle", name: "待机", loop: true, bones: [], drivesParts: [] },
-    { key: "Wave", name: "挥手", loop: false, bones: [], drivesParts: ["head"] }
+    { key: "Idle", name: "待机", loop: true, holdOnFinish: false, drivesParts: [] },
+    { key: "Wave", name: "挥手", loop: false, holdOnFinish: false, drivesParts: ["Head"] }
   ],
   expressions: [{ key: "Angry", name: "生气" }],
   suppliers: [],
@@ -61,9 +71,9 @@ describe("SceneCanvas", () => {
     render(<SceneCanvas manifest={MANIFEST} />)
     const props = lastProps()
 
-    expect(useSceneStore.getState().mountedSceneId).toBe("robot")
-    expect(props.url).toBe(MANIFEST.model)
-    expect(props.parts).toEqual([{ key: "head", node: "Head" }])
+    expect(useSceneStore.getState().mountedAssetId).toBe("robot")
+    expect(props.url).toBe("blob:scene-model")
+    expect(props.parts).toEqual([{ key: "Head", node: "Head" }])
     expect(props.animationLoops).toEqual({ Idle: true, Wave: false })
     expect(props.animation?.key).toBe("Idle")
     expect(props.view).toEqual({
@@ -80,29 +90,29 @@ describe("SceneCanvas", () => {
       store.playAnimation("Wave")
       store.setExpression("Angry")
       // 手动点选会清除指令高亮，所以先选中再高亮
-      store.selectPart("head")
-      store.highlight(["head"])
-      store.setVisible(["head"], false)
-      store.setMaterial(["head"], "Main")
-      store.focus(["head"])
+      store.selectPart("Head")
+      store.highlight(["Head"])
+      store.setVisible(["Head"], false)
+      store.setMaterial(["Head"], "Main")
+      store.focus(["Head"])
     })
     const state = useSceneStore.getState()
     const props = lastProps()
 
     expect(props.animation).toEqual(state.animation)
     expect(props.expression).toBe("Angry")
-    expect(props.highlighted).toEqual(["head"])
-    expect(props.selected).toBe("head")
-    expect(props.hidden).toEqual(["head"])
-    expect(props.materialOverrides).toEqual({ head: "Main" })
+    expect(props.highlighted).toEqual(["Head"])
+    expect(props.selected).toBe("Head")
+    expect(props.hidden).toEqual(["Head"])
+    expect(props.materialOverrides).toEqual({ Head: "Main" })
     expect(props.cameraTarget).toEqual(state.cameraTarget)
   })
 
   it("Given 画布回调 When 点选、点空白、动画结束 Then 写回 store", () => {
     render(<SceneCanvas manifest={MANIFEST} />)
 
-    act(() => lastProps().onSelect?.("head"))
-    expect(useSceneStore.getState().selected).toBe("head")
+    act(() => lastProps().onSelect?.("Head"))
+    expect(useSceneStore.getState().selected).toBe("Head")
 
     act(() => lastProps().onSelect?.(null))
     expect(useSceneStore.getState().selected).toBeNull()
@@ -117,6 +127,6 @@ describe("SceneCanvas", () => {
 
     unmount()
 
-    expect(useSceneStore.getState().mountedSceneId).toBeNull()
+    expect(useSceneStore.getState().mountedAssetId).toBeNull()
   })
 })

@@ -3,8 +3,9 @@
 /**
  * 部件面板（AAF-130 #13012）：部件树 + 选中部件卡片。
  *
- * 数据全部来自场景清单（TanStack Query），选中/高亮/隐藏状态读写场景 store。
- * 卡片展示层级、材质、供应商、总成、替代件（旧版本标识 `{key}@{version}`）与驱动该部件的动画。
+ * 数据全部来自资产组装的场景清单（TanStack Query），选中/高亮/隐藏状态读写场景 store。
+ * 卡片展示层级、材质、供应商、总成、替代件（旧版本标识 `{key}@{version}`）与驱动该部件的动画；
+ * 业务属性未配置时显示"未配置"或不显示。
  *
  * @example
  * <PartPanel manifest={manifest} />
@@ -28,7 +29,10 @@ interface TreeRow {
   depth: number
 }
 
-/** 按 parent 展开为带深度的有序行；根部件 parent 为 null。 */
+/** 业务属性未在资产 scene_config 中配置（未导入演示配置）时的展示文案 */
+const NOT_CONFIGURED = "未配置"
+
+/** 按 parent 展开为带深度的有序行；顶层部件 parent 为 null，可有多个。 */
 function flattenTree(parts: ScenePart[]): TreeRow[] {
   const children = new Map<string | null, ScenePart[]>()
   for (const part of parts) {
@@ -61,7 +65,7 @@ function PartCard({ manifest, part }: { manifest: SceneManifest; part: ScenePart
   const highlighted = useSceneStore((s) => s.highlighted.includes(part.key))
   const partName = (key: string) => manifest.parts.find((p) => p.key === key)?.name ?? key
 
-  const parent = part.parent ? partName(part.parent) : "无（根部件）"
+  const parent = part.parent ? partName(part.parent) : "无（顶层部件）"
   const materials = part.materials.map(
     (key) => manifest.materials.find((m) => m.key === key) ?? { key, name: key, category: "" }
   )
@@ -77,9 +81,11 @@ function PartCard({ manifest, part }: { manifest: SceneManifest; part: ScenePart
         <div className="flex items-center gap-2">
           <p className="font-medium text-sm">{part.name}</p>
           <Badge variant="outline">{part.key}</Badge>
-          <Badge variant="secondary">{part.version}</Badge>
+          {part.version ? <Badge variant="secondary">{part.version}</Badge> : null}
         </div>
-        <p className="text-muted-foreground text-xs leading-5">{part.description}</p>
+        {part.description ? (
+          <p className="text-muted-foreground text-xs leading-5">{part.description}</p>
+        ) : null}
       </div>
       <div className="flex flex-wrap gap-1.5">
         <Button variant="outline" size="xs" onClick={() => store().focus([part.key])}>
@@ -120,12 +126,14 @@ function PartCard({ manifest, part }: { manifest: SceneManifest; part: ScenePart
           ))}
         </InfoRow>
         <InfoRow label="供应商">
-          {supplier ? `${supplier.name}（${supplier.region}）` : part.supplier}
+          {supplier
+            ? `${supplier.name ?? supplier.key}${supplier.region ? `（${supplier.region}）` : ""}`
+            : (part.supplier ?? NOT_CONFIGURED)}
         </InfoRow>
         <InfoRow label="总成">
           {assembly
-            ? `${assembly.name}：${assembly.parts.map(partName).join("、")}`
-            : part.assembly}
+            ? `${assembly.name ?? assembly.key}：${assembly.parts.map(partName).join("、")}`
+            : (part.assembly ?? NOT_CONFIGURED)}
         </InfoRow>
         <InfoRow label="替代件">
           {part.replaces.length > 0

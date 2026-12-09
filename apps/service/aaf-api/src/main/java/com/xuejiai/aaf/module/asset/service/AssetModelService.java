@@ -28,10 +28,11 @@ import com.xuejiai.aaf.framework.crud.BaseCrudService;
 import com.xuejiai.aaf.framework.crud.definition.CrudOperation;
 import com.xuejiai.aaf.framework.crud.dto.ResourceRefDTO;
 import com.xuejiai.aaf.framework.crud.enforcement.AccessMode;
+import com.xuejiai.aaf.framework.engine.knowledge.importer.ModelAssetProfile;
 import com.xuejiai.aaf.module.asset.AssetModelCrudConfiguration;
-import com.xuejiai.aaf.module.asset.domain.AssetDisplayNames;
 import com.xuejiai.aaf.module.asset.domain.AssetModel;
 import com.xuejiai.aaf.module.asset.domain.AssetModelFormat;
+import com.xuejiai.aaf.module.asset.domain.AssetSceneConfig;
 import com.xuejiai.aaf.module.asset.repository.AssetModelRepository;
 import com.xuejiai.aaf.module.asset.vo.AssetKnowledgeBindingVO;
 import com.xuejiai.aaf.module.asset.vo.AssetModelCreateDTO;
@@ -44,6 +45,7 @@ import com.xuejiai.aaf.module.system.file.api.FileReference;
 import com.xuejiai.aaf.module.system.file.api.FileStoragePort;
 
 import lombok.RequiredArgsConstructor;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 3D 模型资产 CRUD 服务。
@@ -121,13 +123,13 @@ public class AssetModelService
                 file.size(),
                 file.contentHash());
         applyParseResult(entity, parsed);
-        if (request.displayNames() != null) {
-            // 管理员提交的显示名覆盖在词表补齐结果之上；原名须属于本次解析结果
-            entity.changeDisplayNames(
-                    entity.getDisplayNames()
+        if (hasSceneConfig(request.sceneConfig())) {
+            // 管理员提交的配置覆盖在对齐生成的默认配置之上；键须属于本次解析结果
+            entity.changeSceneConfig(
+                    entity.getSceneConfig()
                             .overlay(
-                                    AssetDisplayNames.validated(
-                                            request.displayNames(), entity.getProfile())));
+                                    AssetSceneConfig.validated(
+                                            request.sceneConfig(), entity.getProfile())));
         }
         entity.setDescription(normalizeDescription(request.description()));
         entity.setTags(normalizeTags(request.tags()));
@@ -177,8 +179,8 @@ public class AssetModelService
      *
      * <ul>
      *   <li>替换文件的内容哈希与当前相同视为未换文件（AC-12）；不同则解析，失败返回 400 且资产不变（D11）
-     *   <li>描述、动画/表情显示名或文件内容变化时派生修订号加一，同一次更新只加一次；显示名按本次写入后的概要校验
-     *   <li>替换文件时显示名按新概要对齐：保留仍存在的原名，移除不存在的，按内置词表补齐
+     *   <li>描述、场景配置中的四组中文名或文件内容变化时派生修订号加一，同一次更新只加一次；动画播放行为与业务属性变化只保存（D31）
+     *   <li>场景配置按本次写入后的概要校验；与库中当前值相同视为未提交，替换文件时按新概要对齐：保留仍存在的原名，移除不存在的，按内置词表补齐
      *   <li>parentId、mountNode 按提交值整体生效；只在两者变化时校验，父模型变化时取层级锁（D16、D17）
      * </ul>
      */
@@ -191,14 +193,13 @@ public class AssetModelService
         var mountNode = AssetModel.normalizeMountNode(request.mountNode());
         validateHierarchyChange(current, request.parentId(), mountNode, false);
         var replacement = prepareReplacement(current, request.fileId());
-        var displayNames =
-                request.displayNames() == null
-                        ? null
-                        : AssetDisplayNames.validated(
-                                request.displayNames(),
-                                replacement != null
-                                        ? replacement.parsed().profile()
-                                        : current.getProfile());
+        var sceneConfig =
+                submittedSceneConfig(
+                        current,
+                        request.sceneConfig(),
+                        replacement != null
+                                ? replacement.parsed().profile()
+                                : current.getProfile());
         var previousFileId = current.getFileId();
         var before = new AtomicReference<Snapshot>();
 
@@ -212,7 +213,7 @@ public class AssetModelService
                             validateHierarchyChange(entity, command.parentId(), mountNode, true);
                         },
                         (entity, command) ->
-                                applyUpdate(entity, command, mountNode, replacement, displayNames),
+                                applyUpdate(entity, command, mountNode, replacement, sceneConfig),
                         (entity, command) -> {
                             if (replacement != null) {
                                 fileStoragePort.retain(entity.getFileId(), fileReference(entity));
@@ -242,8 +243,8 @@ public class AssetModelService
      * 对当前文件重新解析。
      *
      * <ul>
-     *   <li>PARSED → PARSED：更新概要、模型名与节点名，显示名按新概要对齐，修订号加一
-     *   <li>FAILED → PARSED：只更新状态、概要与显示名对齐，修订号不变
+     *   <li>PARSED → PARSED：更新概要、模型名与节点名，场景配置按新概要对齐，修订号加一
+     *   <li>FAILED → PARSED：只更新状态、概要与场景配置对齐，修订号不变
      *   <li>→ FAILED：保留原概要、模型名、节点名与修订号，只记失败原因
      * </ul>
      *
@@ -406,10 +407,11 @@ public class AssetModelService
                                 entity.getContentHash())
                         : null,
                 profile,
-                entity.getDisplayNames(),
+                entity.getSceneConfig(),
                 profile == null ? null : profile.parts(),
                 profile == null ? null : profile.materials(),
                 profile == null ? null : profile.animations(),
+                profile == null ? null : profile.bones(),
                 entity.getParseStatus(),
                 entity.getParseMessage(),
                 entity.getDerivedRevision(),
@@ -461,10 +463,11 @@ public class AssetModelService
                 vo.contentHash(),
                 vo.file(),
                 vo.profile(),
-                vo.displayNames(),
+                vo.sceneConfig(),
                 vo.partCount(),
                 vo.materialCount(),
                 vo.animationCount(),
+                vo.boneCount(),
                 vo.parseStatus(),
                 vo.parseMessage(),
                 vo.derivedRevision(),
@@ -589,7 +592,7 @@ public class AssetModelService
             AssetModelUpdateDTO request,
             String mountNode,
             Replacement replacement,
-            AssetDisplayNames displayNames) {
+            AssetSceneConfig sceneConfig) {
         var contentChanged = false;
         if (replacement != null) {
             var file = replacement.file();
@@ -603,8 +606,8 @@ public class AssetModelService
             applyParseResult(entity, replacement.parsed());
             contentChanged = true;
         }
-        // 显示名已在阶段一按本次写入后的概要校验；阶段二版本一致保证概要未变
-        if (displayNames != null && entity.changeDisplayNames(displayNames)) {
+        // 场景配置已在阶段一按本次写入后的概要校验；阶段二版本一致保证概要未变。只有中文名变化计为内容变化（D31）
+        if (sceneConfig != null && entity.changeSceneConfig(sceneConfig)) {
             contentChanged = true;
         }
         if (request.description() != null) {
@@ -682,6 +685,28 @@ public class AssetModelService
         }
     }
 
+    /** 请求是否提交了场景配置：缺省与 JSON null 均视为未提交。 */
+    private static boolean hasSceneConfig(JsonNode submitted) {
+        return submitted != null && !submitted.isNull();
+    }
+
+    /**
+     * 更新请求的场景配置（D25）：未提交或与库中当前值相同时返回 null（视为未提交，替换文件时由解析对齐处理），否则按本次写入后的概要校验。
+     *
+     * @param profile 本次写入后的解析概要（替换文件时为新文件）
+     */
+    private static AssetSceneConfig submittedSceneConfig(
+            AssetModel current, JsonNode submitted, ModelAssetProfile profile) {
+        if (!hasSceneConfig(submitted)) {
+            return null;
+        }
+        var parsed = AssetSceneConfig.fromJson(submitted);
+        if (parsed.equals(current.getSceneConfig())) {
+            return null;
+        }
+        return parsed.checkedAgainst(profile);
+    }
+
     /** 具名 UPDATE 声明的修改字段：提交的非空字段，parentId、mountNode 按提交值整体生效，总是声明。 */
     private static Set<String> modifiedFields(AssetModelUpdateDTO request) {
         var fields = new LinkedHashSet<>(List.of("expectedVersion", "parentId", "mountNode"));
@@ -700,8 +725,8 @@ public class AssetModelService
         if (request.knowledgeBaseIds() != null) {
             fields.add("knowledgeBaseIds");
         }
-        if (request.displayNames() != null) {
-            fields.add("displayNames");
+        if (hasSceneConfig(request.sceneConfig())) {
+            fields.add("sceneConfig");
         }
         return Set.copyOf(fields);
     }

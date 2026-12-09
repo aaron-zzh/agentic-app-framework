@@ -49,7 +49,7 @@ public class AssetModelDerivedSource implements KnowledgeDerivedSourceProvider {
     }
 
     /**
-     * 生成派生内容：导入器章节（含解析成功的直接子模型组成、动画与表情中文名）+ "模型说明" + 事实证据 assetId。
+     * 生成派生内容：导入器章节（含解析成功的直接子模型组成，部件、材质、动画与表情中文名）+ "模型说明" + 事实证据 assetId。
      *
      * @throws NonRetryableTaskException 来源键无效，或资产不存在、已删除、未解析成功
      */
@@ -81,7 +81,7 @@ public class AssetModelDerivedSource implements KnowledgeDerivedSourceProvider {
                         asset.getFileName(),
                         AssetModelFormat.valueOf(asset.getFormat()),
                         components,
-                        asset.getDisplayNames());
+                        asset.getSceneConfig().knowledgeNames());
         return AssetDerivedContent.compose(imported, asset);
     }
 

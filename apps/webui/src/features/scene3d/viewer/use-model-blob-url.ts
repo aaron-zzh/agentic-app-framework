@@ -3,7 +3,7 @@
  *
  * 加载器不另注入鉴权头；blob 由调用方经受保护接口获取（同 lib/utils/download-file.ts 的做法）。
  * blob 变化或卸载时清除 useGLTF 对该 URL 的缓存并 revoke objectURL，避免模型常驻内存。
- * 公开静态模型（如 AAF-130 场景页）直接使用 URL，不经过本 Hook。
+ * 3D 场景页与资产预览均经本 Hook 加载受保护模型文件。
  *
  * @example
  * const { data: blob } = useAssetKnowledgeModelFile(kbId, documentId)

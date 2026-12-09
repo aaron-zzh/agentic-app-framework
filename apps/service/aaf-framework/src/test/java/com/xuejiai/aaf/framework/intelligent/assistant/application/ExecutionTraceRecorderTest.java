@@ -99,7 +99,7 @@ class ExecutionTraceRecorderTest {
     }
 
     @Test
-    @DisplayName("Given 执行中有成功与失败的工具调用 When 生成摘要 Then 按调用顺序列出名称、执行耗时与成败")
+    @DisplayName("Given 执行中有成功与失败的工具调用 When 生成摘要 Then 按调用顺序列出名称、调用开始至结束耗时与成败")
     void should_list_tool_calls_with_duration_and_outcome() {
         // 准备参数
         var trace = directTrace();
@@ -109,11 +109,6 @@ class ExecutionTraceRecorderTest {
                 event(
                         ExecutionEventType.TOOL_CALL_STARTED,
                         0,
-                        Map.of("toolCallId", "call-1", "toolName", "webSearch")));
-        trace.observe(
-                event(
-                        ExecutionEventType.TOOL_RESULT_STARTED,
-                        500,
                         Map.of("toolCallId", "call-1", "toolName", "webSearch")));
         trace.observe(
                 event(
@@ -140,7 +135,7 @@ class ExecutionTraceRecorderTest {
 
         // 断言
         assertThat(summary)
-                .contains("├ 工具调用 #1 webSearch 1.2s 成功")
+                .contains("├ 工具调用 #1 webSearch 1.7s 成功")
                 .contains("  │           #2 queryWeather 0.3s 失败");
     }
 

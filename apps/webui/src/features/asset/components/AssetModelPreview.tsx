@@ -3,8 +3,9 @@
  *
  * 支持旋转缩放、播放模型自带动画、切换表情、点选部件查看部件名与材质。
  * 动画、表情、部件与材质列表全部取自已加载模型；驱动关系取自资产概要 `animationDrivenParts`，
- * 前端不重复推导，概要为 null 时不显示。动画、表情按资产 `displayNames` 显示中文名，无映射时显示原名，
- * 按钮 title 为原名，播放与表情控制仍用原名。交互状态只在本组件内，不进全局 store。
+ * 前端不重复推导，概要为 null 时不显示。动画、表情按资产 `sceneConfig` 中的 name 显示中文名，未配置时显示原名，
+ * 按钮 title 为原名，播放与表情控制仍用原名；动画循环与末帧停留读 `sceneConfig.animations`。
+ * 交互状态只在本组件内，不进全局 store。
  *
  * 数据源由调用方注入：资产后台传 `useAssetModelFile` 的结果，知识库侧传知识库侧文件查询的结果。
  * 切换模型时以 `key` 重挂载以重置交互状态。依赖 three，引入方需以 `next/dynamic`（ssr: false）加载。
@@ -15,7 +16,7 @@
  *   key={asset.id}
  *   file={file}
  *   drivenParts={asset.profile?.animationDrivenParts ?? null}
- *   displayNames={asset.displayNames}
+ *   sceneConfig={asset.sceneConfig}
  * />
  *
  * @author AaronZZH & Kiro
@@ -34,7 +35,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { type ModelAnimationState, ModelViewer } from "@/features/scene3d/viewer/ModelViewer"
 import type { ModelInfo } from "@/features/scene3d/viewer/model-binding"
 import { useModelBlobUrl } from "@/features/scene3d/viewer/use-model-blob-url"
-import type { AssetDisplayNames } from "@/lib/types/asset"
+import type { AssetSceneConfig } from "@/lib/types/asset"
 import { cn } from "@/lib/utils/cn"
 
 /** 模型文件来源：调用方以 TanStack Query 获取的查询结果。 */
@@ -49,32 +50,43 @@ export interface AssetModelPreviewProps {
   file: AssetModelFileSource
   /** 资产概要中的动画 → 受驱动部件名；概要为 null 时不显示驱动关系 */
   drivenParts: Record<string, string[]> | null
-  /** 动画与表情中文显示名；为 null 时全部显示原名 */
-  displayNames: AssetDisplayNames | null
+  /** 3D 场景配置，取动画与表情中文名；为 null 时全部显示原名 */
+  sceneConfig: AssetSceneConfig | null
   /** 加载失败时的说明文案 */
   errorDescription?: string
   className?: string
 }
 
-/** 按显示名映射取中文名，无映射时回退原名。 */
-function displayName(names: Record<string, string> | undefined, name: string): string {
-  return names?.[name] ?? name
+/** 按场景配置取中文名，未配置时回退原名。 */
+function displayName(
+  group: Record<string, { name?: string }> | undefined,
+  name: string
+): string {
+  return group?.[name]?.name ?? name
 }
 
 /**
- * 持续性动作循环播放，其余（倒地、挥手、跳跃等）只播放一次并停在最后一帧。
- * glTF 不携带循环标记，按常见动画名判断；与 3D 场景页 manifest 的 loop 配置一致。
+ * 播放行为取自资产 `sceneConfig.animations`（后端按词表生成默认值，管理员可改）：loop 为真循环播放；
+ * 非循环动画中 holdOnFinish 为真的（倒地、坐下）停在最后一帧，其余播完即停止。未配置的动画按不循环、不停在末帧。
+ * 与 3D 场景页读取同一份配置，前端不另做推断。
  */
-const LOOPING_ANIMATION = /^(idle|walk(ing)?|run(ning)?|dance)$/i
+function animationLoopsOf(
+  animations: readonly string[],
+  sceneConfig: AssetSceneConfig | null
+): Record<string, boolean> {
+  return Object.fromEntries(
+    animations.map((name) => [name, sceneConfig?.animations?.[name]?.loop === true])
+  )
+}
 
-function animationLoopsOf(animations: readonly string[]): Record<string, boolean> {
-  return Object.fromEntries(animations.map((name) => [name, LOOPING_ANIMATION.test(name)]))
+function holdsOnFinish(sceneConfig: AssetSceneConfig | null, name: string): boolean {
+  return sceneConfig?.animations?.[name]?.holdOnFinish === true
 }
 
 function ModelControls({
   info,
   drivenParts,
-  displayNames,
+  sceneConfig,
   animation,
   expression,
   selected,
@@ -84,7 +96,7 @@ function ModelControls({
 }: {
   info: ModelInfo
   drivenParts: Record<string, string[]> | null
-  displayNames: AssetDisplayNames | null
+  sceneConfig: AssetSceneConfig | null
   animation: ModelAnimationState | null
   expression: string | null
   selected: string | null
@@ -126,7 +138,7 @@ function ModelControls({
                 title={name}
                 onClick={() => onPlay(name)}
               >
-                {displayName(displayNames?.animations, name)}
+                {displayName(sceneConfig?.animations, name)}
               </Button>
             ))}
           </div>
@@ -160,7 +172,7 @@ function ModelControls({
                 title={name}
                 onClick={() => onExpression(name)}
               >
-                {displayName(displayNames?.expressions, name)}
+                {displayName(sceneConfig?.expressions, name)}
               </Button>
             ))}
           </div>
@@ -213,7 +225,7 @@ function ModelControls({
               {partAnimations.length > 0
                 ? partAnimations.map((name) => (
                     <Badge key={name} variant="outline" title={name}>
-                      {displayName(displayNames?.animations, name)}
+                      {displayName(sceneConfig?.animations, name)}
                     </Badge>
                   ))
                 : "无"}
@@ -235,7 +247,7 @@ function ModelControls({
 export function AssetModelPreview({
   file,
   drivenParts,
-  displayNames,
+  sceneConfig,
   errorDescription = "无法读取模型文件，请稍后重试",
   className
 }: AssetModelPreviewProps) {
@@ -244,7 +256,15 @@ export function AssetModelPreview({
   const [animation, setAnimation] = useState<ModelAnimationState | null>(null)
   const [expression, setExpression] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
-  const animationLoops = useMemo(() => animationLoopsOf(info?.animations ?? []), [info])
+  const animationLoops = useMemo(
+    () => animationLoopsOf(info?.animations ?? [], sceneConfig),
+    [info, sceneConfig]
+  )
+  // 非循环动画播完：holdOnFinish 的停在最后一帧，其余停止播放（回到"停止"状态）
+  const handleAnimationFinished = (key: string) => {
+    if (holdsOnFinish(sceneConfig, key)) return
+    setAnimation((prev) => (prev?.key === key ? null : prev))
+  }
 
   if (file.isError) {
     const { refetch } = file
@@ -275,6 +295,7 @@ export function AssetModelPreview({
             selected={selected}
             onSelect={setSelected}
             onLoad={setInfo}
+            onAnimationFinished={handleAnimationFinished}
           />
         ) : (
           <Skeleton className="size-full rounded-none" />
@@ -284,7 +305,7 @@ export function AssetModelPreview({
         <ModelControls
           info={info}
           drivenParts={drivenParts}
-          displayNames={displayNames}
+          sceneConfig={sceneConfig}
           animation={animation}
           expression={expression}
           selected={selected}

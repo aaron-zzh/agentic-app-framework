@@ -235,6 +235,7 @@ export function GlobalChatter({ availableModes = [], projectContext }: GlobalCha
       projectContext={projectContext}
       threadStorageKey={pageSession?.threadStorageKey}
       toolkit={pageSession?.toolkit}
+      pageContext={pageSession?.pageContext}
       taskModelSelection={taskModelSelectionEnabled ? taskModelSelection : undefined}
       displayPreferences={displayPreferences}
     >

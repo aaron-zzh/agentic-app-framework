@@ -165,6 +165,14 @@ export const entityDefJsonSchema = {
         uploadEndpoint: {
           type: "string",
           description: "upload 专用上传端点（multipart）；指定时跳过 OSS 直传"
+        },
+        importFile: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            accept: { type: "string", description: "文件选择框的 accept，缺省 .json" }
+          },
+          description: "json 字段显示“从文件导入”按钮，浏览器端读取本地 JSON 文件填入编辑器"
         }
       }
     },

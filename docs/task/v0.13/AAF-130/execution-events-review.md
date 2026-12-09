@@ -3,7 +3,7 @@ level: Practice
 layer: Model
 purpose: 梳理助理执行事件的产生、落库、实时投递与消费方，给出精简方案供人类审核
 status: draft
-version: 1.0.0
+version: 1.1.0
 date: 2026-12-06
 author: AI/architect
 tags:
@@ -18,6 +18,7 @@ gains:
   - 能按本文方案表判断每项精简改动的风险等级与是否需要人类审核
 changelog:
   - 2026-12-06 v1.0.0 | 初版：只读梳理，基于"机器人挥手"一次对话的日志
+  - 2026-12-06 v1.1.0 | S2、S3、S5 已实施，见 dev-log
 ---
 
 # 助理执行事件梳理与精简方案（AAF-130）
@@ -169,10 +170,10 @@ DIRECT 模式（`taskId` 为空，`nodeIdentity` 为空，全部按交付者投�
 | 编号 | 改动点 | 影响面 | 风险 | 审核 |
 |------|-------|-------|------|------|
 | S1 | 日志 A 降为 TRACE 并改名"[执行事件·已发布]"；删除日志 B（或降 TRACE） | 后端 2 个文件；无协议、前端、测试影响 | 🟢 | 可立即做 |
-| S2 | Mapper 对 `TOOL_RESULT_TEXT_DELTA` 返回 `Optional.empty()`，保留 `appendToolResultText` | 后端 Mapper；AG-UI 不再有 `aaf.tool.result_progress`；文案页隐藏列表里的一项失效（无害）；改 `AgentScopeEventMapperTest` 对应用例 | 🟡 | 需审核（删除公开事件类型的产出） |
-| S3 | Mapper 对非 `content.draft.upsert` 工具的 `TOOL_CALL_DELTA`、`TOOL_CALL_END` 返回空；白名单工具照常产生 | 后端 Mapper；AG-UI 少 `aaf.tool.args_progress/args_completed`；前端无消费方受影响；改 Mapper 单测 | 🟡 | 需审核 |
+| S2 | Mapper 对 `TOOL_RESULT_TEXT_DELTA` 返回 `Optional.empty()`，保留 `appendToolResultText` | 后端 Mapper；AG-UI 不再有 `aaf.tool.result_progress`；文案页隐藏列表里的一项失效（无害）；改 `AgentScopeEventMapperTest` 对应用例 | 🟡 | ✅ 已实施（12-06，人类确认） |
+| S3 | Mapper 对非 `content.draft.upsert` 工具的 `TOOL_CALL_DELTA`、`TOOL_CALL_END` 返回空；白名单工具照常产生 | 后端 Mapper；AG-UI 少 `aaf.tool.args_progress/args_completed`；前端无消费方受影响；改 Mapper 单测 | 🟡 | ✅ 已实施（12-06，人类确认） |
 | S4 | 修复白名单预览落库：存储层或 Harness 对"仅实时"类型统一跳过写库，判定规则收敛到一处（复用 `isLiveOnlyContentDraftPreview` 的条件，删掉 `AssistantApplicationService` 里已失效的分支，禁止两处并行判定） | 后端存储/Harness/编排；落库语义变更；需补 `JpaExecutionEventStoreAdapter` 与 Harness 单测，tester 用 IT 验证表中无 `contentDelta` | 🟡（修正既有契约违背） | 需审核；建议先在测试库确认问题存在 |
-| S5 | 删除 `TOOL_RESULT_STARTED` 的产出；`ExecutionTraceRecorder` 的工具执行起点改用 `TOOL_CALL_ARGS_COMPLETED` 或映射期时间 | 后端 Mapper、轨迹；AG-UI 少 `aaf.tool.result_started`；枚举是否删除另议 | 🟡 | 需审核 |
+| S5 | 删除 `TOOL_RESULT_STARTED` 的产出；`ExecutionTraceRecorder` 的工具执行起点改用 `TOOL_CALL_ARGS_COMPLETED` 或映射期时间 | 后端 Mapper、轨迹；AG-UI 少 `aaf.tool.result_started`；枚举是否删除另议 | 🟡 | ✅ 已实施（12-06，人类确认；轨迹工具耗时改为 TOOL_CALL_STARTED 至完成/失败，不再拆分生成参数与执行两段） |
 | S6 | `MODEL_CALL_STARTED`、`MESSAGE_STARTED`、`MESSAGE_BLOCK_COMPLETED` 改为仅实时（不落库、不占号），与 S4 用同一判定入口 | 后端存储；重放守卫回放的事件变少（校验不依赖它们）；升级续流回补不再产生空 START/END，回补正文需另定；需改 Harness 重放与续流相关测试 | 🔴（落库语义变更、影响重放与回补） | 必须人类审核 |
 | S7 | 不落库事件的 sequence 改为不与数据库号重叠（例如置 0 或取最近已落库号），并明确 SSE id 规则 | 后端 Mapper/Harness、AG-UI SSE id；前端若依赖帧 id 需同步 | 🔴（协议语义） | 必须人类审核；可延后 |
 

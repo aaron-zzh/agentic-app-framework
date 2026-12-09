@@ -1,7 +1,7 @@
 /**
  * scene_control 工具结果的前端复核（AAF-130 #13011）。
  *
- * 后端 `SceneControlTool` 已按场景清单严格校验并输出指令 JSON（无值字段省略）；
+ * 后端 `SceneControlTool` 已按资产组装的场景清单严格校验并输出指令 JSON（无值字段省略）；
  * 前端仍独立用 zod 复核结构与动作所需参数，复核不通过的结果一律不执行。
  *
  * @example
@@ -30,7 +30,7 @@ const targetsSchema = z.array(nonEmpty).min(1)
 
 const base = {
   type: z.literal("scene_control"),
-  sceneId: nonEmpty
+  assetId: nonEmpty
 }
 
 /** 按动作区分的指令结构：每个动作只接受它需要的参数。 */

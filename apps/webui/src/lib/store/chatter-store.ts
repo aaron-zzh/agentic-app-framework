@@ -12,7 +12,12 @@
 import type { Toolkit } from "@assistant-ui/react"
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
-import type { ChatterDropItem, ChatterLayout, ChatterPreset } from "@/features/chatter/types"
+import type {
+  ChatterDropItem,
+  ChatterLayout,
+  ChatterPageContext,
+  ChatterPreset
+} from "@/features/chatter/types"
 import { request } from "@/lib/api/rest/crud"
 
 /**
@@ -25,6 +30,8 @@ export interface ChatterPageSession {
   toolkit?: Toolkit
   /** 锁定会话的工具栏固定标题；登记会话禁用角色与会话切换 */
   title?: string
+  /** 页面会话上下文（如当前 3D 资产），随 AG-UI run 的 forwardedProps.pageContext 提交 */
+  pageContext?: ChatterPageContext
 }
 
 export interface ChatterPageConfig {

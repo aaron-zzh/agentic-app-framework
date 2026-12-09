@@ -3,10 +3,13 @@ package com.xuejiai.aaf.module.ai.agui;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.http.MediaType;
@@ -57,6 +60,7 @@ import com.xuejiai.aaf.module.ai.assistant.vo.AssistantExecutionRequest.ModelMod
 import com.xuejiai.aaf.module.ai.assistant.vo.AssistantExecutionRequest.ModelSelection;
 import com.xuejiai.aaf.module.ai.assistant.vo.AssistantExecutionRequest.OutputOptions;
 import com.xuejiai.aaf.module.ai.chat.service.ChatService;
+import com.xuejiai.aaf.module.asset.api.AssetSceneApi;
 
 import io.agentscope.core.agui.event.AguiEvent;
 import jakarta.validation.ConstraintViolationException;
@@ -84,6 +88,7 @@ public class AssistantAguiController {
     private final ClarificationResumeService clarificationResume;
     private final DocumentAttachmentGuardService documentAttachmentGuard;
     private final DocumentTokenBudgetSplitter documentTokenBudgetSplitter;
+    private final AssetSceneApi assetScenes;
 
     public AssistantAguiController(
             AssistantExecutionService assistantExecutions,
@@ -98,7 +103,8 @@ public class AssistantAguiController {
             OperatorContext operatorContext,
             ClarificationResumeService clarificationResume,
             DocumentAttachmentGuardService documentAttachmentGuard,
-            DocumentTokenBudgetSplitter documentTokenBudgetSplitter) {
+            DocumentTokenBudgetSplitter documentTokenBudgetSplitter,
+            AssetSceneApi assetScenes) {
         this.assistantExecutions = assistantExecutions;
         this.projects = projects;
         this.chatService = chatService;
@@ -112,6 +118,7 @@ public class AssistantAguiController {
         this.clarificationResume = clarificationResume;
         this.documentAttachmentGuard = documentAttachmentGuard;
         this.documentTokenBudgetSplitter = documentTokenBudgetSplitter;
+        this.assetScenes = assetScenes;
     }
 
     @PostMapping(
@@ -334,7 +341,7 @@ public class AssistantAguiController {
                 chatService.rememberStartingRole(request.threadId(), startingRole.key());
             }
         }
-        var plan = mode.plan(props, input, validator);
+        var plan = mode.plan(props, input, chatPageVariables(mode, props), validator);
         var verifiedProjectId = requireProjectBinding(props, request.threadId(), plan.request());
         return assistantExecutions.start(
                 plan.request(),
@@ -410,7 +417,64 @@ public class AssistantAguiController {
         return executionRequest;
     }
 
-    private static AssistantExecutionRequest chatRequest(JsonNode props, UserInput input) {
+    /**
+     * CHAT 模式页面上下文（AAF-133 #S4）：{@code forwardedProps.pageContext} 白名单仅 {@code assetId}，映射为结构化输入变量
+     * {@code currentAssetId} / {@code currentAssetName}，进入提示的「结构化输入变量」材料。
+     *
+     * <p>上下文只是提示不是授权：资产经 {@link AssetSceneApi#findManifest} 按当前工作区 + PARSED（D30）校验，不可读时忽略并告警，
+     * 不阻断对话；工具调用仍各自完整校验。非 CHAT 模式不消费该字段。
+     */
+    private Map<String, Object> chatPageVariables(Mode mode, JsonNode props) {
+        if (mode != Mode.CHAT) {
+            if (props.has("pageContext")) {
+                log.warn("forwardedProps.pageContext 仅 CHAT 模式消费，已忽略: mode={}", mode);
+            }
+            return Map.of();
+        }
+        var assetId = pageContextAssetId(props);
+        if (assetId == null) {
+            return Map.of();
+        }
+        var manifest = assetScenes.findManifest(assetId);
+        if (manifest.isEmpty()) {
+            log.warn("forwardedProps.pageContext.assetId 对当前用户不可读，已忽略: {}", assetId);
+            return Map.of();
+        }
+        var variables = new LinkedHashMap<String, Object>();
+        variables.put("currentAssetId", assetId.toString());
+        variables.put("currentAssetName", manifest.get().name());
+        return Collections.unmodifiableMap(variables);
+    }
+
+    /** 解析 {@code forwardedProps.pageContext.assetId}；非白名单键忽略并告警，格式非法直接拒绝。 */
+    private static UUID pageContextAssetId(JsonNode props) {
+        var node = props.get("pageContext");
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        var context = requireObject(node, "forwardedProps.pageContext");
+        for (var name : context.propertyNames()) {
+            if (!"assetId".equals(name)) {
+                log.warn("forwardedProps.pageContext 不支持的键已忽略: {}", name);
+            }
+        }
+        var value = context.get("assetId");
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        if (!value.isString()) {
+            throw new IllegalArgumentException("forwardedProps.pageContext.assetId 必须是 UUID 字符串");
+        }
+        try {
+            return UUID.fromString(value.asString().trim());
+        } catch (IllegalArgumentException failure) {
+            throw new IllegalArgumentException(
+                    "forwardedProps.pageContext.assetId 必须是 UUID 字符串", failure);
+        }
+    }
+
+    private static AssistantExecutionRequest chatRequest(
+            JsonNode props, UserInput input, Map<String, Object> pageVariables) {
         var assistantNode = props.get("assistantId");
         var assistant =
                 assistantNode == null || assistantNode.isNull()
@@ -429,7 +493,7 @@ public class AssistantAguiController {
                         null,
                         null,
                         null),
-                new Input(input.text(), Map.of(), input.attachments()),
+                new Input(input.text(), pageVariables, input.attachments()),
                 null,
                 skill,
                 new KnowledgeOptions(KnowledgeMode.DEFAULT, Set.of(), 5, 0.2),
@@ -728,21 +792,33 @@ public class AssistantAguiController {
         /** 多轮对话：调用方只给 assistantId 与模型选择，其余执行选项取对话默认值。 */
         CHAT {
             @Override
-            RunPlan plan(JsonNode props, UserInput input, Validator validator) {
-                return new RunPlan(chatRequest(props, input), null);
+            RunPlan plan(
+                    JsonNode props,
+                    UserInput input,
+                    Map<String, Object> pageVariables,
+                    Validator validator) {
+                return new RunPlan(chatRequest(props, input, pageVariables), null);
             }
         },
         /** 单轮任务：调用方给出完整 `forwardedProps.request`，按 VO 契约校验。 */
         EXECUTION {
             @Override
-            RunPlan plan(JsonNode props, UserInput input, Validator validator) {
+            RunPlan plan(
+                    JsonNode props,
+                    UserInput input,
+                    Map<String, Object> pageVariables,
+                    Validator validator) {
                 return new RunPlan(executionRequest(props, input.text(), validator), null);
             }
         },
         /** Team 协同：入参同 EXECUTION，额外指定已发布 Team 的冻结版本。 */
         TEAM {
             @Override
-            RunPlan plan(JsonNode props, UserInput input, Validator validator) {
+            RunPlan plan(
+                    JsonNode props,
+                    UserInput input,
+                    Map<String, Object> pageVariables,
+                    Validator validator) {
                 return new RunPlan(
                         executionRequest(props, input.text(), validator),
                         new TeamTarget(
@@ -752,7 +828,8 @@ public class AssistantAguiController {
             }
         };
 
-        abstract RunPlan plan(JsonNode props, UserInput input, Validator validator);
+        abstract RunPlan plan(
+                JsonNode props, UserInput input, Map<String, Object> pageVariables, Validator validator);
     }
 
     /** 最后一条 user 消息解析结果：正文与已上传图片附件。 */
@@ -772,7 +849,7 @@ public class AssistantAguiController {
      *
      * <ul>
      *   <li>{@code forwardedProps} —— 本次 run 的一次性调用参数（`mode`、`request`、`assistantId`、
-     *       `taskModelSelection`、`teamId`/`teamVersion`）。单向 client→server，不回写
+     *       `taskModelSelection`、`teamId`/`teamVersion`，CHAT 可选 `pageContext.assetId`）。单向 client→server，不回写
      *   <li>{@code state} —— 线程级共享状态（页面感知上下文等）。双向语义，可被 `STATE_SNAPSHOT` 回吐； 服务端当前不消费，不得把调用参数放这里
      *   <li>{@code tools} / {@code context} —— 协议可选字段，标准客户端会发；AAF 不接受前端提供的工具与上下文，
      *       声明出来只为让"接收但不消费"成为显式契约，而不是靠全局忽略未知字段兜住

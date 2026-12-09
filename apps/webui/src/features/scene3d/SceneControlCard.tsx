@@ -1,10 +1,11 @@
 "use client"
 
 /**
- * scene_control 指令卡片（AAF-130 #13011）。
+ * scene_control 指令卡片（AAF-130 #13011；AAF-133 #S5 增 DESCRIBE）。
  *
  * 渲染阶段只展示指令；工具结果到达且 zod 复核通过后，在 useEffect 中按 toolCallId 去重派发到场景 store。
- * 场景未挂载（或不是当前场景）时只显示卡片，不执行；之后挂载也不补执行。
+ * 场景未挂载（或不是当前资产）时只显示卡片，不执行；之后挂载也不补执行。
+ * DESCRIBE 为只读动作（读取资产清单摘要供助理使用），结果不含 clientCommand，卡片只显示读取状态，不派发。
  *
  * @author AaronZZH & Kiro
  */
@@ -25,10 +26,22 @@ const ACTION_LABELS: Record<SceneAction, string> = {
   RESET: "重置场景"
 }
 
+/** 只读动作：读取当前资产的部件、动画、表情、材质摘要。 */
+const DESCRIBE_ACTION = "DESCRIBE"
+
 export interface SceneControlCardProps {
   toolCallId: string
+  /** 工具调用参数，用于识别只读的 DESCRIBE */
+  args?: unknown
   result?: unknown
   isError?: boolean
+}
+
+/** 从工具调用参数读取 action；参数缺失或结构不符时返回 null。 */
+function readAction(args: unknown): string | null {
+  if (typeof args !== "object" || args === null || !("action" in args)) return null
+  const action = (args as { action: unknown }).action
+  return typeof action === "string" ? action : null
 }
 
 /** 指令的参数摘要，用于卡片副标题。 */
@@ -56,7 +69,56 @@ function describeResult(result: unknown): string {
   return text.length > 200 ? `${text.slice(0, 200)}…` : text
 }
 
-export function SceneControlCard({ toolCallId, result, isError }: SceneControlCardProps) {
+function CardShell({
+  title,
+  subtitle,
+  failureReason,
+  status
+}: {
+  title: string
+  subtitle: string | null
+  failureReason: string | null
+  status: { label: string; variant: "default" | "secondary" | "outline" | "destructive" }
+}) {
+  return (
+    <div
+      className="my-2 flex items-center gap-3 rounded-lg border bg-muted/40 px-3 py-2 text-sm"
+      data-testid="scene-control-card"
+    >
+      <Box className="size-4 shrink-0 text-muted-foreground" />
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">{title}</p>
+        {subtitle ? <p className="truncate text-muted-foreground text-xs">{subtitle}</p> : null}
+        {failureReason ? (
+          <p className="line-clamp-2 text-destructive text-xs" title={failureReason}>
+            {failureReason}
+          </p>
+        ) : null}
+      </div>
+      <Badge variant={status.variant}>{status.label}</Badge>
+    </div>
+  )
+}
+
+/** DESCRIBE 卡片：只读，不派发到场景 store。 */
+function DescribeCard({ result, isError }: { result?: unknown; isError?: boolean }) {
+  const hasResult = result !== undefined
+  const status = !hasResult
+    ? { label: "读取中", variant: "secondary" as const }
+    : isError
+      ? { label: "读取失败", variant: "destructive" as const }
+      : { label: "已读取", variant: "secondary" as const }
+  return (
+    <CardShell
+      title="读取场景信息"
+      subtitle="只读取部件、动画、表情与材质，不改变画面"
+      failureReason={hasResult && isError ? describeResult(result) : null}
+      status={status}
+    />
+  )
+}
+
+function CommandCard({ toolCallId, result, isError }: SceneControlCardProps) {
   const hasResult = result !== undefined
   const command = useMemo(
     () => (hasResult && !isError ? parseSceneCommand(result) : null),
@@ -70,10 +132,10 @@ export function SceneControlCard({ toolCallId, result, isError }: SceneControlCa
     const outcome = useSceneStore.getState().applyCommand(toolCallId, command)
     if (outcome === "not-mounted") {
       setSkipped(true)
-      console.warn("[scene_control] 场景未加载，指令未执行", {
+      console.warn("[scene_control] 场景未加载或不是当前资产，指令未执行", {
         toolCallId,
-        commandSceneId: command.sceneId,
-        mountedSceneId: useSceneStore.getState().mountedSceneId
+        commandAssetId: command.assetId,
+        mountedAssetId: useSceneStore.getState().mountedAssetId
       })
     }
   }, [toolCallId, command])
@@ -98,23 +160,18 @@ export function SceneControlCard({ toolCallId, result, isError }: SceneControlCa
   }, [hasResult, command, toolCallId, isError, result])
 
   return (
-    <div
-      className="my-2 flex items-center gap-3 rounded-lg border bg-muted/40 px-3 py-2 text-sm"
-      data-testid="scene-control-card"
-    >
-      <Box className="size-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0 flex-1">
-        <p className="font-medium">{command ? ACTION_LABELS[command.action] : "3D 场景控制"}</p>
-        {command ? (
-          <p className="truncate text-muted-foreground text-xs">{describeCommand(command)}</p>
-        ) : null}
-        {failureReason ? (
-          <p className="line-clamp-2 text-destructive text-xs" title={failureReason}>
-            {failureReason}
-          </p>
-        ) : null}
-      </div>
-      <Badge variant={status.variant}>{status.label}</Badge>
-    </div>
+    <CardShell
+      title={command ? ACTION_LABELS[command.action] : "3D 场景控制"}
+      subtitle={command ? describeCommand(command) : null}
+      failureReason={failureReason}
+      status={status}
+    />
   )
+}
+
+export function SceneControlCard({ toolCallId, args, result, isError }: SceneControlCardProps) {
+  if (readAction(args) === DESCRIBE_ACTION) {
+    return <DescribeCard result={result} isError={isError} />
+  }
+  return <CommandCard toolCallId={toolCallId} result={result} isError={isError} />
 }

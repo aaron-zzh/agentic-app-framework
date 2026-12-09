@@ -27,7 +27,7 @@ import lombok.Setter;
  *
  * <p>知识库中的派生文档以 {@code asset-model:{stableId}:r{derivedRevision}} 为来源键；派生内容变化时修订号加一。
  * 解析状态、概要、模型名与节点名只能经 {@link #markParsed}、{@link #markFailed} 修改，父模型与挂载节点只能经 {@link #assignParent}
- * 修改。动画与表情显示名只能经 {@link #markParsed}（对齐）与 {@link #changeDisplayNames} 修改。
+ * 修改。场景配置只能经 {@link #markParsed}（对齐）与 {@link #changeSceneConfig} 修改。
  */
 @Getter
 @Setter
@@ -70,11 +70,11 @@ public class AssetModel extends BaseEntity {
     @Column(name = "tags", nullable = false, columnDefinition = "jsonb")
     private List<String> tags = List.of();
 
-    /** 动画与表情中文显示名；解析成功时经 {@link #markParsed} 对齐，管理员经 {@link #changeDisplayNames} 修改 */
+    /** 3D 场景配置；解析成功时经 {@link #markParsed} 对齐，管理员经 {@link #changeSceneConfig} 修改 */
     @Setter(AccessLevel.NONE)
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "display_names", nullable = false, columnDefinition = "jsonb")
-    private AssetDisplayNames displayNames = AssetDisplayNames.empty();
+    @Column(name = "scene_config", nullable = false, columnDefinition = "jsonb")
+    private AssetSceneConfig sceneConfig = AssetSceneConfig.empty();
 
     /** 系统文件 ID，经 FileStoragePort.retain 持有引用 */
     @Column(name = "file_id", nullable = false)
@@ -133,7 +133,7 @@ public class AssetModel extends BaseEntity {
     }
 
     /**
-     * 记录解析成功：写入概要、模型名与节点名，清空失败原因；显示名按新概要对齐（保留仍存在的已有显示名、移除不存在的、按词表补齐）。
+     * 记录解析成功：写入概要、模型名与节点名，清空失败原因；场景配置按新概要对齐（保留仍存在的原名的已有配置、移除不存在的、按词表补默认配置）。
      */
     public void markParsed(ModelAssetProfile profile, String modelName, List<String> nodeNames) {
         this.profile = Objects.requireNonNull(profile, "profile");
@@ -141,25 +141,26 @@ public class AssetModel extends BaseEntity {
         this.nodeNames = nodeNames == null ? List.of() : List.copyOf(nodeNames);
         this.parseStatus = AssetParseStatus.PARSED.name();
         this.parseMessage = null;
-        this.displayNames = currentDisplayNames().reconcile(profile);
+        this.sceneConfig = currentSceneConfig().reconcile(profile);
     }
 
     /**
-     * 修改显示名；调用方已按当前概要校验。
+     * 修改场景配置；调用方已按当前概要校验。
      *
-     * @return 内容是否变化（变化时调用方递增派生修订号）
+     * @return 派生内容是否变化：只比较进入派生文档的四组中文名（D31），变化时调用方递增派生修订号；播放行为与业务属性变化只保存不入库
      */
-    public boolean changeDisplayNames(AssetDisplayNames displayNames) {
-        var next = Objects.requireNonNull(displayNames, "displayNames");
-        if (next.equals(currentDisplayNames())) {
+    public boolean changeSceneConfig(AssetSceneConfig sceneConfig) {
+        var next = Objects.requireNonNull(sceneConfig, "sceneConfig");
+        var current = currentSceneConfig();
+        if (next.equals(current)) {
             return false;
         }
-        this.displayNames = next;
-        return true;
+        this.sceneConfig = next;
+        return !next.knowledgeNames().equals(current.knowledgeNames());
     }
 
-    private AssetDisplayNames currentDisplayNames() {
-        return displayNames == null ? AssetDisplayNames.empty() : displayNames;
+    private AssetSceneConfig currentSceneConfig() {
+        return sceneConfig == null ? AssetSceneConfig.empty() : sceneConfig;
     }
 
     /** 记录解析失败：保留曾解析成功的概要、模型名与节点名，只更新状态与原因。 */

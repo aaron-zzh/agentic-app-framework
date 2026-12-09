@@ -116,6 +116,6 @@ public class AssetKnowledgeReadService {
                                         asset.getName(),
                                         asset.getFormat(),
                                         asset.getProfile(),
-                                        asset.getDisplayNames()));
+                                        asset.getSceneConfig()));
     }
 }

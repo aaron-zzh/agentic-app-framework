@@ -12,7 +12,7 @@ import { useSceneStore } from "./scene-store"
 
 const waveResult = JSON.stringify({
   type: "scene_control",
-  sceneId: "robot",
+  assetId: "robot",
   action: "PLAY_ANIMATION",
   animation: "Wave"
 })

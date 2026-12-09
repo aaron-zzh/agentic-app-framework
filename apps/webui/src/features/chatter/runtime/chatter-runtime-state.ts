@@ -2,7 +2,7 @@
  * Chatter AG-UI 路径、线程共享状态与本次 run 调用参数的纯构造逻辑。
  *
  * 两者按 AG-UI 协议语义分开：`state` 只放页面感知上下文（pageId / preset），
- * `forwardedProps` 放本次 run 的调用参数（assistantId / taskModelSelection）。
+ * `forwardedProps` 放本次 run 的调用参数（assistantId / taskModelSelection / pageContext）。
  * 线程存储 key 与 toolkit 合并规则也在此处，供 AgUiChatProvider 复用。
  * @author AaronZZH & Kiro
  */
@@ -10,6 +10,7 @@
 import type { Toolkit } from "@assistant-ui/react"
 import { renderUiBlockToolkit } from "@/features/chatter/runtime/ui-block/render-ui-block-toolkit"
 import {
+  type ChatterPageContext,
   type ChatterTarget,
   DEFAULT_TASK_MODEL_SELECTION,
   type TaskModelSelection
@@ -44,6 +45,8 @@ type BuildChatterForwardedPropsOptions =
       scope: "global"
       target: ChatterTarget
       taskModelSelection?: TaskModelSelection
+      /** 页面会话上下文，仅 ai 目标携带为 `pageContext`（后端白名单 assetId）。 */
+      pageContext?: ChatterPageContext
     }
   | {
       scope: "project"
@@ -75,7 +78,7 @@ export function buildChatterForwardedProps(
     }
   }
 
-  const { target, taskModelSelection } = options
+  const { target, taskModelSelection, pageContext } = options
 
   // guest 仅由 Provider 注入协议所需 mode，不携带登录 AI 路由参数。
   if (target.type === "guest") return {}
@@ -91,12 +94,14 @@ export function buildChatterForwardedProps(
       ? { key: target.agentRole }
       : undefined
   const skill = usesAssistantRuntime && target.agentSkill ? { code: target.agentSkill } : undefined
+  const assetId = usesAssistantRuntime ? pageContext?.assetId : undefined
 
   return {
     ...(assistantId ? { assistantId } : {}),
     ...(effectiveTaskModelSelection ? { taskModelSelection: effectiveTaskModelSelection } : {}),
     ...(role ? { role } : {}),
-    ...(skill ? { skill } : {})
+    ...(skill ? { skill } : {}),
+    ...(assetId ? { pageContext: { assetId } } : {})
   }
 }
 

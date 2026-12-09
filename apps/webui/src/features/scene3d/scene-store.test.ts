@@ -9,7 +9,7 @@ import { IDLE_ANIMATION, useSceneStore } from "./scene-store"
 
 const wave: SceneCommand = {
   type: "scene_control",
-  sceneId: "robot",
+  assetId: "robot",
   action: "PLAY_ANIMATION",
   animation: "Wave"
 }
@@ -27,7 +27,7 @@ describe("parseSceneCommand 复核", () => {
   it("Given 对象结果 When 解析 Then 返回指令", () => {
     const highlight = {
       type: "scene_control",
-      sceneId: "robot",
+      assetId: "robot",
       action: "HIGHLIGHT",
       targets: ["Hand.L"]
     }
@@ -36,15 +36,15 @@ describe("parseSceneCommand 复核", () => {
 
   it.each([
     ["非 JSON 文本", "部件 Tail 不在场景清单内"],
-    ["未知动作", { type: "scene_control", sceneId: "robot", action: "EXPLODE" }],
-    ["缺少动作参数", { type: "scene_control", sceneId: "robot", action: "PLAY_ANIMATION" }],
-    ["空目标", { type: "scene_control", sceneId: "robot", action: "HIGHLIGHT", targets: [] }],
-    ["类型不符", { type: "render_ui_block", sceneId: "robot", action: "RESET" }],
+    ["未知动作", { type: "scene_control", assetId: "robot", action: "EXPLODE" }],
+    ["缺少动作参数", { type: "scene_control", assetId: "robot", action: "PLAY_ANIMATION" }],
+    ["空目标", { type: "scene_control", assetId: "robot", action: "HIGHLIGHT", targets: [] }],
+    ["类型不符", { type: "render_ui_block", assetId: "robot", action: "RESET" }],
     [
       "visible 非布尔",
       {
         type: "scene_control",
-        sceneId: "robot",
+        assetId: "robot",
         action: "SET_VISIBLE",
         targets: ["Head"],
         visible: "false"
@@ -80,7 +80,7 @@ describe("useSceneStore 指令执行", () => {
   it("Given 各类动作 When 执行 Then 更新对应 UI 状态", () => {
     const store = useSceneStore.getState
     store().mount("robot")
-    const base = { type: "scene_control", sceneId: "robot" } as const
+    const base = { type: "scene_control", assetId: "robot" } as const
 
     store().applyCommand("a", { ...base, action: "SET_EXPRESSION", expression: "Sad" })
     store().applyCommand("b", {

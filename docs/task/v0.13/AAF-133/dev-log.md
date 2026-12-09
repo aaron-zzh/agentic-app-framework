@@ -164,3 +164,95 @@
 - scene3d 未改；夹具无 ModelAssetProfile/AssetModel 对象，无需同步
 
 > **注意**：知识库侧要显示中文名需后端 AssetKnowledgeProfileVO 增 displayNames，前端再同步类型并透传；表单换文件后清理失效键（见后端注意）未在本次处理。
+
+## 资产模型骨骼数显示（未编号）
+
+✅ 12-08 — developer-service（按要求未编译、未运行测试、未补单测）
+
+- AssetModelVO 增 boneCount，取 profile.bones；toVO/withWarnings 同步
+- CRUD list 字段集增 boneCount；v111 增只读字段“骨骼数”与列表列（动画数后）
+- Asset3dCard 计数加“骨骼”，取 profile.bones；类型 AssetModel 增 boneCount
+- AssetModelPreview 无统计行，未改；测试无 VO 构造与计数断言，未改
+
+## #S1 解析概要补部件结构与四组显示名（framework）
+
+✅ 12-09 — developer-service（按要求未编译、未运行测试、未补单测）
+
+- ModelAssetProfile 增 partNodes（名、上级部件、材质）与 materialNames
+- ModelDisplayNames 扩为 parts/materials/animations/expressions 四组
+- 部件、材质句式带中文名：部件 左手（M/Hand.L）使用材质 主体漆面（M/Main）；描述追加中文名
+- IMPORTER_VERSION 升 gltf-importer/v3，全部派生文档 fingerprint 变化
+- 决策：上级部件取最近带网格祖先，或挂在祖先骨骼上的部件（自身挂载骨骼除外）
+
+> **问题**：设计原文"跳过骨骼"按字面实现时 RobotExpressive 全部部件为顶层（网格节点无网格祖先）→ 改为"祖先骨骼上挂载的部件"。按样本推算 10/14 与旧 manifest 一致；Foot.L/R（挂在 Bone 下）与 Hand.L/R（蒙皮、在根节点下）为顶层，旧 manifest 分别为 LowerLeg、Arm。#S3 清单组装单测需按此预期或由 architect 定规则。
+
+## #S2 scene_config 取代 display_names（asset）
+
+✅ 12-09 — developer-service（按要求未编译、未运行测试、未补单测）
+
+- v600 改 scene_config jsonb + 约束 ck_asset_model_scene_config_v600；v111 字段换 sceneConfig
+- AssetSceneConfig 取代 AssetDisplayNames：结构解析、键校验、对齐、覆盖、knowledgeNames()
+- AssetSceneConfigDefaults 取代旧词表：部件识别左右、动画名+loop/holdOnFinish、表情名、材质不猜
+- 修订：changeSceneConfig 只比四组中文名（D31）；更新提交值等于库中值视为未提交
+- DTO 收 JsonNode sceneConfig，VO 返回；错误码改 ASSET_MODEL_SCENE_CONFIG_INVALID；测试资源 aaf-api src/test/resources/gltf/RobotExpressive.scene-config.json
+
+> **注意**：前端只做类型同步：AssetModel/AssetKnowledgeProfile.sceneConfig、ModelAssetProfile 增可选 partNodes/materialNames，AssetModelPreview 等改读 sceneConfig.*.name。留 #S6：AssetModelPreview 的 animationLoopsOf 改读 sceneConfig.loop/holdOnFinish、EntityDef json"从文件导入"。manifest.json 未删（#S3）。AssetModelTest 仅同步 profile 构造参数。
+## #S3 资产场景清单、scene3d 新接口与 scene_control 改造
+
+✅ 12-09 — developer-service（按要求未编译、未运行测试、未补单测）
+
+- 协调者决定：PartConfig 增 parent 覆盖推算上级；校验在模型内、非自身、无环；reconcile 清失效 parent
+- asset.api 增 AssetSceneApi、SceneManifest；AssetSceneReadService 按当前工作区+PARSED 读，不用 runIgnoring
+- AssetSceneManifestAssembler 组装：上级=parentOf（配置优先），总成部件由 assembly 反查
+- scene3d：SceneAssetController 三接口（列表/清单/文件），失败一律 404；删 Registry、旧路由、manifest.json
+- SceneControlTool 改 assetId、增 DESCRIBE（只读摘要无 clientCommand）；技能 md 升 v2，去写死取值
+
+> **注意**：技能 md 仅在技能表为空时加载（SkillMarkdownSourceSynchronizer），已有库需重建或手工更新，未写种子迁移。SceneManifestControllerTest 删除；SceneControlToolTest 改用测试资源配置经组装器构造清单（测试 import 了 asset 的 domain/service）。webui 的 scene-manifest-consistency.test.ts 读已删 manifest.json，现会失败，按设计由 #S5 删除；public/models/scene3d/robot/README.md 与 bootstrap/scene3d/robot-assets.md 仍提及 manifest.json（后者为知识库资料，未改）。
+
+## #S4 页面会话上下文核实
+
+✅ 12-09 — developer-service（只核实，未改代码）
+
+- 结论：现有通路不能把页面上下文送到提示或工具层，按要求停止，未改协议
+- CHAT 模式 chatRequest 固定 Input.variables=Map.of()，forwardedProps 只读 mode/assistantId/role/skill/taskModelSelection/projectId
+- AG-UI context 声明为"接收但不消费"，state 服务端不消费；InvocationContext 无页面上下文字段
+- 可复用通路：Input.variables 已会作为"结构化输入变量"材料进上下文（parseInput），仅 EXECUTION 模式经 forwardedProps.request 可填
+- 需框架改动（待协调者评估）：CHAT 模式接收白名单页面上下文（如 forwardedProps.pageContext 或 AG-UI context）映射到 Input.variables，并同步 RunRequest 契约注释与前端 ForwardedPropsHttpAgent 使用方
+
+> **注意**：在此之前 #S5 只能按 D29 备选 B 交付；B 需要 scene_control 支持缺省 assetId 的 DESCRIBE 列出可用资产，本次未实现（属 #S4 停止范围），需协调者确认后补。
+
+## #S4 页面会话上下文打通（方案 A）
+
+✅ 12-09 — developer-service（按要求未编译、未运行测试、未 lint）
+
+- forwardedProps.pageContext 可选，白名单仅 assetId（UUID 串）；他键 WARN 忽略，格式非法 400
+- CHAT 经 AssetSceneApi.findManifest 校验（当前工作区+PARSED）；不可读 WARN 忽略，不阻断
+- 可读映射 Input.variables：currentAssetId、currentAssetName，进"结构化输入变量"材料
+- 决策：scene_control 不回退当前资产，assetId 仍必填；InvocationContext 不加字段，免改 framework 签名
+- 前端：ChatterPageSession.pageContext → GlobalChatter → ChatterRuntime → forwardedProps.pageContext；技能 md 升 v3
+
+> **注意**：仅 CHAT 消费，EXECUTION/TEAM 带 pageContext 时 WARN 忽略。技能 md 仅技能表为空时加载，已有库需手工更新。#S5 在 3D 页调用 useChatterPageSession({ ..., pageContext: { assetId } })；未改既有测试（构造器无测试引用，forwardedProps 断言不受影响）。
+
+## #S5 3D 场景前端改读资产
+
+✅ 12-09 — developer-webui（按要求未编译、未 typecheck、未运行测试、未 lint，未补单测）
+
+- scene3d.ts：useSceneAssets/useSceneManifest/useSceneAssetFile，类型改 assetId，删 node、bones；404 不重试、不弹全局错
+- 页面：nuqs 读写 `?asset=`，缺省取首项；右上 SceneAssetPicker；无资产 SceneAssetEmpty，有 create 权限才给"去资产管理上传"
+- SceneCanvas 经文件接口取 blob + useModelBlobUrl；部件绑定 {key,node:key}；store/command sceneId→assetId，切换资产重挂载
+- SceneControlCard 按 args.action 识别 DESCRIBE：显示"读取场景信息/已读取"，不派发、不报"指令未执行"
+- 删 scene-manifest-consistency.test.ts 与 public RobotExpressive.glb；README 改为上传与导入说明；三处测试同步字段
+
+> **注意**：pageContext 依赖 #S4（ChatterPageSession.pageContext 已在代码中，传 { assetId }）。PartPanel 未配置业务属性显示"未配置"或不显示。仓库内已无 RobotExpressive.glb 副本（测试资源仅 scene-config.json，GLB 样本待 #13314），演示需从 three.js 示例下载后上传。
+
+## #S6 sceneConfig 文件导入与预览播放行为
+
+✅ 12-09 — developer-webui（按要求未编译、未 typecheck、未运行测试、未 lint，未补单测）
+
+- JsonField 增可选 importFile {accept}，类型与 entity-def-schema 同步；JsonInput 显示"从文件导入"
+- 导入在浏览器端读取，≤1 MB、须为合法 JSON，格式化后填入编辑器，随表单保存走后端校验
+- v111 sceneConfig 加 importFile，说明补 parent（上级部件原名、不能指向自身或成环）与示例
+- AssetModelPreview 删 animationLoopsOf 名称推断，loop/holdOnFinish 读 sceneConfig.animations，缺项按不循环
+- 非循环动画播完：holdOnFinish 停末帧，其余回到"停止"
+
+> **注意**：v111 为种子，已有库需重建或手工更新 sys_entity_def 后才显示导入按钮。

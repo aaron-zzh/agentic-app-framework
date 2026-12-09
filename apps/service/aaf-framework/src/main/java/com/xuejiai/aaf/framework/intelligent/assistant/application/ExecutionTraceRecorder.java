@@ -388,12 +388,6 @@ final class ExecutionTraceRecorder {
             case TOOL_CALL_STARTED ->
                     toolCalls.putIfAbsent(
                             key, new ToolCall(text(values.get("toolName")), event.createdAt()));
-            case TOOL_RESULT_STARTED -> {
-                var call = toolCalls.get(key);
-                if (call != null) {
-                    call.executionStartedAt = event.createdAt();
-                }
-            }
             case TOOL_CALL_COMPLETED ->
                     completeTool(
                             key,
@@ -535,10 +529,10 @@ final class ExecutionTraceRecorder {
         }
     }
 
+    /** 工具调用耗时取 TOOL_CALL_STARTED 至完成/失败/待授权，含模型生成入参的时间。 */
     private static final class ToolCall {
         private final String name;
         private final Instant startedAt;
-        private Instant executionStartedAt;
         private Instant completedAt;
         private String outcome;
 
@@ -548,11 +542,10 @@ final class ExecutionTraceRecorder {
         }
 
         private String describe() {
-            var from = executionStartedAt != null ? executionStartedAt : startedAt;
             return "%s %s %s"
                     .formatted(
                             name,
-                            completedAt == null ? "未结束" : between(from, completedAt),
+                            completedAt == null ? "未结束" : between(startedAt, completedAt),
                             orNone(outcome));
         }
     }

@@ -18,7 +18,7 @@ import type { SceneCommand } from "./scene-command"
 /** 初始与非循环动画结束后回到的动画。 */
 export const IDLE_ANIMATION = "Idle"
 
-/** applyCommand 的执行结果：已执行、重复调用、场景未挂载或不是当前场景。 */
+/** applyCommand 的执行结果：已执行、重复调用、场景未挂载或不是当前资产。 */
 export type ApplyCommandResult = "applied" | "duplicate" | "not-mounted"
 
 export interface SceneAnimationState {
@@ -45,10 +45,10 @@ interface SceneViewState {
 }
 
 interface SceneState extends SceneViewState {
-  /** 当前挂载画布的场景 ID；未挂载时为 null，指令不执行 */
-  mountedSceneId: string | null
+  /** 当前挂载画布的资产 stable_id；未挂载时为 null，指令不执行 */
+  mountedAssetId: string | null
   executedToolCallIds: string[]
-  mount: (sceneId: string) => void
+  mount: (assetId: string) => void
   unmount: () => void
   playAnimation: (key: string) => void
   /** 非循环动画播放结束：回到待机动画 */
@@ -85,12 +85,12 @@ const nextSeq = () => {
 
 export const useSceneStore = create<SceneState>((set, get) => ({
   ...initialView(0),
-  mountedSceneId: null,
+  mountedAssetId: null,
   executedToolCallIds: [],
 
-  // 挂载即回到初始状态：刷新或重新进入页面不重放历史指令
-  mount: (sceneId) => set({ ...initialView(nextSeq()), mountedSceneId: sceneId }),
-  unmount: () => set({ ...initialView(nextSeq()), mountedSceneId: null }),
+  // 挂载即回到初始状态：刷新、重新进入页面或切换资产都不重放历史指令
+  mount: (assetId) => set({ ...initialView(nextSeq()), mountedAssetId: assetId }),
+  unmount: () => set({ ...initialView(nextSeq()), mountedAssetId: null }),
 
   playAnimation: (key) => set({ animation: { key, seq: nextSeq() } }),
   finishAnimation: (key) => {
@@ -122,7 +122,7 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   applyCommand: (toolCallId, command) => {
     const state = get()
     if (state.executedToolCallIds.includes(toolCallId)) return "duplicate"
-    if (state.mountedSceneId !== command.sceneId) return "not-mounted"
+    if (state.mountedAssetId !== command.assetId) return "not-mounted"
     set({ executedToolCallIds: [...state.executedToolCallIds, toolCallId] })
     switch (command.action) {
       case "PLAY_ANIMATION":

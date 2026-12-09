@@ -82,6 +82,7 @@ public class AssetModelCrudConfiguration {
                                     "partCount",
                                     "materialCount",
                                     "animationCount",
+                                    "boneCount",
                                     "parentId",
                                     "parentName",
                                     "mountNode",

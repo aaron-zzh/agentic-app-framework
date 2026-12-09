@@ -2,7 +2,7 @@
  * 3D 资产卡片（AAF-131 #13104、#13109，AAF-133 #13313）：展示名称、格式与处理状态（即该知识库绑定的同步状态），
  * 点击名称区域打开预览。派生文档显示"由{managedBy}维护"只读徽标，卡片不放写操作。
  *
- * 部件、材质、动画数取自知识库侧资产概要批量接口，由调用方传入：
+ * 部件、材质、动画、骨骼数取自知识库侧资产概要批量接口，由调用方传入：
  * 加载中显示窄骨架；加载失败、概要为 null 或文档不在结果中时不显示计数。
  *
  * @example
@@ -83,7 +83,8 @@ export function Asset3dCard({
       ) : profile ? (
         <CardContent>
           <p className="text-muted-foreground text-xs">
-            部件 {profile.parts} · 材质 {profile.materials} · 动画 {profile.animations}
+            部件 {profile.parts} · 材质 {profile.materials} · 动画 {profile.animations} · 骨骼{" "}
+            {profile.bones}
           </p>
         </CardContent>
       ) : null}

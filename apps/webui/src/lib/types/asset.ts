@@ -26,12 +26,41 @@ export interface ModelAssetProfile {
   animationDrivenParts: Record<string, string[]>
   /** 表情名（清洗后，按小写去重），按首次出现顺序。 */
   expressionNames: string[]
+  /** 部件节点，按节点下标顺序（AAF-133 D23）；旧版概要缺此项 */
+  partNodes?: ModelPartNode[] | null
+  /** 材质名（清洗后），按材质下标顺序；旧版概要缺此项 */
+  materialNames?: string[] | null
 }
 
-/** 动画与表情中文显示名：原名 → 中文名，只含有中文名的原名；无映射时显示原名。 */
-export interface AssetDisplayNames {
-  animations: Record<string, string>
-  expressions: Record<string, string>
+/** 部件节点：parent 为上级部件名，顶层部件为 null。 */
+export interface ModelPartNode {
+  name: string
+  parent: string | null
+  materials: string[]
+}
+
+/**
+ * 3D 场景配置（AAF-133 D22）：parts、materials、animations、expressions 的键为模型中的原名；
+ * name 缺失时显示原名。
+ */
+export interface AssetSceneConfig {
+  parts: Record<string, AssetScenePartConfig>
+  materials: Record<string, { name?: string; category?: string; description?: string }>
+  animations: Record<string, { name?: string; loop: boolean; holdOnFinish: boolean }>
+  expressions: Record<string, { name?: string }>
+  suppliers: Record<string, { name?: string; region?: string }>
+  assemblies: Record<string, { name?: string }>
+}
+
+/** 部件配置：parent 引用 parts 的键（覆盖解析推算的上级部件）；supplier、assembly 引用 suppliers、assemblies 的键。 */
+export interface AssetScenePartConfig {
+  name?: string
+  parent?: string
+  supplier?: string
+  assembly?: string
+  version?: string
+  replaces?: string[]
+  description?: string
 }
 
 /** 解析状态：字典 asset_parse_status。 */
@@ -72,11 +101,12 @@ export type AssetModel = {
   fileSize: number | null
   contentHash: string | null
   profile: ModelAssetProfile | null
-  /** 动画与表情中文显示名；更新时为完整目标值 */
-  displayNames: AssetDisplayNames | null
+  /** 3D 场景配置；更新时为完整目标值 */
+  sceneConfig: AssetSceneConfig | null
   partCount: number | null
   materialCount: number | null
   animationCount: number | null
+  boneCount: number | null
   parseStatus: AssetParseStatus
   parseMessage: string | null
   derivedRevision: number | null
@@ -104,6 +134,6 @@ export interface AssetKnowledgeProfile {
   format: string
   /** 资产从未解析成功时为 null */
   profile: ModelAssetProfile | null
-  /** 动画与表情中文名；只含有中文名的原名 */
-  displayNames: AssetDisplayNames | null
+  /** 3D 场景配置；中文名缺失时显示原名 */
+  sceneConfig: AssetSceneConfig | null
 }

@@ -14,6 +14,7 @@ import type { Toolkit } from "@assistant-ui/react"
 import { type ReactNode, useMemo } from "react"
 import type {
   ChatterDisplayPreferences,
+  ChatterPageContext,
   ChatterProjectContext,
   ChatterTarget,
   TaskModelSelection
@@ -42,6 +43,8 @@ interface ChatterRuntimeProps {
   threadStorageKey?: string
   /** 页面私有 toolkit，透传给 AgUiChatProvider 与默认 toolkit 合并。 */
   toolkit?: Toolkit
+  /** 页面会话上下文，随普通登录会话的 forwardedProps.pageContext 提交；项目会话不携带。 */
+  pageContext?: ChatterPageContext
   taskModelSelection?: TaskModelSelection
   displayPreferences: ChatterDisplayPreferences
   children: ReactNode
@@ -61,6 +64,7 @@ export function ChatterRuntime({
   projectContext,
   threadStorageKey,
   toolkit,
+  pageContext,
   taskModelSelection,
   displayPreferences,
   children
@@ -87,9 +91,10 @@ export function ChatterRuntime({
         : buildChatterForwardedProps({
             scope: "global",
             target,
-            taskModelSelection
+            taskModelSelection,
+            pageContext
           }),
-    [projectContext, target, taskModelSelection]
+    [projectContext, target, taskModelSelection, pageContext]
   )
 
   // user 类型走 IM WebSocket

@@ -319,8 +319,8 @@ class AgentScopeEventMapperTest {
     }
 
     @Test
-    @DisplayName("Given TOOL_CALL_DELTA When 映射 Then 只落长度不落原始入参片段")
-    void should_map_tool_call_delta_length_only() {
+    @DisplayName("Given 非白名单工具的 TOOL_CALL_DELTA When 映射 Then 不产出事件")
+    void should_skip_tool_call_delta_when_tool_has_no_preview() {
         var event =
                 mapper.map(
                         new ToolCallDeltaEvent("reply-1", "call-1", "search", "{\"q\":\"x\"}"),
@@ -329,17 +329,12 @@ class AgentScopeEventMapperTest {
                         model(),
                         new MappingState(0));
 
-        assertThat(event).isPresent();
-        assertThat(event.orElseThrow().type()).isEqualTo(ExecutionEventType.TOOL_CALL_ARGS_DELTA);
-        assertThat(event.orElseThrow().payload().values())
-                .containsEntry("deltaLength", 9)
-                .containsOnlyKeys("replyId", "toolCallId", "toolName", "deltaLength")
-                .doesNotContainValue("{\"q\":\"x\"}");
+        assertThat(event).isEmpty();
     }
 
     @Test
-    @DisplayName("Given TOOL_CALL_END When 映射 Then 产出 TOOL_CALL_ARGS_COMPLETED")
-    void should_map_tool_call_end_to_args_completed() {
+    @DisplayName("Given 非白名单工具的 TOOL_CALL_END When 映射 Then 不产出事件")
+    void should_skip_tool_call_end_when_tool_has_no_preview() {
         var event =
                 mapper.map(
                         new ToolCallEndEvent("reply-1", "call-1", "search"),
@@ -348,14 +343,12 @@ class AgentScopeEventMapperTest {
                         model(),
                         new MappingState(0));
 
-        assertThat(event).isPresent();
-        assertThat(event.orElseThrow().type())
-                .isEqualTo(ExecutionEventType.TOOL_CALL_ARGS_COMPLETED);
+        assertThat(event).isEmpty();
     }
 
     @Test
-    @DisplayName("Given TOOL_RESULT_START When 映射 Then 产出中间态 TOOL_RESULT_STARTED")
-    void should_map_tool_result_start() {
+    @DisplayName("Given TOOL_RESULT_START When 映射 Then 不产出事件")
+    void should_skip_tool_result_start() {
         var event =
                 mapper.map(
                         new ToolResultStartEvent("reply-1", "call-1", "search"),
@@ -364,13 +357,12 @@ class AgentScopeEventMapperTest {
                         model(),
                         new MappingState(0));
 
-        assertThat(event).isPresent();
-        assertThat(event.orElseThrow().type()).isEqualTo(ExecutionEventType.TOOL_RESULT_STARTED);
+        assertThat(event).isEmpty();
     }
 
     @Test
-    @DisplayName("Given TOOL_RESULT_TEXT_DELTA When 映射 Then 只落长度")
-    void should_map_tool_result_text_delta_length_only() {
+    @DisplayName("Given TOOL_RESULT_TEXT_DELTA When 映射 Then 不产出事件")
+    void should_skip_tool_result_text_delta() {
         var event =
                 mapper.map(
                         new ToolResultTextDeltaEvent("reply-1", "call-1", "search", "结果片段"),
@@ -379,11 +371,7 @@ class AgentScopeEventMapperTest {
                         model(),
                         new MappingState(0));
 
-        assertThat(event).isPresent();
-        assertThat(event.orElseThrow().type()).isEqualTo(ExecutionEventType.TOOL_RESULT_DELTA);
-        assertThat(event.orElseThrow().payload().values())
-                .containsEntry("deltaLength", 4)
-                .doesNotContainValue("结果片段");
+        assertThat(event).isEmpty();
     }
 
     @Test
@@ -815,29 +803,24 @@ class AgentScopeEventMapperTest {
                         .orElseThrow();
         var ordinary =
                 mapper.map(
-                                new ToolCallDeltaEvent(
-                                        "reply-1", "call-2", "search", "{\"query\":\"x\"}"),
-                                command(),
-                                "agent.mapper-test",
-                                model(),
-                                state)
-                        .orElseThrow();
+                        new ToolCallDeltaEvent("reply-1", "call-2", "search", "{\"query\":\"x\"}"),
+                        command(),
+                        "agent.mapper-test",
+                        model(),
+                        state);
         var completed =
                 mapper.map(
-                                new ToolCallEndEvent("reply-1", "call-2", "search"),
-                                command(),
-                                "agent.mapper-test",
-                                model(),
-                                state)
-                        .orElseThrow();
+                        new ToolCallEndEvent("reply-1", "call-2", "search"),
+                        command(),
+                        "agent.mapper-test",
+                        model(),
+                        state);
 
         assertThat(malformed.payload().values())
                 .containsEntry("deltaLength", 14)
                 .doesNotContainKeys("contentDelta", "previewKind");
-        assertThat(ordinary.payload().values())
-                .containsEntry("deltaLength", 13)
-                .doesNotContainKeys("contentDelta", "previewKind");
-        assertThat(completed.type()).isEqualTo(ExecutionEventType.TOOL_CALL_ARGS_COMPLETED);
+        assertThat(ordinary).isEmpty();
+        assertThat(completed).isEmpty();
     }
 
     // ===== 合成事件：canceled / paused =====

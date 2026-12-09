@@ -46,7 +46,6 @@ import io.agentscope.core.event.ToolCallDeltaEvent;
 import io.agentscope.core.event.ToolCallEndEvent;
 import io.agentscope.core.event.ToolCallStartEvent;
 import io.agentscope.core.event.ToolResultEndEvent;
-import io.agentscope.core.event.ToolResultStartEvent;
 import io.agentscope.core.event.ToolResultTextDeltaEvent;
 import io.agentscope.core.event.UserConfirmResultEvent;
 import io.agentscope.core.message.GenerateReason;
@@ -93,8 +92,9 @@ public final class AgentScopeEventMapper {
      * <p>全部 31 项已落地显式映射（AAF-104 #10403 第二增量补齐最后 8 项：{@code TEXT_BLOCK_END}、{@code
      * TOOL_CALL_DELTA/END}、{@code TOOL_RESULT_START/TEXT_DELTA}、{@code USER_CONFIRM_RESULT}、{@code
      * EXTERNAL_EXECUTION_RESULT}、{@code REQUIRE_EXTERNAL_EXECUTION}）。文本与工具流式事件的 payload 统一携带 {@code
-     * replyId}（及 {@code blockId}/{@code toolCallId}），供 AG-UI 投影层按官方约定聚合还原；工具调用入参与
-     * 工具执行文本输出的增量正文暂不透出（只落长度），schema 脱敏留给消费方或后续投影层任务处理。
+     * replyId}（及 {@code blockId}/{@code toolCallId}），供 AG-UI 投影层按官方约定聚合还原；工具入参增量只为
+     * {@code content.draft.upsert} 产出（白名单正文预览），{@code TOOL_RESULT_START/TEXT_DELTA} 不产出事件，后者仅在
+     * 映射期缓冲供失败预览。
      */
     public Optional<ExecutionEvent> map(
             AgentEvent source,
@@ -255,12 +255,14 @@ public final class AgentScopeEventMapper {
                     mapToolCallDelta((ToolCallDeltaEvent) source, command, agentIdentifier, state);
             case TOOL_CALL_END ->
                     mapToolCallEnd((ToolCallEndEvent) source, command, agentIdentifier, state);
-            case TOOL_RESULT_START ->
-                    mapToolResultStart(
-                            (ToolResultStartEvent) source, command, agentIdentifier, state);
-            case TOOL_RESULT_TEXT_DELTA ->
-                    mapToolResultTextDelta(
-                            (ToolResultTextDeltaEvent) source, command, agentIdentifier, state);
+            // 工具开始执行与紧随入参完成，前端已由 TOOL_CALL_STARTED 置为执行中，不再单独产出事件
+            case TOOL_RESULT_START -> Optional.empty();
+            // 工具输出增量只在映射期缓冲以供失败预览，正文经工具证据链路传递，不产出事件
+            case TOOL_RESULT_TEXT_DELTA -> {
+                var delta = (ToolResultTextDeltaEvent) source;
+                state.appendToolResultText(delta.getToolCallId(), delta.getDelta());
+                yield Optional.empty();
+            }
             case USER_CONFIRM_RESULT ->
                     mapUserConfirmResult(
                             (UserConfirmResultEvent) source, command, agentIdentifier, state);
@@ -547,20 +549,20 @@ public final class AgentScopeEventMapper {
     }
 
     /**
-     * 工具调用入参流式增量：默认只落长度；content.draft.upsert 仅提取顶层 content 字符串的已解码预览。
+     * 工具调用入参流式增量：只为 content.draft.upsert 产出，提取顶层 content 字符串的已解码预览；尚未解码出正文时只落长度。
      *
-     * <p>解析器从不保留完整工具入参，且只为精确白名单工具建立状态。其它工具不读取、不缓存其原始参数。
+     * <p>其它工具没有实时预览消费方，不产出事件，也不读取、不缓存其原始参数。解析器从不保留完整工具入参。
      */
     private Optional<ExecutionEvent> mapToolCallDelta(
             ToolCallDeltaEvent source,
             AgentExecutionCommand command,
             String agentIdentifier,
             MappingState state) {
+        if (!CONTENT_DRAFT_UPSERT_TOOL.equals(source.getToolCallName())) {
+            return Optional.empty();
+        }
         var delta = source.getDelta();
-        var contentDelta =
-                CONTENT_DRAFT_UPSERT_TOOL.equals(source.getToolCallName())
-                        ? state.acceptContentDraftDelta(source.getToolCallId(), delta)
-                        : Optional.<String>empty();
+        var contentDelta = state.acceptContentDraftDelta(source.getToolCallId(), delta);
         var payload =
                 contentDelta
                         .<ExecutionEventPayload>map(
@@ -599,15 +601,16 @@ public final class AgentScopeEventMapper {
                 payload);
     }
 
-    /** 工具调用入参流结束：仅完整、有效的 content 草稿预览附带完成标记。 */
+    /** 工具调用入参流结束：只为 content.draft.upsert 产出；仅完整、有效的草稿预览附带完成标记。 */
     private Optional<ExecutionEvent> mapToolCallEnd(
             ToolCallEndEvent source,
             AgentExecutionCommand command,
             String agentIdentifier,
             MappingState state) {
-        var previewCompleted =
-                CONTENT_DRAFT_UPSERT_TOOL.equals(source.getToolCallName())
-                        && state.finishContentDraftPreview(source.getToolCallId());
+        if (!CONTENT_DRAFT_UPSERT_TOOL.equals(source.getToolCallName())) {
+            return Optional.empty();
+        }
+        var previewCompleted = state.finishContentDraftPreview(source.getToolCallId());
         var payload =
                 previewCompleted
                         ? payload(
@@ -636,54 +639,6 @@ public final class AgentScopeEventMapper {
                 ExecutionEventType.TOOL_CALL_ARGS_COMPLETED,
                 state.status(),
                 payload);
-    }
-
-    /** 工具开始执行：入参已确定、结果尚未返回的中间态，供前端展示"执行中"。 */
-    private Optional<ExecutionEvent> mapToolResultStart(
-            ToolResultStartEvent source,
-            AgentExecutionCommand command,
-            String agentIdentifier,
-            MappingState state) {
-        return event(
-                source,
-                command,
-                agentIdentifier,
-                state,
-                ExecutionEventType.TOOL_RESULT_STARTED,
-                state.status(),
-                payload(
-                        "replyId",
-                        source.getReplyId(),
-                        "toolCallId",
-                        source.getToolCallId(),
-                        "toolName",
-                        source.getToolCallName()));
-    }
-
-    /** 工具执行期间的文本输出增量：与 {@link #mapToolCallDelta} 同理，只落长度，正文经工具证据链路传递。 */
-    private Optional<ExecutionEvent> mapToolResultTextDelta(
-            ToolResultTextDeltaEvent source,
-            AgentExecutionCommand command,
-            String agentIdentifier,
-            MappingState state) {
-        var delta = source.getDelta();
-        state.appendToolResultText(source.getToolCallId(), delta);
-        return event(
-                source,
-                command,
-                agentIdentifier,
-                state,
-                ExecutionEventType.TOOL_RESULT_DELTA,
-                state.status(),
-                payload(
-                        "replyId",
-                        source.getReplyId(),
-                        "toolCallId",
-                        source.getToolCallId(),
-                        "toolName",
-                        source.getToolCallName(),
-                        "deltaLength",
-                        delta == null ? 0 : delta.codePointCount(0, delta.length())));
     }
 
     /**
