@@ -8,6 +8,7 @@ import type { AxiosRequestConfig } from "axios"
 import { ApiError } from "@/lib/api/errors"
 import { backendApi } from "@/lib/api/rest/backend-client"
 import type { ApiResult, ListParams, PageResult } from "@/lib/api/types"
+import { notify } from "@/lib/notification"
 
 export type CrudId = string | number
 export type CrudRecord = Record<string, unknown>
@@ -128,10 +129,25 @@ export function fetchRecord<TRecord extends CrudRecord = CrudRecord>(
   id: CrudId,
   params: CrudDetailParams = {}
 ): Promise<TRecord> {
-  return backendApi.get<TRecord>(
-    `${resource.apiPath}/${id}${buildQuery(params)}`,
-    crudRequestConfig(resource)
-  )
+  const read = (query: CrudDetailParams, showError: boolean) =>
+    backendApi.get<TRecord>(`${resource.apiPath}/${id}${buildQuery(query)}`, {
+      ...crudRequestConfig(resource),
+      showError
+    })
+  if (!params.queryToken) return read(params, true)
+  // 查询窗口 token 有效期较短（默认 5 分钟），过期后去掉 token 重读详情：详情仍按实时权限校验，只是失去窗口内导航上下文
+  return read(params, false).catch((error: unknown) => {
+    if (!isQueryWindowExpired(error)) {
+      notify.error(error instanceof Error ? error.message : "请求失败")
+      throw error
+    }
+    const { queryToken: _expired, ...rest } = params
+    return read(rest, true)
+  })
+}
+
+function isQueryWindowExpired(error: unknown): boolean {
+  return error instanceof ApiError && error.message.includes("查询窗口已失效")
 }
 
 export function batchReadRecords<TRecord extends CrudRecord = CrudRecord>(
