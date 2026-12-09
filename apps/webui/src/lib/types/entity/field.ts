@@ -21,6 +21,8 @@ interface BaseFieldDef {
   defaultValue?: unknown
   placeholder?: string
   description?: string
+  /** 在两列表单网格中占满整行；缺省占一列 */
+  colSpan?: "full"
   /** 条件可见性表达式 */
   visibleWhen?: string
   /** visibleWhen 为假时以 null 提交该字段（未声明时隐藏字段按原值提交） */
@@ -172,6 +174,8 @@ export interface JsonField extends BaseFieldDef {
   type: "json"
   /** 显示"从文件导入"按钮：浏览器端读取本地 JSON 文件内容填入编辑器，随表单保存（不上传文件） */
   importFile?: JsonImportFileOptions
+  /** 编辑器高度（像素），缺省 240 */
+  height?: number
 }
 
 /** json 字段文件导入配置。 */

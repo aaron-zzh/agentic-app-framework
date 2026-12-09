@@ -29,6 +29,8 @@ type MonacoEditor = Parameters<OnMount>[0]
 const DEFAULT_IMPORT_ACCEPT = ".json,application/json"
 /** 导入文件大小上限，避免误选大文件卡住编辑器 */
 const MAX_IMPORT_BYTES = 1024 * 1024
+/** 编辑器缺省高度（像素），字段可用 height 覆盖 */
+const DEFAULT_EDITOR_HEIGHT = 240
 
 export function JsonInput({ name, value, onChange, error, disabled, field }: FieldProps<unknown>) {
   const { resolvedTheme } = useTheme()
@@ -38,6 +40,7 @@ export function JsonInput({ name, value, onChange, error, disabled, field }: Fie
   const [importError, setImportError] = useState<string | null>(null)
   const lastEmittedRef = useRef<unknown>(value)
   const importFile = field.type === "json" ? field.importFile : undefined
+  const editorHeight = field.type === "json" ? (field.height ?? DEFAULT_EDITOR_HEIGHT) : DEFAULT_EDITOR_HEIGHT
   // 首个非空值决定回写形态：字符串契约保持文本，对象/数组契约回写解析值
   const keepStringRef = useRef<boolean | null>(
     value === "" || value === undefined || value === null ? null : typeof value === "string"
@@ -141,7 +144,7 @@ export function JsonInput({ name, value, onChange, error, disabled, field }: Fie
         )}
       >
         <Editor
-          height={240}
+          height={editorHeight}
           language="json"
           theme={resolvedTheme === "dark" ? "vs-dark" : "vs"}
           value={text}

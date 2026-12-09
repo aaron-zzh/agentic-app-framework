@@ -26,6 +26,7 @@ import { backendApi } from "@/lib/api/rest/backend-client"
 import { buildRelationOptionsUrl, toRelationOption } from "@/lib/hooks/use-relationship-picker"
 import { entityRegistry } from "@/lib/modules/entity-registry"
 import { useAuthStore } from "@/lib/store/auth-store"
+import { cn } from "@/lib/utils"
 import { useConditionalFields } from "../../hooks/use-conditional-fields"
 import { buildZodSchema } from "../../lib/build-zod-schema"
 import { getFieldComponent } from "../../lib/component-registry"
@@ -564,8 +565,14 @@ function FieldViewerConnected({
 }) {
   const { watch } = useFormContext()
   const value = watch(field.name)
-  return <FieldViewer field={field} value={value} record={record ?? {}} labelLayout={labelLayout} />
+  const viewer = (
+    <FieldViewer field={field} value={value} record={record ?? {}} labelLayout={labelLayout} />
+  )
+  return field.colSpan === "full" ? <div className={COL_SPAN_FULL_CLASS}>{viewer}</div> : viewer
 }
+
+/** colSpan: "full" 时在两列网格中占满整行 */
+const COL_SPAN_FULL_CLASS = "@sm:col-span-2"
 
 /** 单个字段渲染器 */
 function FieldRenderer({
@@ -610,8 +617,12 @@ function FieldRenderer({
     )
   }
 
+  const spanClass = field.colSpan === "full" ? COL_SPAN_FULL_CLASS : undefined
   const fieldEl = (
-    <div className="group relative" style={{ opacity: isDragging ? 0.5 : 1 }}>
+    <div
+      className={cn("group relative", spanClass)}
+      style={{ opacity: isDragging ? 0.5 : 1 }}
+    >
       <FieldErrorBoundary fieldName={field.label ?? field.name}>
         <Component
           name={field.name}
@@ -641,7 +652,7 @@ function FieldRenderer({
     // 外层渲染 label，组件内部传空 label 避免重复
     const fieldWithoutLabel = { ...field, label: undefined }
     return (
-      <div className="grid grid-cols-[120px_1fr] items-start gap-2">
+      <div className={cn("grid grid-cols-[120px_1fr] items-start gap-2", spanClass)}>
         <label htmlFor={field.name} className="pt-2 text-right text-muted-foreground text-sm">
           {field.label}
         </label>

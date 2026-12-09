@@ -102,6 +102,11 @@ export const entityDefJsonSchema = {
         },
         placeholder: { type: "string", description: "占位文本" },
         description: { type: "string", description: "字段描述" },
+        colSpan: {
+          type: "string",
+          enum: ["full"],
+          description: "在两列表单网格中占满整行；缺省占一列"
+        },
         visibleWhen: { type: "string", description: "条件可见性表达式" },
         clearWhenHidden: {
           type: "boolean",
@@ -173,7 +178,8 @@ export const entityDefJsonSchema = {
             accept: { type: "string", description: "文件选择框的 accept，缺省 .json" }
           },
           description: "json 字段显示“从文件导入”按钮，浏览器端读取本地 JSON 文件填入编辑器"
-        }
+        },
+        height: { type: "number", description: "json 字段编辑器高度（像素），缺省 240" }
       }
     },
     EntityAction: {
