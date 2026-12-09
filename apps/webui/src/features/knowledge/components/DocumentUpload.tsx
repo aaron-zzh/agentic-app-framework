@@ -162,7 +162,8 @@ export function DocumentUpload({ knowledgeBaseId }: DocumentUploadProps) {
       </div>
       <p className="text-center text-muted-foreground text-xs">
         支持 PDF、Word、Markdown、HTML、TXT。3D 模型请在「
-        <AssetManagementEntry canView={canViewAssets} />」中上传
+        <AssetManagementEntry canView={canViewAssets} />
+        」中上传
       </p>
       <input
         ref={inputRef}

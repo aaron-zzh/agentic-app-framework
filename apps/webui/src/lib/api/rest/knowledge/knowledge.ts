@@ -279,13 +279,8 @@ export function useCreateKnowledgeBase() {
 export function useUpdateKnowledgeBase() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({
-      id,
-      data
-    }: {
-      id: KnowledgeResourceId
-      data: UpdateKnowledgeBaseInput
-    }) => knowledgeApi.update(id, data),
+    mutationFn: ({ id, data }: { id: KnowledgeResourceId; data: UpdateKnowledgeBaseInput }) =>
+      knowledgeApi.update(id, data),
     onSuccess: async (_data, { id }) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: knowledgeKeys.detail(id) }),

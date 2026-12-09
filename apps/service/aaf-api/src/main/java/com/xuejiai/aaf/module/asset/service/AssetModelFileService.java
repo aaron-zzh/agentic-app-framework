@@ -31,9 +31,9 @@ import lombok.RequiredArgsConstructor;
 /**
  * 模型文件上传与校验。
  *
- * <p>上传端点与资产创建、替换共用同一套规则：大小不超过 {@link DocumentImportLimits#maxModelBytes()}、MIME 属于
- * {@link AssetModelFormat}、文件头符合 {@link DocumentMagicBytes} 的 glb/gltf 规则。{@link #resolveModelFile} 重读存储对象文件头，
- * 不信任登记的 MIME，覆盖不经上传端点（如 OSS 预签名直传）进入的文件。
+ * <p>上传端点与资产创建、替换共用同一套规则：大小不超过 {@link DocumentImportLimits#maxModelBytes()}、MIME 属于 {@link
+ * AssetModelFormat}、文件头符合 {@link DocumentMagicBytes} 的 glb/gltf 规则。{@link #resolveModelFile}
+ * 重读存储对象文件头， 不信任登记的 MIME，覆盖不经上传端点（如 OSS 预签名直传）进入的文件。
  */
 @Service
 @RequiredArgsConstructor

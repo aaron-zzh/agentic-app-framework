@@ -23,16 +23,15 @@ import lombok.Setter;
 /**
  * 本体结构性变更提案（后台视图）。
  *
- * <p>CRUD 主键为 {@code row_id}；UUID 列 {@code id} 映射为 {@link #stableId}。创建、通过与驳回由 {@code
- * OntologyProposalService} 经 JDBC 执行；JPA 只允许在 PENDING 时更新审核意见，其余业务列只读。创建者沿用表内的 {@code
- * created_by / created_by_type}（Polymorphic Actor）。
+ * <p>CRUD 主键为 {@code id}；UUID 列 {@code stable_id} 映射为 {@link #stableId}。创建、通过与驳回由 {@code
+ * OntologyProposalService} 经 JDBC 执行；JPA 只允许在 PENDING 时更新审核意见，其余业务列只读。创建者沿用表内的 {@code created_by /
+ * created_by_type}（Polymorphic Actor）。
  */
 @Getter
 @Setter
 @Entity
 @DynamicUpdate
 @Table(name = "ai_knowledge_ontology_proposal")
-@AttributeOverride(name = "id", column = @Column(name = "row_id"))
 @AttributeOverride(
         name = "createTime",
         column = @Column(name = "created_at", insertable = false, updatable = false))
@@ -46,10 +45,10 @@ import lombok.Setter;
 @SQLDelete(
         sql =
                 "UPDATE ai_knowledge_ontology_proposal SET deleted = true, delete_time ="
-                        + " CURRENT_TIMESTAMP WHERE row_id = ?")
+                        + " CURRENT_TIMESTAMP WHERE id = ?")
 public class KnowledgeOntologyProposal extends BaseEntity {
 
-    @Column(name = "id", nullable = false, insertable = false, updatable = false)
+    @Column(name = "stable_id", nullable = false, insertable = false, updatable = false)
     private UUID stableId;
 
     @CrudReference(
@@ -75,15 +74,15 @@ public class KnowledgeOntologyProposal extends BaseEntity {
     /** 涉及项编码（编码永不改变）。 */
     @Formula(
             "(select coalesce("
-                    + "(select t.code from ai_knowledge_entity_type t where t.id = source_item_id),"
-                    + "(select r.code from ai_knowledge_relation_type r where r.id = source_item_id)))")
+                    + "(select t.code from ai_knowledge_entity_type t where t.stable_id = source_item_id),"
+                    + "(select r.code from ai_knowledge_relation_type r where r.stable_id = source_item_id)))")
     private String sourceCode;
 
     /** MERGE 目标或 REPARENT 新父类型编码。 */
     @Formula(
             "(select coalesce("
-                    + "(select t.code from ai_knowledge_entity_type t where t.id = target_item_id),"
-                    + "(select r.code from ai_knowledge_relation_type r where r.id = target_item_id)))")
+                    + "(select t.code from ai_knowledge_entity_type t where t.stable_id = target_item_id),"
+                    + "(select r.code from ai_knowledge_relation_type r where r.stable_id = target_item_id)))")
     private String targetCode;
 
     @JdbcTypeCode(SqlTypes.JSON)

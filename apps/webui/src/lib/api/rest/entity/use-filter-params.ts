@@ -99,7 +99,7 @@ export function useFilterParams() {
   const filters = useMemo(() => decodeFilterParams(searchParams), [searchParams])
 
   const setFilters = useCallback(
-    (next: FilterCondition[]) => {
+    (next: FilterCondition[], options?: { replace?: boolean }) => {
       const params = new URLSearchParams(searchParams.toString())
       params.delete(FILTER_PARAM)
       for (const key of [...params.keys()]) {
@@ -117,7 +117,10 @@ export function useFilterParams() {
         )
       }
       params.set("page", "1")
-      router.push(`${pathname}?${params.toString()}`)
+      const url = `${pathname}?${params.toString()}`
+      // 系统自动套用的默认筛选用 replace，避免多出一条无筛选的历史记录
+      if (options?.replace) router.replace(url)
+      else router.push(url)
     },
     [searchParams, router, pathname]
   )

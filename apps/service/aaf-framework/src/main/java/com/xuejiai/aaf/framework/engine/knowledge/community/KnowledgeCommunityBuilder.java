@@ -110,8 +110,7 @@ public class KnowledgeCommunityBuilder {
                                             generationId, fencingToken, levels, factEvidence));
 
             // 自底向上确定摘要版本、补齐向量并回填 membership.summary_id，之后才发布
-            var summaries =
-                    summarizer.summarize(target, generationId, lease, levels, factEvidence);
+            var summaries = summarizer.summarize(target, generationId, lease, levels, factEvidence);
 
             transactionTemplate.executeWithoutResult(
                     status -> {
@@ -268,10 +267,11 @@ public class KnowledgeCommunityBuilder {
     }
 
     /**
-     * 由 Leiden 结果构建社区树：底层按最细层分组；上层把下一层社区按成员多数所在的 GDS 社区归组，成员为子社区并集，保证层级严格嵌套。只保留
-     * PostgreSQL 当前实体，忽略投影残留节点。
+     * 由 Leiden 结果构建社区树：底层按最细层分组；上层把下一层社区按成员多数所在的 GDS 社区归组，成员为子社区并集，保证层级严格嵌套。只保留 PostgreSQL
+     * 当前实体，忽略投影残留节点。
      */
-    static List<List<PlannedCommunity>> plan(Map<UUID, List<Long>> assignments, Set<UUID> entityIds) {
+    static List<List<PlannedCommunity>> plan(
+            Map<UUID, List<Long>> assignments, Set<UUID> entityIds) {
         var current = new HashMap<UUID, List<Long>>();
         assignments.forEach(
                 (entityId, levels) -> {
@@ -288,7 +288,8 @@ public class KnowledgeCommunityBuilder {
         var bottomGroups = new TreeMap<Long, TreeSet<UUID>>();
         current.forEach(
                 (entityId, levels) ->
-                        bottomGroups.computeIfAbsent(gdsId(levels, 0), key -> new TreeSet<>())
+                        bottomGroups
+                                .computeIfAbsent(gdsId(levels, 0), key -> new TreeSet<>())
                                 .add(entityId));
         var level = new ArrayList<PlannedCommunity>();
         for (var members : bottomGroups.values()) {

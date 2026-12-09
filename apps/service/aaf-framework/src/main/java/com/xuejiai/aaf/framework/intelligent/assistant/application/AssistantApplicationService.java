@@ -318,8 +318,9 @@ public final class AssistantApplicationService implements AssistantCommandPort {
                                             && event.type() != ExecutionEventType.REASONING_DELTA
                                             && event.type()
                                                     != ExecutionEventType.TOOL_CALL_ARGS_DELTA) {
-                                        log.debug(
-                                                "[执行事件·框架落库] stage=event_emitted executionId={} taskId={} "
+                                        // 逐事件明细仅排查时开启（TRACE）；日常以 ExecutionTraceRecorder 汇总为准
+                                        log.trace(
+                                                "[执行事件·已发布] stage=event_emitted executionId={} taskId={} "
                                                         + "sequence={} eventType={} status={} ownerType={}",
                                                 command.executionId().value(),
                                                 taskKey(command),

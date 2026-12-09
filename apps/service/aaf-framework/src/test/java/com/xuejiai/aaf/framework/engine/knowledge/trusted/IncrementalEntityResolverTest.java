@@ -112,7 +112,8 @@ class IncrementalEntityResolverTest {
     void should_reuse_exact_alias_without_candidate_search() {
         var entityId = UUID.randomUUID();
         when(store.findExactEntities(10L, "nexuskb", SYSTEM))
-                .thenReturn(List.of(new EntityCandidate(entityId, "NexusKB", SYSTEM, "SYSTEM", null)));
+                .thenReturn(
+                        List.of(new EntityCandidate(entityId, "NexusKB", SYSTEM, "SYSTEM", null)));
         var mention = mention("NexusKB", SYSTEM, "SYSTEM", null);
 
         var resolved = resolver.resolveAll(run, List.of(mention), NO_GUARD);
@@ -134,7 +135,8 @@ class IncrementalEntityResolverTest {
     void should_deduplicate_mentions_within_document() {
         var entityId = UUID.randomUUID();
         when(store.findExactEntities(10L, "nexuskb", SYSTEM))
-                .thenReturn(List.of(new EntityCandidate(entityId, "NexusKB", SYSTEM, "SYSTEM", null)));
+                .thenReturn(
+                        List.of(new EntityCandidate(entityId, "NexusKB", SYSTEM, "SYSTEM", null)));
         var first = mention("NexusKB", SYSTEM, "SYSTEM", "描述一");
         var second = mention("NexusKB", SYSTEM, "SYSTEM", "描述二");
 
@@ -296,8 +298,7 @@ class IncrementalEntityResolverTest {
         when(store.findExactEntities(10L, "苹果", PRODUCT)).thenReturn(List.of());
         when(embeddingService.embedKnowledgeBatch(any(), eq(run.billing()), anyString()))
                 .thenReturn(List.of(vector));
-        when(store.findEntityCandidates(10L, "苹果", PRODUCT, vector, 0.2, 5))
-                .thenReturn(List.of());
+        when(store.findEntityCandidates(10L, "苹果", PRODUCT, vector, 0.2, 5)).thenReturn(List.of());
         when(store.createOrAliasEntity(10L, run.runId(), "苹果", PRODUCT, null, null, "苹果", false))
                 .thenReturn(createdId);
         var mention = mention("苹果", PRODUCT, "PRODUCT", null);
@@ -317,12 +318,13 @@ class IncrementalEntityResolverTest {
         var vector = new float[] {0.5f};
         when(store.findExactEntities(10L, "苹果", ORGANIZATION))
                 .thenReturn(
-                        List.of(new EntityCandidate(organizationId, "苹果", ORGANIZATION, "ORGANIZATION", null)));
+                        List.of(
+                                new EntityCandidate(
+                                        organizationId, "苹果", ORGANIZATION, "ORGANIZATION", null)));
         when(store.findExactEntities(10L, "苹果", PRODUCT)).thenReturn(List.of());
         when(embeddingService.embedKnowledgeBatch(any(), eq(run.billing()), anyString()))
                 .thenReturn(List.of(vector));
-        when(store.findEntityCandidates(10L, "苹果", PRODUCT, vector, 0.2, 5))
-                .thenReturn(List.of());
+        when(store.findEntityCandidates(10L, "苹果", PRODUCT, vector, 0.2, 5)).thenReturn(List.of());
         when(store.createOrAliasEntity(10L, run.runId(), "苹果", PRODUCT, null, null, "苹果", false))
                 .thenReturn(productId);
         var organization = mention("苹果", ORGANIZATION, "ORGANIZATION", null);
@@ -342,7 +344,9 @@ class IncrementalEntityResolverTest {
         var organizationId = UUID.randomUUID();
         when(store.findExactEntities(10L, "苹果", ORGANIZATION))
                 .thenReturn(
-                        List.of(new EntityCandidate(organizationId, "苹果", ORGANIZATION, "ORGANIZATION", null)));
+                        List.of(
+                                new EntityCandidate(
+                                        organizationId, "苹果", ORGANIZATION, "ORGANIZATION", null)));
         var mention = mention("苹果", ORGANIZATION, "ORGANIZATION", null);
 
         var resolved = resolver.resolveAll(run, List.of(mention), NO_GUARD);

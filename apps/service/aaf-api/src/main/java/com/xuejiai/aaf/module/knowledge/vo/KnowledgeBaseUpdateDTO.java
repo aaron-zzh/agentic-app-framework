@@ -21,6 +21,8 @@ public record KnowledgeBaseUpdateDTO(
         @Schema(description = "分块大小") @Min(1) @Max(100_000) Integer chunkSize,
         @Schema(description = "分块重叠") @Min(0) @Max(99_999) Integer chunkOverlap,
         @Schema(description = "是否计算图谱社区；仅知识库所有者与 ADMIN_MAINTENANCE 可改") Boolean communityEnabled,
-        @Schema(description = "社区检索模式：NONE 不使用、LOCAL 附加命中分块所属社区摘要、DRIFT 社区匹配加权；仅知识库所有者与 ADMIN_MAINTENANCE 可改")
+        @Schema(
+                        description =
+                                "社区检索模式：NONE 不使用、LOCAL 附加命中分块所属社区摘要、DRIFT 社区匹配加权；仅知识库所有者与 ADMIN_MAINTENANCE 可改")
                 @Pattern(regexp = "NONE|LOCAL|DRIFT")
                 String communitySearchMode) {}

@@ -134,6 +134,20 @@ export interface RelationshipField extends BaseFieldDef {
   excludeSelf?: boolean
   /** 选项请求附加的查询参数（如 { operation: "UPDATE" } 只列可写记录，需目标资源选项接口支持） */
   optionParams?: Record<string, string>
+  /**
+   * 选项依赖同一表单或筛选栏中另一字段的当前值：field 为依赖字段的 name 或 writeKey，
+   * 其值作为选项请求参数 param 传给后端（与 optionParams 合并）；依赖值为空时不加该参数，
+   * 依赖值变化时清空当前选择。
+   */
+  dependsOn?: RelationshipDependsOn
+}
+
+/** 关系字段选项依赖声明。 */
+export interface RelationshipDependsOn {
+  /** 依赖字段的 name 或 writeKey */
+  field: string
+  /** 写入选项请求的查询参数名 */
+  param: string
 }
 
 export interface RecordReferenceField extends BaseFieldDef {

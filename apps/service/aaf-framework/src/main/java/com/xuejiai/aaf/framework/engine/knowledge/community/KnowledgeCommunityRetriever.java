@@ -24,8 +24,8 @@ import lombok.RequiredArgsConstructor;
 /**
  * LOCAL 与 DRIFT 的社区查询。
  *
- * <p>入参知识库均为调用方已授权的 stable_id，查询内经 {@code ai_knowledge_base} 转换为内部 id；只读取已发布代际中 ACTIVE 社区及其引用的摘要版本，STALE
- * 社区排除。
+ * <p>入参知识库均为调用方已授权的 stable_id，查询内经 {@code ai_knowledge_base} 转换为内部 id；只读取已发布代际中 ACTIVE
+ * 社区及其引用的摘要版本，STALE 社区排除。
  */
 @Component
 @RequiredArgsConstructor

@@ -115,6 +115,7 @@ public class AssetKnowledgeReadService {
                                         asset.getStableId(),
                                         asset.getName(),
                                         asset.getFormat(),
-                                        asset.getProfile()));
+                                        asset.getProfile(),
+                                        asset.getDisplayNames()));
     }
 }

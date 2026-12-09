@@ -29,6 +29,7 @@ import com.xuejiai.aaf.framework.crud.definition.CrudOperation;
 import com.xuejiai.aaf.framework.crud.dto.ResourceRefDTO;
 import com.xuejiai.aaf.framework.crud.enforcement.AccessMode;
 import com.xuejiai.aaf.module.asset.AssetModelCrudConfiguration;
+import com.xuejiai.aaf.module.asset.domain.AssetDisplayNames;
 import com.xuejiai.aaf.module.asset.domain.AssetModel;
 import com.xuejiai.aaf.module.asset.domain.AssetModelFormat;
 import com.xuejiai.aaf.module.asset.repository.AssetModelRepository;
@@ -55,15 +56,19 @@ import lombok.RequiredArgsConstructor;
  * </ol>
  *
  * <p>替换文件解析失败时拒绝本次替换（D11）。层级变更（创建带父、改父、删除）在阶段二取工作区层级锁后重查（D16）。
- * 知识库同步（绑定差集、修订入库、改名、撤回、父模型重入库）在同一短事务内经 {@link AssetKnowledgeSyncService} 执行，
- * 跳过的知识库与父模型内容过期以 warnings 随写操作响应返回（D13、D19）。
+ * 知识库同步（绑定差集、修订入库、改名、撤回、父模型重入库）在同一短事务内经 {@link AssetKnowledgeSyncService} 执行， 跳过的知识库与父模型内容过期以
+ * warnings 随写操作响应返回（D13、D19）。
  */
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AssetModelService
         extends BaseCrudService<
-                AssetModel, AssetModelVO, AssetModelCreateDTO, AssetModelUpdateDTO, AssetModelPageDTO> {
+                AssetModel,
+                AssetModelVO,
+                AssetModelCreateDTO,
+                AssetModelUpdateDTO,
+                AssetModelPageDTO> {
 
     private static final String ENTITY_NAME = "3D 模型";
     private static final int NAME_MAX_LENGTH = 200;
@@ -116,6 +121,14 @@ public class AssetModelService
                 file.size(),
                 file.contentHash());
         applyParseResult(entity, parsed);
+        if (request.displayNames() != null) {
+            // 管理员提交的显示名覆盖在词表补齐结果之上；原名须属于本次解析结果
+            entity.changeDisplayNames(
+                    entity.getDisplayNames()
+                            .overlay(
+                                    AssetDisplayNames.validated(
+                                            request.displayNames(), entity.getProfile())));
+        }
         entity.setDescription(normalizeDescription(request.description()));
         entity.setTags(normalizeTags(request.tags()));
         entity.setName(resolveName(request.name(), entity));
@@ -164,7 +177,8 @@ public class AssetModelService
      *
      * <ul>
      *   <li>替换文件的内容哈希与当前相同视为未换文件（AC-12）；不同则解析，失败返回 400 且资产不变（D11）
-     *   <li>描述或文件内容变化时派生修订号加一，同一次更新只加一次
+     *   <li>描述、动画/表情显示名或文件内容变化时派生修订号加一，同一次更新只加一次；显示名按本次写入后的概要校验
+     *   <li>替换文件时显示名按新概要对齐：保留仍存在的原名，移除不存在的，按内置词表补齐
      *   <li>parentId、mountNode 按提交值整体生效；只在两者变化时校验，父模型变化时取层级锁（D16、D17）
      * </ul>
      */
@@ -177,6 +191,14 @@ public class AssetModelService
         var mountNode = AssetModel.normalizeMountNode(request.mountNode());
         validateHierarchyChange(current, request.parentId(), mountNode, false);
         var replacement = prepareReplacement(current, request.fileId());
+        var displayNames =
+                request.displayNames() == null
+                        ? null
+                        : AssetDisplayNames.validated(
+                                request.displayNames(),
+                                replacement != null
+                                        ? replacement.parsed().profile()
+                                        : current.getProfile());
         var previousFileId = current.getFileId();
         var before = new AtomicReference<Snapshot>();
 
@@ -189,7 +211,8 @@ public class AssetModelService
                             before.set(Snapshot.of(entity));
                             validateHierarchyChange(entity, command.parentId(), mountNode, true);
                         },
-                        (entity, command) -> applyUpdate(entity, command, mountNode, replacement),
+                        (entity, command) ->
+                                applyUpdate(entity, command, mountNode, replacement, displayNames),
                         (entity, command) -> {
                             if (replacement != null) {
                                 fileStoragePort.retain(entity.getFileId(), fileReference(entity));
@@ -219,13 +242,13 @@ public class AssetModelService
      * 对当前文件重新解析。
      *
      * <ul>
-     *   <li>PARSED → PARSED：更新概要、模型名与节点名，修订号加一
-     *   <li>FAILED → PARSED：只更新状态与概要，修订号不变
+     *   <li>PARSED → PARSED：更新概要、模型名与节点名，显示名按新概要对齐，修订号加一
+     *   <li>FAILED → PARSED：只更新状态、概要与显示名对齐，修订号不变
      *   <li>→ FAILED：保留原概要、模型名、节点名与修订号，只记失败原因
      * </ul>
      *
-     * <p>阶段一读取到的版本在阶段二锁定后比对，期间资产被修改返回 409。修订加一时可写绑定以新修订重新入库；
-     * 父模型的组成因此变化时（FAILED → PARSED 或模型名变化）父模型重入库（D19）。
+     * <p>阶段一读取到的版本在阶段二锁定后比对，期间资产被修改返回 409。修订加一时可写绑定以新修订重新入库； 父模型的组成因此变化时（FAILED → PARSED
+     * 或模型名变化）父模型重入库（D19）。
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AssetModelVO reparse(Long id) {
@@ -383,6 +406,7 @@ public class AssetModelService
                                 entity.getContentHash())
                         : null,
                 profile,
+                entity.getDisplayNames(),
                 profile == null ? null : profile.parts(),
                 profile == null ? null : profile.materials(),
                 profile == null ? null : profile.animations(),
@@ -437,6 +461,7 @@ public class AssetModelService
                 vo.contentHash(),
                 vo.file(),
                 vo.profile(),
+                vo.displayNames(),
                 vo.partCount(),
                 vo.materialCount(),
                 vo.animationCount(),
@@ -499,7 +524,8 @@ public class AssetModelService
      *
      * @param knowledgeBaseIds 完整目标绑定；null 表示不改绑定
      */
-    private AssetModelVO synchronize(Snapshot before, AssetModel entity, List<Long> knowledgeBaseIds) {
+    private AssetModelVO synchronize(
+            Snapshot before, AssetModel entity, List<Long> knowledgeBaseIds) {
         var warnings =
                 new ArrayList<>(
                         syncService.syncUpdated(
@@ -562,7 +588,8 @@ public class AssetModelService
             AssetModel entity,
             AssetModelUpdateDTO request,
             String mountNode,
-            Replacement replacement) {
+            Replacement replacement,
+            AssetDisplayNames displayNames) {
         var contentChanged = false;
         if (replacement != null) {
             var file = replacement.file();
@@ -574,6 +601,10 @@ public class AssetModelService
                     file.size(),
                     file.contentHash());
             applyParseResult(entity, replacement.parsed());
+            contentChanged = true;
+        }
+        // 显示名已在阶段一按本次写入后的概要校验；阶段二版本一致保证概要未变
+        if (displayNames != null && entity.changeDisplayNames(displayNames)) {
             contentChanged = true;
         }
         if (request.description() != null) {
@@ -668,6 +699,9 @@ public class AssetModelService
         }
         if (request.knowledgeBaseIds() != null) {
             fields.add("knowledgeBaseIds");
+        }
+        if (request.displayNames() != null) {
+            fields.add("displayNames");
         }
         return Set.copyOf(fields);
     }

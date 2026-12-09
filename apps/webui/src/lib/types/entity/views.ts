@@ -28,6 +28,8 @@ export interface QuickFilter {
   label: string
   /** 同时生效的筛选条件 */
   conditions: FilterCondition[]
+  /** 默认激活：列表首次打开且 URL 中无筛选条件时自动套用；用户取消后本次会话不再套用 */
+  defaultActive?: boolean
 }
 
 /** 列表视图配置 */

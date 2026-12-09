@@ -201,10 +201,10 @@ public class OntologyStore {
         var snapshots =
                 jdbcTemplate.query(
                         """
-                        SELECT v.knowledge_base_id, v.id, v.snapshot_digest, v.snapshot::text
+                        SELECT v.knowledge_base_id, v.stable_id, v.snapshot_digest, v.snapshot::text
                         FROM ai_knowledge_ontology o
                         JOIN ai_knowledge_ontology_version v
-                          ON v.id = o.current_version_id AND v.knowledge_base_id = o.knowledge_base_id
+                          ON v.stable_id = o.current_version_id AND v.knowledge_base_id = o.knowledge_base_id
                         WHERE o.knowledge_base_id = ?
                         """,
                         (rs, rowNum) -> parseSnapshot(rs),
@@ -221,9 +221,9 @@ public class OntologyStore {
         var snapshots =
                 jdbcTemplate.query(
                         """
-                        SELECT knowledge_base_id, id, snapshot_digest, snapshot::text
+                        SELECT knowledge_base_id, stable_id, snapshot_digest, snapshot::text
                         FROM ai_knowledge_ontology_version
-                        WHERE id = ?
+                        WHERE stable_id = ?
                         """,
                         (rs, rowNum) -> parseSnapshot(rs),
                         versionId);
@@ -263,7 +263,7 @@ public class OntologyStore {
         jdbcTemplate.update(
                 """
                 INSERT INTO ai_knowledge_ontology_version
-                    (id, knowledge_base_id, version_no, status, trigger_type, trigger_ref_id,
+                    (stable_id, knowledge_base_id, version_no, status, trigger_type, trigger_ref_id,
                      snapshot, snapshot_digest, change_summary, org_id, workspace_id)
                 VALUES (?, ?, ?, 'ACTIVE', ?, ?, CAST(? AS jsonb), ?, CAST(? AS jsonb),
                         (SELECT org_id FROM ai_knowledge_base WHERE id = ?),
@@ -297,7 +297,7 @@ public class OntologyStore {
     public List<EntityTypeRow> findEntityTypes(Long knowledgeBaseId) {
         return jdbcTemplate.query(
                 """
-                SELECT id, code, display_name, definition, parent_id, depth, source, status,
+                SELECT stable_id, code, display_name, definition, parent_id, depth, source, status,
                        redirect_to_id, protected, introduced_version_no, changed_version_no
                 FROM ai_knowledge_entity_type
                 WHERE knowledge_base_id = ?
@@ -337,7 +337,7 @@ public class OntologyStore {
                 VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?,
                         (SELECT org_id FROM ai_knowledge_base WHERE id = ?),
                         (SELECT workspace_id FROM ai_knowledge_base WHERE id = ?))
-                RETURNING id
+                RETURNING stable_id
                 """,
                 UUID.class,
                 lock.knowledgeBaseId(),
@@ -362,7 +362,7 @@ public class OntologyStore {
                         """
                         UPDATE ai_knowledge_entity_type
                         SET status = ?, redirect_to_id = ?, changed_version_no = ?
-                        WHERE id = ? AND knowledge_base_id = ? AND status = 'ACTIVE'
+                        WHERE stable_id = ? AND knowledge_base_id = ? AND status = 'ACTIVE'
                           AND protected = FALSE
                         """,
                         status,
@@ -380,7 +380,7 @@ public class OntologyStore {
                         """
                         UPDATE ai_knowledge_entity_type
                         SET parent_id = ?, depth = ?, changed_version_no = ?
-                        WHERE id = ? AND knowledge_base_id = ? AND status = 'ACTIVE'
+                        WHERE stable_id = ? AND knowledge_base_id = ? AND status = 'ACTIVE'
                         """,
                         parentId,
                         depth,
@@ -398,7 +398,7 @@ public class OntologyStore {
                         """
                         UPDATE ai_knowledge_entity_type
                         SET display_name = ?, definition = ?, changed_version_no = ?
-                        WHERE id = ? AND knowledge_base_id = ? AND status = 'ACTIVE'
+                        WHERE stable_id = ? AND knowledge_base_id = ? AND status = 'ACTIVE'
                         """,
                         displayName,
                         definition,
@@ -428,7 +428,7 @@ public class OntologyStore {
                 knowledgeBaseId);
         return jdbcTemplate.query(
                 """
-                SELECT id, code, display_name, definition, allows_entity_object,
+                SELECT stable_id, code, display_name, definition, allows_entity_object,
                        allows_literal_object, is_symmetric, inverse_display_name, source, status,
                        redirect_to_id, introduced_version_no, changed_version_no
                 FROM ai_knowledge_relation_type
@@ -469,7 +469,7 @@ public class OntologyStore {
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?,
                                 (SELECT org_id FROM ai_knowledge_base WHERE id = ?),
                                 (SELECT workspace_id FROM ai_knowledge_base WHERE id = ?))
-                        RETURNING id
+                        RETURNING stable_id
                         """,
                         UUID.class,
                         lock.knowledgeBaseId(),
@@ -498,7 +498,7 @@ public class OntologyStore {
                         """
                         UPDATE ai_knowledge_relation_type
                         SET status = ?, redirect_to_id = ?, changed_version_no = ?
-                        WHERE id = ? AND knowledge_base_id = ? AND status = 'ACTIVE'
+                        WHERE stable_id = ? AND knowledge_base_id = ? AND status = 'ACTIVE'
                         """,
                         status,
                         redirectToId,
@@ -521,7 +521,7 @@ public class OntologyStore {
                         UPDATE ai_knowledge_relation_type
                         SET display_name = ?, definition = ?, inverse_display_name = ?,
                             changed_version_no = ?
-                        WHERE id = ? AND knowledge_base_id = ? AND status = 'ACTIVE'
+                        WHERE stable_id = ? AND knowledge_base_id = ? AND status = 'ACTIVE'
                         """,
                         displayName,
                         definition,
@@ -541,7 +541,7 @@ public class OntologyStore {
                         UPDATE ai_knowledge_relation_type
                         SET allows_entity_object = ?, allows_literal_object = ?, is_symmetric = ?,
                             inverse_display_name = ?, changed_version_no = ?
-                        WHERE id = ? AND knowledge_base_id = ? AND status = 'ACTIVE'
+                        WHERE stable_id = ? AND knowledge_base_id = ? AND status = 'ACTIVE'
                         """,
                         draft.allowsEntityObject(),
                         draft.allowsLiteralObject(),
@@ -648,7 +648,7 @@ public class OntologyStore {
     public Optional<CandidateRow> findCandidateById(Long knowledgeBaseId, UUID candidateId) {
         return jdbcTemplate
                 .query(
-                        CANDIDATE_SELECT + " WHERE knowledge_base_id = ? AND id = ?",
+                        CANDIDATE_SELECT + " WHERE knowledge_base_id = ? AND stable_id = ?",
                         (rs, rowNum) -> candidate(rs),
                         knowledgeBaseId,
                         candidateId)
@@ -710,7 +710,7 @@ public class OntologyStore {
                         UPDATE ai_knowledge_ontology_candidate
                         SET status = ?, mapped_target_id = ?, promoted_item_id = ?,
                             blocked_reason = ?, updated_at = CURRENT_TIMESTAMP
-                        WHERE id = ? AND knowledge_base_id = ?
+                        WHERE stable_id = ? AND knowledge_base_id = ?
                         """,
                         status,
                         mappedTargetId,
@@ -730,7 +730,7 @@ public class OntologyStore {
                         UPDATE ai_knowledge_ontology_candidate
                         SET status = 'REJECTED', blocked_reason = NULL, reviewed_by = ?,
                             updated_at = CURRENT_TIMESTAMP
-                        WHERE id = ? AND knowledge_base_id = ? AND status = 'OBSERVING'
+                        WHERE stable_id = ? AND knowledge_base_id = ? AND status = 'OBSERVING'
                         """,
                         reviewedBy,
                         candidateId,
@@ -777,14 +777,14 @@ public class OntologyStore {
     public List<CandidateCounts> findObservingCandidateCounts(Long knowledgeBaseId) {
         return jdbcTemplate.query(
                 """
-                SELECT c.id, c.kind, c.normalized_name, c.display_name, c.code_suggestion,
+                SELECT c.stable_id, c.kind, c.normalized_name, c.display_name, c.code_suggestion,
                        c.definition, c.parent_type_id, c.status, c.mapped_target_id,
                        c.promoted_item_id, c.suspect_target_id, c.blocked_reason, c.first_run_id,
                        COALESCE(p.occurrences, 0), COALESCE(p.documents, 0),
                        EXISTS (
                            SELECT 1 FROM ai_knowledge_ontology_candidate_support s
                            JOIN ai_knowledge_ingest_run r ON r.id = s.run_id
-                           WHERE s.candidate_id = c.id
+                           WHERE s.candidate_id = c.stable_id
                              AND r.status IN ('QUEUED', 'PROCESSING', 'READY')),
                        NOT EXISTS (
                            SELECT 1 FROM ai_knowledge_ingest_run fr
@@ -801,10 +801,10 @@ public class OntologyStore {
                      AND d.deleted = false
                     WHERE s.knowledge_base_id = ?
                     GROUP BY s.candidate_id
-                ) p ON p.candidate_id = c.id
+                ) p ON p.candidate_id = c.stable_id
                 WHERE c.knowledge_base_id = ? AND c.status = 'OBSERVING'
                 ORDER BY COALESCE(p.occurrences, 0) DESC, COALESCE(p.documents, 0) DESC,
-                         c.created_at, c.id
+                         c.created_at, c.stable_id
                 """,
                 (rs, rowNum) ->
                         new CandidateCounts(
@@ -874,8 +874,8 @@ public class OntologyStore {
     }
 
     /**
-     * 提案涉及项当前的实例规模，JSON {@code {entities, facts, documents}}：实体类型统计该类型下未合并的实体及引用它们的事实，关系类型统计归入该关系的事实；
-     * 文档数取上述事实在文档当前 PUBLISHED run 下的证据所属文档。
+     * 提案涉及项当前的实例规模，JSON {@code {entities, facts,
+     * documents}}：实体类型统计该类型下未合并的实体及引用它们的事实，关系类型统计归入该关系的事实； 文档数取上述事实在文档当前 PUBLISHED run 下的证据所属文档。
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public String itemImpactJson(Long knowledgeBaseId, String kind, UUID itemId) {
@@ -936,7 +936,7 @@ public class OntologyStore {
                 VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), ?, CAST(? AS jsonb), ?, ?, ?, 'PENDING', ?, ?,
                         (SELECT org_id FROM ai_knowledge_base WHERE id = ?),
                         (SELECT workspace_id FROM ai_knowledge_base WHERE id = ?))
-                RETURNING id
+                RETURNING stable_id
                 """,
                 UUID.class,
                 knowledgeBaseId,
@@ -959,7 +959,7 @@ public class OntologyStore {
     @Transactional(readOnly = true)
     public Optional<ProposalRow> findProposal(UUID proposalId) {
         return jdbcTemplate
-                .query(PROPOSAL_SELECT + " WHERE id = ?", (rs, rowNum) -> proposal(rs), proposalId)
+                .query(PROPOSAL_SELECT + " WHERE stable_id = ?", (rs, rowNum) -> proposal(rs), proposalId)
                 .stream()
                 .findFirst();
     }
@@ -969,7 +969,7 @@ public class OntologyStore {
     public Optional<ProposalRow> lockProposal(Long knowledgeBaseId, UUID proposalId) {
         return jdbcTemplate
                 .query(
-                        PROPOSAL_SELECT + " WHERE id = ? AND knowledge_base_id = ? FOR UPDATE",
+                        PROPOSAL_SELECT + " WHERE stable_id = ? AND knowledge_base_id = ? FOR UPDATE",
                         (rs, rowNum) -> proposal(rs),
                         proposalId,
                         knowledgeBaseId)
@@ -1020,7 +1020,7 @@ public class OntologyStore {
                             review_comment = COALESCE(?, review_comment),
                             reviewed_by = COALESCE(?, reviewed_by),
                             reviewed_at = CASE WHEN CAST(? AS BIGINT) IS NULL THEN reviewed_at ELSE CURRENT_TIMESTAMP END
-                        WHERE id = ? AND knowledge_base_id = ?
+                        WHERE stable_id = ? AND knowledge_base_id = ?
                         """,
                         status,
                         resultVersionId,
@@ -1046,7 +1046,7 @@ public class OntologyStore {
                                 (SELECT org_id FROM ai_knowledge_base WHERE id = ?),
                                 (SELECT workspace_id FROM ai_knowledge_base WHERE id = ?))
                         ON CONFLICT (knowledge_base_id, target_version_id, trigger_key) DO NOTHING
-                        RETURNING id
+                        RETURNING stable_id
                         """,
                         UUID.class,
                         knowledgeBaseId,
@@ -1072,7 +1072,7 @@ public class OntologyStore {
                             error_message = ?,
                             started_at = CASE WHEN ? = 'RUNNING' THEN CURRENT_TIMESTAMP ELSE started_at END,
                             finished_at = CASE WHEN ? IN ('SUCCEEDED', 'FAILED') THEN CURRENT_TIMESTAMP ELSE NULL END
-                        WHERE id = ?
+                        WHERE stable_id = ?
                         """,
                         status,
                         status,
@@ -1240,7 +1240,7 @@ public class OntologyStore {
 
     private static final String CANDIDATE_SELECT =
             """
-            SELECT id, kind, normalized_name, display_name, code_suggestion, definition,
+            SELECT stable_id, kind, normalized_name, display_name, code_suggestion, definition,
                    parent_type_id, status, mapped_target_id, promoted_item_id, suspect_target_id,
                    blocked_reason, first_run_id
             FROM ai_knowledge_ontology_candidate
@@ -1248,7 +1248,7 @@ public class OntologyStore {
 
     private static final String PROPOSAL_SELECT =
             """
-            SELECT id, knowledge_base_id, change_type, target_kind, source_item_id, target_item_id,
+            SELECT stable_id, knowledge_base_id, change_type, target_kind, source_item_id, target_item_id,
                    payload::text, reason, impact::text, base_version_id, base_version_no, origin,
                    status, result_version_id, review_comment
             FROM ai_knowledge_ontology_proposal
@@ -1256,12 +1256,12 @@ public class OntologyStore {
 
     private static final String BACKFILL_SELECT =
             """
-            SELECT b.id, b.knowledge_base_id, b.target_version_id, v.version_no, b.trigger_key,
+            SELECT b.stable_id, b.knowledge_base_id, b.target_version_id, v.version_no, b.trigger_key,
                    b.status, b.attempt
             FROM ai_knowledge_ontology_backfill b
             JOIN ai_knowledge_ontology_version v
-              ON v.id = b.target_version_id AND v.knowledge_base_id = b.knowledge_base_id
-            WHERE b.id = ?
+              ON v.stable_id = b.target_version_id AND v.knowledge_base_id = b.knowledge_base_id
+            WHERE b.stable_id = ?
             """;
 
     /** 由项表行构建快照：只含 ACTIVE 项；非生效实体类型与已合并关系类型沿重定向链解析到最终生效目标。 */
@@ -1364,14 +1364,14 @@ public class OntologyStore {
         var codeById = new HashMap<UUID, String>();
         rows.forEach(row -> codeById.put(id.apply(row), code.apply(row)));
         var result = new TreeMap<String, String>();
-        for (var entry : OntologyRedirectResolver.resolve(rows, id, status, redirectTo).entrySet()) {
+        for (var entry :
+                OntologyRedirectResolver.resolve(rows, id, status, redirectTo).entrySet()) {
             if (entry.getValue() == null) {
                 // 关系类型链路终止于 DELETED：其事实回填为未归类，不登记重定向
                 if (skipUnresolved) {
                     continue;
                 }
-                throw new IllegalStateException(
-                        "本体重定向未指向生效项: " + codeById.get(entry.getKey()));
+                throw new IllegalStateException("本体重定向未指向生效项: " + codeById.get(entry.getKey()));
             }
             result.put(codeById.get(entry.getKey()), codeById.get(entry.getValue()));
         }

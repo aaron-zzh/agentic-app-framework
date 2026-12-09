@@ -619,7 +619,17 @@ public abstract class BaseCrudService<E extends BaseEntity, V, C, U, P extends P
      * #optionSearchFields()} 或 {@link #displayName(BaseEntity)} 调整搜索与展示，但不能绕过引用权限。
      */
     public List<ResourceRefDTO> options(String keyword, Integer limit) {
-        var decision = enforce(CrudOperation.OPTIONS);
+        return optionsWithAccess(keyword, limit, AccessMode.DEFAULT);
+    }
+
+    /**
+     * 以指定访问模式返回选择器选项。
+     *
+     * <p>用于只开放维护模式读取的资源（如管理后台专用资源）。<b>必须显式传入 {@link AccessMode}</b>，仍执行该模式的统一安全校验和租户范围。
+     */
+    protected final List<ResourceRefDTO> optionsWithAccess(
+            String keyword, Integer limit, AccessMode accessMode) {
+        var decision = enforce(CrudOperation.OPTIONS, accessMode);
         var safeLimit = limit == null ? 20 : Math.max(1, Math.min(limit, 100));
         var page =
                 getRepository()
@@ -627,9 +637,7 @@ public abstract class BaseCrudService<E extends BaseEntity, V, C, U, P extends P
                                 Specification.allOf(
                                         decision.scopeSpecification(), buildOptionSpec(keyword)),
                                 PageRequest.of(0, safeLimit, defaultSort()));
-        return page.getContent().stream()
-                .map(this::toOption)
-                .toList();
+        return page.getContent().stream().map(this::toOption).toList();
     }
 
     /** 把实体转为选择器选项；子类可覆写以附加可选字段（如 stableId），不得放宽可见范围。 */

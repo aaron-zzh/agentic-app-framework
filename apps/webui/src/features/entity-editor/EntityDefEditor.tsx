@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { ViewEngine } from "@/features/entity-engine/components/ViewEngine"
 import type { EntityDef, EntityDefConfig } from "@/features/entity-engine/types"
+import "@/lib/monaco/configure-monaco"
 
 import { entityDefJsonSchema } from "./entity-def-schema"
 

@@ -106,7 +106,8 @@ public class AssetModelCrudConfiguration {
                     new CrudQueryDefinition<>(
                             CrudFilterSchema.of(
                                     CrudFilterField.text("name"),
-                                    CrudFilterField.enumValues("format", names(AssetModelFormat.values())),
+                                    CrudFilterField.enumValues(
+                                            "format", names(AssetModelFormat.values())),
                                     CrudFilterField.enumValues(
                                             "parseStatus", names(AssetParseStatus.values())),
                                     parentIdFilter(),

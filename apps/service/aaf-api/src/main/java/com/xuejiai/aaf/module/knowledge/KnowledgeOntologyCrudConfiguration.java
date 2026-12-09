@@ -5,7 +5,9 @@ import org.springframework.context.annotation.Configuration;
 
 import com.xuejiai.aaf.framework.crud.resource.CrudResourceDefinitionProvider;
 import com.xuejiai.aaf.framework.crud.resource.CrudResourceDefinitions;
+import com.xuejiai.aaf.module.knowledge.controller.KnowledgeEntityRowController;
 import com.xuejiai.aaf.module.knowledge.controller.KnowledgeEntityTypeController;
+import com.xuejiai.aaf.module.knowledge.controller.KnowledgeFactRowController;
 import com.xuejiai.aaf.module.knowledge.controller.KnowledgeOntologyBackfillController;
 import com.xuejiai.aaf.module.knowledge.controller.KnowledgeOntologyCandidateController;
 import com.xuejiai.aaf.module.knowledge.controller.KnowledgeOntologyProposalController;
@@ -50,5 +52,17 @@ public class KnowledgeOntologyCrudConfiguration {
     CrudResourceDefinitionProvider<?> knowledgeOntologyBackfillResource() {
         return CrudResourceDefinitions.bindCrud(
                 KnowledgeOntologyResources.BACKFILL, KnowledgeOntologyBackfillController.class);
+    }
+
+    @Bean
+    CrudResourceDefinitionProvider<?> knowledgeEntityResource() {
+        return CrudResourceDefinitions.bindCrud(
+                KnowledgeOntologyResources.ENTITY, KnowledgeEntityRowController.class);
+    }
+
+    @Bean
+    CrudResourceDefinitionProvider<?> knowledgeFactResource() {
+        return CrudResourceDefinitions.bindCrud(
+                KnowledgeOntologyResources.FACT, KnowledgeFactRowController.class);
     }
 }

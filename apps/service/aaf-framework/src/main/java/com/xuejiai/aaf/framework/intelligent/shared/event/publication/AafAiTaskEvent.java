@@ -93,6 +93,9 @@ public record AafAiTaskEvent(
                 Set.of("roleName", "toRoleName", "reason");
         private static final Set<String> USER_TEXT_KEYS = Set.of("feedback");
         private static final Set<String> LIVE_PREVIEW_TEXT_KEYS = Set.of("contentDelta");
+        /** 工具声明的客户端指令（紧凑 JSON），由工具从受控数据生成，单行且限长。 */
+        private static final Set<String> CLIENT_COMMAND_KEYS = Set.of("clientCommand");
+        private static final int MAX_CLIENT_COMMAND_LENGTH = 4096;
         private static final Set<String> ALLOWED_KEYS =
                 Set.of(
                         "summaryCode",
@@ -106,6 +109,7 @@ public record AafAiTaskEvent(
                         "previewKind",
                         "contentDelta",
                         "contentPreviewCompleted",
+                        "clientCommand",
                         "modelId",
                         "inputTokens",
                         "outputTokens",
@@ -185,6 +189,14 @@ public record AafAiTaskEvent(
                     return text;
                 }
                 if (LIVE_PREVIEW_TEXT_KEYS.contains(key)) {
+                    return text;
+                }
+                if (CLIENT_COMMAND_KEYS.contains(key)) {
+                    if (text.isBlank()
+                            || text.length() > MAX_CLIENT_COMMAND_LENGTH
+                            || text.contains("\n")) {
+                        throw new IllegalArgumentException("公共事件 data 客户端指令不安全: " + key);
+                    }
                     return text;
                 }
                 if (text.length() > MAX_TEXT_LENGTH

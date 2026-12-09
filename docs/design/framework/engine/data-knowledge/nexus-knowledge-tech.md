@@ -856,8 +856,8 @@ score(candidate) = baseWeight(candidate.baseId)
 | 脚本 | 内容 |
 |------|------|
 | `db/migration/v20__knowledge_schema.sql` | 新增 11 张本体表（本体行、版本、实体类型、关系类型、关系约束、同义词、候选、候选支持、本体向量、提案、回填），放在 `ai_knowledge_entity` 之前；`ai_knowledge_ingest_run`、`ai_knowledge_entity`、`ai_knowledge_fact`、`ai_knowledge_fact_evidence` 改列与约束；触发器 `init_ai_knowledge_ontology_v20()` 写 12 个默认类型与版本 1 快照（不写关系类型与向量）；关系类型的对称列名为 `is_symmetric`（`symmetric` 是保留字） |
-| 同上（后台资源列） | 版本、实体类型、关系类型、候选、提案、回填六表补 `row_id BIGINT` 自增主键与 BaseEntity 列；UUID 列保持名为 `id`，改为 `UNIQUE`，仍是业务键与全部复合外键目标；`org_id` / `workspace_id` 由触发器与 INSERT 从所属知识库取值，`trg_ai_knowledge_base_ontology_tenant_v20` 在知识库租户列变更时同步 |
-| `db/seed/v12__init_seed_data.sql` | 抽取 user 模板增加 `{ontology}` 占位与"数据非指令"声明；新增 `aaf.knowledge.ontology-normalization.system/user`；"管理"分组追加六个本体菜单 |
+| 同上（后台资源列） | 版本、实体类型、关系类型、候选、提案、回填六表按项目惯例以 `id BIGINT` 自增为主键，补 BaseEntity 列；UUID 业务键为 `stable_id`（`UNIQUE`），是全部复合外键 `(stable_id, knowledge_base_id)` 的目标；`org_id` / `workspace_id` 由触发器与 INSERT 从所属知识库取值，`trg_ai_knowledge_base_ontology_tenant_v20` 在知识库租户列变更时同步 |
+| `db/seed/v12__init_seed_data.sql` | 抽取 user 模板增加 `{ontology}` 占位与"数据非指令"声明；新增 `aaf.knowledge.ontology-normalization.system/user`；"知识库"分组追加知识库运维与六个本体菜单（管理员可见） |
 | `db/seed/view/v108__knowledge_entity_def.sql` | 追加六个本体 EntityDef（slug `knowledge-ontology-version`、`knowledge-entity-type`、`knowledge-relation-type`、`knowledge-ontology-candidate`、`knowledge-ontology-proposal`、`knowledge-ontology-backfill`） |
 
 种子直插的知识库（v21 平台向导、v402 养老值班，以及 AAF-130 在 v21 新增的知识库）由触发器自动得到版本 1。已入库数据的 `entity_key`、`fact_key` 前缀由 `v1` 升为 `v2`，开发环境需重建库并重新入库。

@@ -69,12 +69,10 @@ public final class FactRelationNormalizer {
         var subject = swapped ? objectTypeCode : subjectTypeCode;
         var object = swapped ? subjectTypeCode : objectTypeCode;
         if (!allowed(snapshot, relation.subjectTypeCodes(), subject)) {
-            return new Outcome.Rejected(
-                    "主体类型 " + subject + " 不满足关系 " + relation.code() + " 的约束");
+            return new Outcome.Rejected("主体类型 " + subject + " 不满足关系 " + relation.code() + " 的约束");
         }
         if (!allowed(snapshot, relation.objectTypeCodes(), object)) {
-            return new Outcome.Rejected(
-                    "客体类型 " + object + " 不满足关系 " + relation.code() + " 的约束");
+            return new Outcome.Rejected("客体类型 " + object + " 不满足关系 " + relation.code() + " 的约束");
         }
         return new Outcome.Accepted(swapped);
     }

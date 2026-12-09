@@ -30,8 +30,8 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 文档级批量实体消歧器。
  *
- * <p>流程：同一文档内按「实体类型 ID + 规范化名称」去重 → 同类型精确别名命中直接复用 → 其余 mention 一次批量向量化 → 按向量距离分档（无候选新建、 高相似同类型自动关联）→
- * 仅中间区间分批交给大模型判定。
+ * <p>流程：同一文档内按「实体类型 ID + 规范化名称」去重 → 同类型精确别名命中直接复用 → 其余 mention 一次批量向量化 → 按向量距离分档（无候选新建、
+ * 高相似同类型自动关联）→ 仅中间区间分批交给大模型判定。
  *
  * <p>确定性决策按顺序即时落库，后续 mention 可召回前面新建的实体；同一批大模型判定的 mention 之间互不可见。
  *
@@ -413,7 +413,8 @@ public class IncrementalEntityResolver {
     }
 
     /** 确定性提及精确命中多个实体时取创建最早者（{@code findExactEntities} 已按创建时间排序）并告警，不报错。 */
-    private static UUID earliest(RunContext run, EntityMention mention, List<EntityCandidate> exact) {
+    private static UUID earliest(
+            RunContext run, EntityMention mention, List<EntityCandidate> exact) {
         if (exact.size() > 1) {
             log.warn(
                     "[KnowledgeResolution] 确定性提及精确命中多个实体，取创建最早者: runId={}, mention={}, type={}, count={}, entityId={}",

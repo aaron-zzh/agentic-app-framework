@@ -398,3 +398,113 @@ SET config = EXCLUDED.config,
     builtin = EXCLUDED.builtin,
     enabled = EXCLUDED.enabled,
     update_time = CURRENT_TIMESTAMP;
+
+-- ============================================================
+-- 知识库实体与事实只读列表（AAF-122 增量）：资源映射 v20 只读视图，主键为行号 row_no，stable_id 为业务 UUID。
+-- 实体排除已合并实体；事实只含存在有效断言的当前事实。无表单编辑、无动作。
+-- 实体类型、关系类型关系字段只用于筛选（hidden），列表展示名称列。
+-- ============================================================
+
+INSERT INTO sys_entity_def (slug, config, builtin, enabled)
+VALUES (
+    'knowledge-entity',
+    $json$
+    {
+      "kind": "code",
+      "resource": "knowledge.knowledge-entity",
+      "accessMode": "admin-maintenance",
+      "label": "实体",
+      "labelPlural": "实体",
+      "icon": "box",
+      "group": "knowledge",
+      "groupLabel": "知识库",
+      "description": "抽取生成的知识库实体（已合并实体不列出）；实体由入库与本体回填维护，后台只读",
+      "access": {"read": true, "create": false, "update": false, "delete": false},
+      "fields": [
+        {"type":"relationship","name":"knowledgeBase","label":"知识库","relationTo":"knowledge.knowledge-base","writeKey":"knowledgeBaseId","readOnly":true},
+        {"type":"text","name":"canonicalName","label":"名称","readOnly":true},
+        {"type":"relationship","name":"entityTypeId","label":"实体类型","relationTo":"knowledge.knowledge-entity-type","readOnly":true,"hidden":true,"dependsOn":{"field":"knowledgeBaseId","param":"knowledgeBaseId"}},
+        {"type":"text","name":"entityTypeName","label":"实体类型","readOnly":true},
+        {"type":"text","name":"entityTypeCode","label":"类型编码","readOnly":true},
+        {"type":"textarea","name":"description","label":"描述","readOnly":true,"rows":3},
+        {"type":"select","name":"reviewStatus","label":"复核状态","readOnly":true,
+          "options":[{"label":"已确认","value":"RESOLVED"},{"label":"待复核","value":"REVIEW"}]},
+        {"type":"text","name":"stableId","label":"实体 ID","readOnly":true},
+        {"type":"date","name":"createTime","label":"创建时间","readOnly":true,"includeTime":true},
+        {"type":"date","name":"updateTime","label":"更新时间","readOnly":true,"includeTime":true}
+      ],
+      "listView": {
+        "columns": ["knowledgeBase","canonicalName","entityTypeName","entityTypeCode","reviewStatus","updateTime"],
+        "defaultSort": "id:desc",
+        "searchableFields": ["canonicalName","entityTypeName","entityTypeCode"],
+        "filterableFields": ["canonicalName","reviewStatus"],
+        "filterFields": ["knowledgeBase","entityTypeId","reviewStatus"],
+        "serverPagination": true
+      }
+    }
+    $json$::jsonb,
+    TRUE,
+    TRUE
+)
+ON CONFLICT (slug) WHERE deleted = FALSE DO UPDATE
+SET config = EXCLUDED.config,
+    builtin = EXCLUDED.builtin,
+    enabled = EXCLUDED.enabled,
+    update_time = CURRENT_TIMESTAMP;
+INSERT INTO sys_entity_def (slug, config, builtin, enabled)
+VALUES (
+    'knowledge-fact',
+    $json$
+    {
+      "kind": "code",
+      "resource": "knowledge.knowledge-fact",
+      "accessMode": "admin-maintenance",
+      "label": "事实",
+      "labelPlural": "事实",
+      "icon": "git-branch",
+      "group": "knowledge",
+      "groupLabel": "知识库",
+      "description": "知识库事实（含已失效事实，状态=当前有效即存在有效断言）；已归类事实引用关系类型并投影图谱，未归类事实待候选生效后回填",
+      "access": {"read": true, "create": false, "update": false, "delete": false},
+      "fields": [
+        {"type":"relationship","name":"knowledgeBase","label":"知识库","relationTo":"knowledge.knowledge-base","writeKey":"knowledgeBaseId","readOnly":true},
+        {"type":"text","name":"subjectName","label":"主体","readOnly":true},
+        {"type":"relationship","name":"subjectTypeId","label":"主体类型","relationTo":"knowledge.knowledge-entity-type","readOnly":true,"hidden":true,"dependsOn":{"field":"knowledgeBaseId","param":"knowledgeBaseId"}},
+        {"type":"text","name":"subjectTypeName","label":"主体类型","readOnly":true},
+        {"type":"relationship","name":"relationTypeId","label":"关系类型","relationTo":"knowledge.knowledge-relation-type","readOnly":true,"hidden":true,"dependsOn":{"field":"knowledgeBaseId","param":"knowledgeBaseId"}},
+        {"type":"text","name":"relationName","label":"关系","readOnly":true},
+        {"type":"text","name":"relationCode","label":"关系编码","readOnly":true},
+        {"type":"text","name":"predicateText","label":"谓词","readOnly":true},
+        {"type":"select","name":"classification","label":"分类","readOnly":true,
+          "options":[{"label":"已归类","value":"CLASSIFIED"},{"label":"未归类","value":"UNCLASSIFIED"}]},
+        {"type":"select","name":"objectKind","label":"客体类别","readOnly":true,
+          "options":[{"label":"实体","value":"ENTITY"},{"label":"字面值","value":"LITERAL"}]},
+        {"type":"text","name":"objectDisplay","label":"客体","readOnly":true},
+        {"type":"text","name":"objectTypeName","label":"客体类型","readOnly":true},
+        {"type":"number","name":"confidence","label":"置信度","readOnly":true},
+        {"type":"select","name":"isCurrent","label":"状态","readOnly":true,
+          "options":[{"label":"当前有效","value":"true"},{"label":"已失效","value":"false"}]},
+        {"type":"text","name":"stableId","label":"事实 ID","readOnly":true},
+        {"type":"date","name":"createTime","label":"创建时间","readOnly":true,"includeTime":true}
+      ],
+      "listView": {
+        "columns": ["knowledgeBase","subjectName","relationName","predicateText","objectDisplay","classification","isCurrent","confidence","createTime"],
+        "defaultSort": "id:desc",
+        "searchableFields": ["subjectName","predicateText","objectDisplay","relationName"],
+        "filterableFields": ["predicateText","classification","objectKind","isCurrent"],
+        "filterFields": ["knowledgeBase","relationTypeId","subjectTypeId","classification","isCurrent"],
+        "quickFilters": [
+          {"label":"当前有效","conditions":[{"field":"isCurrent","operator":"eq","values":["true"]}],"defaultActive":true}
+        ],
+        "serverPagination": true
+      }
+    }
+    $json$::jsonb,
+    TRUE,
+    TRUE
+)
+ON CONFLICT (slug) WHERE deleted = FALSE DO UPDATE
+SET config = EXCLUDED.config,
+    builtin = EXCLUDED.builtin,
+    enabled = EXCLUDED.enabled,
+    update_time = CURRENT_TIMESTAMP;

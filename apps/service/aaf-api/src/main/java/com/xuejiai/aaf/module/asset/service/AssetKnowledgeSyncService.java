@@ -101,8 +101,7 @@ public class AssetKnowledgeSyncService {
     }
 
     /**
-     * 资产更新后的同步：改名 → rename；目标集合差集 → 新增 ensure、移除 revoke；内容变化 → 保留的绑定中可写的以新修订 ensure，
-     * 不可写的标记过期（D13）。
+     * 资产更新后的同步：改名 → rename；目标集合差集 → 新增 ensure、移除 revoke；内容变化 → 保留的绑定中可写的以新修订 ensure， 不可写的标记过期（D13）。
      *
      * @param knowledgeBaseIds 完整目标集合；null 表示不改绑定
      * @param contentChanged 本次派生修订号已加一
@@ -126,7 +125,11 @@ public class AssetKnowledgeSyncService {
             var targets = distinct(knowledgeBaseIds);
             for (var knowledgeBaseId : bound) {
                 if (!targets.contains(knowledgeBaseId)) {
-                    revoke(knowledgeBaseId, assetRef, REASON_UNBIND, ASSET_MODEL_DERIVED_IN_PROGRESS);
+                    revoke(
+                            knowledgeBaseId,
+                            assetRef,
+                            REASON_UNBIND,
+                            ASSET_MODEL_DERIVED_IN_PROGRESS);
                     retained.remove(knowledgeBaseId);
                 }
             }
@@ -235,7 +238,8 @@ public class AssetKnowledgeSyncService {
     // ==================== 内部 ====================
 
     /** 对可写知识库以资产当前修订 ensure；返回因无写权限跳过的知识库 ID。 */
-    private Set<Long> reingest(AssetModel asset, Collection<Long> knowledgeBaseIds, ErrorCode inProgress) {
+    private Set<Long> reingest(
+            AssetModel asset, Collection<Long> knowledgeBaseIds, ErrorCode inProgress) {
         if (knowledgeBaseIds.isEmpty()) {
             return Set.of();
         }
@@ -326,11 +330,7 @@ public class AssetKnowledgeSyncService {
                         .distinct()
                         .collect(Collectors.joining("、"));
         var subject = parentName == null ? "" : "父模型「" + parentName + "」在";
-        return List.of(
-                subject
-                        + "知识库"
-                        + names
-                        + "中内容过期：你对这些知识库没有写权限，内容未更新；需由有写权限的用户重新同步");
+        return List.of(subject + "知识库" + names + "中内容过期：你对这些知识库没有写权限，内容未更新；需由有写权限的用户重新同步");
     }
 
     private static String notParsedWarning() {

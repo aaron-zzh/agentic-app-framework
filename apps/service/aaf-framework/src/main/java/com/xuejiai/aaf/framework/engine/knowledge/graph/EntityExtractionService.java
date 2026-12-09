@@ -124,8 +124,8 @@ public class EntityExtractionService {
     /**
      * 把结构化导入器确定性生成的三元组构造为单个焦点块的可持久化结果，校验与 LLM 抽取共用 {@link #validateAndPrepare}。
      *
-     * <p>三元组应归属于 evidenceQuote 所在的焦点块（由调用方按证据定位分块）；关系须为快照中的生效编码，禁止 {@code __CANDIDATE__} 与候选引用。
-     * 与 LLM 抽取逐条丢弃不同，任一三元组不合法即整批失败，保证写入事实数与导入器产出数一致；单批不超过单块事实上限，超出时由调用方分批调用。
+     * <p>三元组应归属于 evidenceQuote 所在的焦点块（由调用方按证据定位分块）；关系须为快照中的生效编码，禁止 {@code __CANDIDATE__} 与候选引用。 与
+     * LLM 抽取逐条丢弃不同，任一三元组不合法即整批失败，保证写入事实数与导入器产出数一致；单批不超过单块事实上限，超出时由调用方分批调用。
      *
      * @throws NonRetryableTaskException 任一三元组不合法或超出单块事实上限
      */
@@ -146,8 +146,8 @@ public class EntityExtractionService {
     /**
      * 对整篇文档的事实做候选归一、批量实体消歧与关系规范化后写入。
      *
-     * <p>顺序：只对 LLM 来源块的候选调用归一 → 按归一结果改写类型与关系引用 → 方向规范化与类型约束校验（只依赖类型，先于消歧执行，被拒事实不产生实体）→
-     * 批量实体消歧 → 对称排序 → 写入事实、断言与候选支持行。消歧失败或约束不满足的事实被丢弃，同块其他事实不受影响。
+     * <p>顺序：只对 LLM 来源块的候选调用归一 → 按归一结果改写类型与关系引用 → 方向规范化与类型约束校验（只依赖类型，先于消歧执行，被拒事实不产生实体）→ 批量实体消歧 →
+     * 对称排序 → 写入事实、断言与候选支持行。消歧失败或约束不满足的事实被丢弃，同块其他事实不受影响。
      *
      * @return 写入的事实数（被丢弃的不计入）
      */
@@ -309,11 +309,7 @@ public class EntityExtractionService {
         }
         var swapped = ((FactRelationNormalizer.Outcome.Accepted) outcome).swapped();
         var subjectMention =
-                mention(
-                        triple.subject(),
-                        subjectType,
-                        triple.subjectDescription(),
-                        chunk.origin());
+                mention(triple.subject(), subjectType, triple.subjectDescription(), chunk.origin());
         var objectMention =
                 literal
                         ? null
@@ -406,7 +402,12 @@ public class EntityExtractionService {
     private static EntityMention mention(
             String name, TypeRef type, String description, ExtractionOrigin origin) {
         return new EntityMention(
-                name, type.type().id(), type.type().code(), description, type.candidateId(), origin);
+                name,
+                type.type().id(),
+                type.type().code(),
+                description,
+                type.candidateId(),
+                origin);
     }
 
     private static void addIfPresent(Set<UUID> target, UUID value) {
@@ -431,9 +432,7 @@ public class EntityExtractionService {
             UUID relationCandidateId,
             Set<UUID> supportCandidateIds) {}
 
-    /**
-     * 校验并定位一个焦点块的事实与候选。LLM 来源逐条丢弃无效项；确定性来源不允许候选，任一事实无效即整批失败。
-     */
+    /** 校验并定位一个焦点块的事实与候选。LLM 来源逐条丢弃无效项；确定性来源不允许候选，任一事实无效即整批失败。 */
     private ChunkFacts validateAndPrepare(
             RunContext run,
             ExtractionContract contract,
@@ -503,7 +502,8 @@ public class EntityExtractionService {
     /** 确定性三元组只能使用生效编码，不得引用本体候选。 */
     private void rejectCandidateReferences(ExtractedTriple triple, int index) {
         if (ExtractionContract.RELATION_CANDIDATE.equals(triple.relation())) {
-            throw invalidItem(index, "确定性三元组的 relation 不能为 " + ExtractionContract.RELATION_CANDIDATE);
+            throw invalidItem(
+                    index, "确定性三元组的 relation 不能为 " + ExtractionContract.RELATION_CANDIDATE);
         }
         for (var reference :
                 new String[] {

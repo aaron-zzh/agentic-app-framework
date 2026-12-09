@@ -1683,7 +1683,9 @@ items (title, path, icon, sort_order) AS (
     ('本体候选',     '/module/knowledge-ontology-candidate', 'sprout',             2),
     ('本体变更提案', '/module/knowledge-ontology-proposal',  'git-pull-request',   3),
     ('本体版本',     '/module/knowledge-ontology-version',   'history',            4),
-    ('本体回填',     '/module/knowledge-ontology-backfill',  'refresh-cw',         5)
+    ('本体回填',     '/module/knowledge-ontology-backfill',  'refresh-cw',         5),
+    ('实体',         '/module/knowledge-entity',             'box',                6),
+    ('事实',         '/module/knowledge-fact',               'git-branch',         7)
 )
 INSERT INTO sys_menu (parent_id, title, path, icon, sort_order, menu_type, visible)
 SELECT o.id, i.title, i.path, i.icon, i.sort_order, 'MENU', true

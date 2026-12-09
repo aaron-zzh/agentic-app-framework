@@ -17,7 +17,9 @@ import lombok.RequiredArgsConstructor;
 @RestController
 @RequestMapping("/api/knowledge/ontology-versions")
 @RequiredArgsConstructor
-public class KnowledgeOntologyVersionController extends BaseCrudController<KnowledgeOntologyVersion, KnowledgeOntologyVersionVO, Void, Void, PageParam> {
+public class KnowledgeOntologyVersionController
+        extends BaseCrudController<
+                KnowledgeOntologyVersion, KnowledgeOntologyVersionVO, Void, Void, PageParam> {
 
     private final KnowledgeOntologyVersionService service;
 

@@ -17,6 +17,7 @@ CREATE TABLE asset_model (
     name             VARCHAR(200) NOT NULL,
     description      VARCHAR(2000),
     tags             JSONB NOT NULL DEFAULT '[]'::jsonb,
+    display_names    JSONB NOT NULL DEFAULT '{}'::jsonb,
     file_id          BIGINT NOT NULL,
     file_path        VARCHAR(1000) NOT NULL,
     file_name        VARCHAR(255) NOT NULL,
@@ -45,6 +46,7 @@ CREATE TABLE asset_model (
     CONSTRAINT ck_asset_model_parse_status_v600 CHECK (parse_status IN ('PARSED', 'FAILED')),
     CONSTRAINT ck_asset_model_revision_v600 CHECK (derived_revision >= 1),
     CONSTRAINT ck_asset_model_tags_v600 CHECK (jsonb_typeof(tags) = 'array'),
+    CONSTRAINT ck_asset_model_display_names_v600 CHECK (jsonb_typeof(display_names) = 'object'),
     CONSTRAINT uk_asset_model_id_workspace_v600 UNIQUE (id, workspace_id),
     CONSTRAINT fk_asset_model_parent_v600 FOREIGN KEY (parent_id, workspace_id)
         REFERENCES asset_model (id, workspace_id) ON DELETE RESTRICT,
@@ -56,12 +58,13 @@ COMMENT ON TABLE asset_model IS '3D 模型资产：模型文件、元信息与�
 COMMENT ON COLUMN asset_model.stable_id IS '稳定标识；派生文档来源键 asset-model:{stable_id}:r{修订号} 与事实证据属性 assetId 使用';
 COMMENT ON COLUMN asset_model.version IS '乐观锁版本；事务外解析后写入前校验，防止并发覆盖';
 COMMENT ON COLUMN asset_model.workspace_id IS '所属工作区；资源为 WORKSPACE_REQUIRED，由 BaseCrud 创建流程写入，复合外键依赖其非空';
+COMMENT ON COLUMN asset_model.display_names IS '动画与表情中文显示名，结构 {"animations":{"Wave":"挥手"},"expressions":{"Angry":"生气"}}，键为解析得到的原名；解析时按内置词表补齐、移除新文件中不存在的键，管理员填写的保留；修改属于内容变化，修订号加一';
 COMMENT ON COLUMN asset_model.file_id IS '系统文件 ID，经 FileStoragePort.retain 以 asset_model/file 引用持有';
 COMMENT ON COLUMN asset_model.file_name IS '上传时的原文件名；传给 GltfImporter 作为模型名缺省来源';
 COMMENT ON COLUMN asset_model.content_hash IS '文件内容 SHA-256；替换文件时判断内容是否变化';
 COMMENT ON COLUMN asset_model.profile IS '解析概要，结构同 ModelAssetProfile；从未解析成功时为空';
 COMMENT ON COLUMN asset_model.parse_status IS 'PARSED 或 FAILED；解析在请求内、写库前完成，没有对外可见的中间状态';
-COMMENT ON COLUMN asset_model.derived_revision IS '派生内容修订号；描述、文件内容、组成（子模型增删改挂、子模型模型名或挂载节点变化）、重新解析或重新同步时加一，派生文档来源键带此号';
+COMMENT ON COLUMN asset_model.derived_revision IS '派生内容修订号；描述、动画/表情显示名、文件内容、组成（子模型增删改挂、子模型模型名或挂载节点变化）、重新解析或重新同步时加一，派生文档来源键带此号';
 COMMENT ON COLUMN asset_model.thumbnail_path IS '缩略图路径，本期不生成，预留';
 COMMENT ON COLUMN asset_model.parent_id IS '父模型 ID，同工作区（复合外键保证）；为空表示完整模型；循环由应用层在层级锁内检查';
 COMMENT ON COLUMN asset_model.mount_node IS '子模型在父模型中的挂载节点名，取值须属于保存时父模型的 node_names；父模型换文件后可能失效，读时标记';

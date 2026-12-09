@@ -3,15 +3,22 @@
   "projectType": "application",
   "sourceRoot": "apps/webui/src",
   "targets": {
+    "copy-monaco": {
+      "command": "node scripts/copy-monaco.mjs",
+      "options": { "cwd": "apps/webui" },
+      "cache": false
+    },
     "build": {
       "command": "next build",
       "options": { "cwd": "apps/webui" },
+      "dependsOn": ["copy-monaco"],
       "inputs": ["{projectRoot}/src/**/*", "{projectRoot}/next.config.ts", "{projectRoot}/tsconfig.json", "{projectRoot}/postcss.config.mjs"],
       "outputs": ["{projectRoot}/.next"]
     },
     "dev": {
       "command": "next dev --turbopack",
       "options": { "cwd": "apps/webui" },
+      "dependsOn": ["copy-monaco"],
       "continuous": true
     },
     "start": {

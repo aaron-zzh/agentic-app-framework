@@ -30,8 +30,9 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 本体回填：把实例层收敛到当前项表状态（design"回填"a-k），是当前状态的纯函数，重复执行结果不变（AC-16）。
  *
- * <p>一次回填为一个事务：先锁本体行，再锁回填行，按步骤改写实体与事实，写投影 outbox 并推进水位，最后置回填为 SUCCEEDED、APPROVED 提案为 APPLIED。PostgreSQL
- * 检索在提交前读到完整旧状态、提交后整体切换；Neo4j 图通道在 outbox 追平前按投影就绪判断降级。失败时事务回滚，另起事务把回填置为 FAILED 并记录错误，异常继续抛出由任务队列重试。
+ * <p>一次回填为一个事务：先锁本体行，再锁回填行，按步骤改写实体与事实，写投影 outbox 并推进水位，最后置回填为 SUCCEEDED、APPROVED 提案为
+ * APPLIED。PostgreSQL 检索在提交前读到完整旧状态、提交后整体切换；Neo4j 图通道在 outbox 追平前按投影就绪判断降级。失败时事务回滚，另起事务把回填置为 FAILED
+ * 并记录错误，异常继续抛出由任务队列重试。
  */
 @Slf4j
 @Service
@@ -60,7 +61,11 @@ public class OntologyBackfillService {
 
     /** 执行结果；回填此前已成功时 skipped 为 true，affected 为空。 */
     public record BackfillResult(
-            UUID backfillId, String status, boolean skipped, Affected affected, int appliedProposals) {}
+            UUID backfillId,
+            String status,
+            boolean skipped,
+            Affected affected,
+            int appliedProposals) {}
 
     /** 执行一次回填；已 SUCCEEDED 的回填直接返回。 */
     public BackfillResult execute(UUID backfillId) {
@@ -195,7 +200,8 @@ public class OntologyBackfillService {
         changedFacts.addAll(
                 knowledgeStore.classifyCandidateFacts(
                         knowledgeBaseId,
-                        relationCandidateTargets(knowledgeBaseId, relationById, relationRedirects)));
+                        relationCandidateTargets(
+                                knowledgeBaseId, relationById, relationRedirects)));
 
         // g：不满足当前约束的已归类事实降为未归类
         var declassified =
@@ -276,7 +282,8 @@ public class OntologyBackfillService {
 
     /**
      * 已终结关系候选的转正目标：目标沿重定向解析，已删除的跳过（事实保持未归类）。MAPPED 候选的写法若登记为目标关系的反向同义词（{@code inverse =
-     * TRUE}），转正时交换主客体（目标对称时不交换），与入库时 {@link FactRelationNormalizer} 的方向规则一致；PROMOTED 候选即目标本身的写法，不反向。
+     * TRUE}），转正时交换主客体（目标对称时不交换），与入库时 {@link FactRelationNormalizer} 的方向规则一致；PROMOTED
+     * 候选即目标本身的写法，不反向。
      */
     private List<RelationCandidateTarget> relationCandidateTargets(
             Long knowledgeBaseId,
@@ -299,7 +306,9 @@ public class OntologyBackfillService {
                                 && synonym.inverse()
                                 && target.equals(
                                         activeRelation(
-                                                synonym.targetId(), relationById, relationRedirects));
+                                                synonym.targetId(),
+                                                relationById,
+                                                relationRedirects));
             }
             var symmetric = relationById.get(target).symmetric();
             targets.add(

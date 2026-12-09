@@ -31,6 +31,7 @@ export type {
   NumberField,
   QuantityField,
   RecordReferenceField,
+  RelationshipDependsOn,
   RelationshipField,
   RichTextField,
   RowField,

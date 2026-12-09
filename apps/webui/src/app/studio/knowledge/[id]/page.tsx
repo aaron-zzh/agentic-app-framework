@@ -410,6 +410,10 @@ export default function KnowledgeDetailPage({ params }: { params: Promise<{ id: 
   // 派生文档 id 随修订变化：只预览列表当前返回的文档，列表刷新后旧 id 自动关闭预览
   const previewDocument = assets.find((asset) => asset.id === previewDocumentId) ?? null
   const previewProfile = previewDocument ? profileByDocumentId.get(previewDocument.id) : null
+  const previewDisplayNames = previewDocument
+    ? ((assetProfiles ?? []).find((item) => item.documentId === previewDocument.id)?.displayNames ??
+      null)
+    : null
 
   function startEdit() {
     setEditName(knowledgeBase?.name ?? "")
@@ -630,6 +634,7 @@ export default function KnowledgeDetailPage({ params }: { params: Promise<{ id: 
               knowledgeBaseId={id}
               document={previewDocument}
               drivenParts={previewProfile?.animationDrivenParts ?? null}
+              displayNames={previewDisplayNames}
               onOpenChange={(open) => {
                 if (!open) setPreviewDocumentId(null)
               }}

@@ -86,3 +86,6 @@ config/license.jwt
 **/license/tool/BootstrapLicenseTool.java
 
 /aaf-files
+
+# Monaco 本地加载文件（scripts/copy-monaco.mjs 生成）
+apps/webui/public/monaco/

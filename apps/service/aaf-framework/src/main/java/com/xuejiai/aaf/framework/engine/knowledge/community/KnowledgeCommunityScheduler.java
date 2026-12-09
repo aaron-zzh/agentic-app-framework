@@ -25,7 +25,8 @@ import lombok.extern.slf4j.Slf4j;
  * KnowledgeCommunityBuilder} 认领代际、计算与发布。
  *
  * <p>候选须满足防抖（标记满 {@code debounce}）、库内无待处理/处理中文档、无未完成图投影 outbox 且 NEO4J 投影已追平，避免在半张图上聚类。未取得租约返回
- * {@code SKIPPED_LEASE_HELD}；续租失败后 Builder 的 {@code requireCurrent} 守卫与 {@code lease_owner} 条件使后续写入失败，代际置 FAILED。
+ * {@code SKIPPED_LEASE_HELD}；续租失败后 Builder 的 {@code requireCurrent} 守卫与 {@code lease_owner}
+ * 条件使后续写入失败，代际置 FAILED。
  *
  * <p>写法参照 aaf-api 的 {@code KnowledgeDocumentExecutionLeaseService}，framework 不依赖该类。
  */
@@ -60,8 +61,7 @@ public class KnowledgeCommunityScheduler {
         for (var base : candidates) {
             try {
                 var result = run(base);
-                log.debug(
-                        "社区重算结束，knowledgeBaseId={}, outcome={}", base.id(), result.outcome());
+                log.debug("社区重算结束，knowledgeBaseId={}, outcome={}", base.id(), result.outcome());
             } catch (RuntimeException failure) {
                 log.warn(
                         "社区重算失败，保留待重算标记，knowledgeBaseId={}, 原因={}",

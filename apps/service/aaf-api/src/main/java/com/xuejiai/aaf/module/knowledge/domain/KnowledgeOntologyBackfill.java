@@ -23,7 +23,7 @@ import lombok.Setter;
 /**
  * 本体回填（后台只读视图）。
  *
- * <p>CRUD 主键为 {@code row_id}；UUID 列 {@code id} 映射为 {@link #stableId}，即回填任务载荷中的 backfillId。状态由回填服务经
+ * <p>CRUD 主键为 {@code id}；UUID 列 {@code stable_id} 映射为 {@link #stableId}，即回填任务载荷中的 backfillId。状态由回填服务经
  * JDBC 维护；手动重试经动作端点重新投递任务。
  */
 @Getter
@@ -31,7 +31,6 @@ import lombok.Setter;
 @Entity
 @Immutable
 @Table(name = "ai_knowledge_ontology_backfill")
-@AttributeOverride(name = "id", column = @Column(name = "row_id"))
 @AttributeOverride(
         name = "createTime",
         column = @Column(name = "created_at", insertable = false, updatable = false))
@@ -39,10 +38,10 @@ import lombok.Setter;
 @SQLDelete(
         sql =
                 "UPDATE ai_knowledge_ontology_backfill SET deleted = true, delete_time ="
-                        + " CURRENT_TIMESTAMP WHERE row_id = ?")
+                        + " CURRENT_TIMESTAMP WHERE id = ?")
 public class KnowledgeOntologyBackfill extends BaseEntity {
 
-    @Column(name = "id", nullable = false, insertable = false, updatable = false)
+    @Column(name = "stable_id", nullable = false, insertable = false, updatable = false)
     private UUID stableId;
 
     @CrudReference(
@@ -55,7 +54,7 @@ public class KnowledgeOntologyBackfill extends BaseEntity {
     private UUID targetVersionId;
 
     @Formula(
-            "(select v.version_no from ai_knowledge_ontology_version v where v.id = target_version_id)")
+            "(select v.version_no from ai_knowledge_ontology_version v where v.stable_id = target_version_id)")
     private Integer targetVersionNo;
 
     /** version:{no} 或 run:{runId}（代际追平） */

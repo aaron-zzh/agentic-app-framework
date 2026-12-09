@@ -36,8 +36,8 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 本体演进：发布提交后按知识库串行执行，聚合 OBSERVING 候选的实时计数，按阈值自动生效、过期或因容量 / 编码冲突阻止生效。
  *
- * <p>一次演进在一个事务内完成，先锁本体行；有新生效项时只生成一个 {@code CANDIDATE_PROMOTED} 版本，为带疑似目标的新项生成
- * SYSTEM 合并提案，并登记回填（{@code version:{no}}）、提交后投递回填任务。不调用模型，不写本体向量（异步任务没有付费人上下文，由下一次归一按需补齐）。
+ * <p>一次演进在一个事务内完成，先锁本体行；有新生效项时只生成一个 {@code CANDIDATE_PROMOTED} 版本，为带疑似目标的新项生成 SYSTEM
+ * 合并提案，并登记回填（{@code version:{no}}）、提交后投递回填任务。不调用模型，不写本体向量（异步任务没有付费人上下文，由下一次归一按需补齐）。
  * 自动生效只新增项，不改动已有项；关系类型生效时不加主客体约束，允许实体与字面量客体，不对称、无反向名称。
  */
 @Slf4j
@@ -300,9 +300,7 @@ public class OntologyEvolutionService {
         return new Promoted(candidate, itemId, code);
     }
 
-    /**
-     * 新实体类型的父类型：取候选建议的父类型并沿重定向链解析到生效项；受保护类型（OTHER）不能作父类型，深度超过上限时提升到允许深度内最近的祖先，均不满足时作为根类型。
-     */
+    /** 新实体类型的父类型：取候选建议的父类型并沿重定向链解析到生效项；受保护类型（OTHER）不能作父类型，深度超过上限时提升到允许深度内最近的祖先，均不满足时作为根类型。 */
     static EntityTypeRow placeParent(UUID parentTypeId, Map<UUID, EntityTypeRow> entityById) {
         var parent = activeEntity(parentTypeId, entityById);
         while (parent != null

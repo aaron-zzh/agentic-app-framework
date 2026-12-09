@@ -16,9 +16,13 @@
 
 import { createContext, useContext } from "react"
 
+import type { FieldDef } from "@/lib/types/entity"
+
 export interface EntityFormRuntime {
   /** 编辑中记录的 ID；新建时为 undefined */
   recordId?: string
+  /** 实体全部字段定义；关系字段 dependsOn 据此按 name 或 writeKey 解析依赖字段 */
+  fields: readonly FieldDef[]
   /** 登记字段上传是否进行中；存在进行中的上传时表单拒绝提交 */
   setUploadPending: (fieldName: string, pending: boolean) => void
 }

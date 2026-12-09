@@ -24,8 +24,8 @@ import lombok.RequiredArgsConstructor;
 /**
  * 社区表的 JdbcTemplate 读写。
  *
- * <p>代际内的所有写入都以 {@code generation.id = ? AND lease_owner = ? AND status = 'BUILDING'} 为条件（fencing）：租约已被他人取得或代际已被放弃时写入
- * 0 行，调用方据此中止并回滚。
+ * <p>代际内的所有写入都以 {@code generation.id = ? AND lease_owner = ? AND status = 'BUILDING'}
+ * 为条件（fencing）：租约已被他人取得或代际已被放弃时写入 0 行，调用方据此中止并回滚。
  */
 @Component
 @RequiredArgsConstructor
@@ -56,9 +56,7 @@ public class KnowledgeCommunityStore {
                 .findFirst();
     }
 
-    /**
-     * 待重算且可认领的知识库：已开启社区、标记满防抖时长、无待处理或处理中文档、无未完成图投影 outbox、NEO4J 投影已追平（非重建中且水位一致）。
-     */
+    /** 待重算且可认领的知识库：已开启社区、标记满防抖时长、无待处理或处理中文档、无未完成图投影 outbox、NEO4J 投影已追平（非重建中且水位一致）。 */
     public List<StaleBase> findStaleBases(Duration debounce, int limit) {
         return jdbcTemplate.query(
                 """
@@ -117,9 +115,7 @@ public class KnowledgeCommunityStore {
                 knowledgeBaseId);
     }
 
-    /**
-     * 当前有效的已归类实体事实及其证据，与 Neo4j 投影口径一致：证据属于文档当前生效代际、焦点分块启用、断言当前有效。
-     */
+    /** 当前有效的已归类实体事实及其证据，与 Neo4j 投影口径一致：证据属于文档当前生效代际、焦点分块启用、断言当前有效。 */
     public List<FactEvidence> currentFactEvidence(Long knowledgeBaseId) {
         return jdbcTemplate.query(
                 """
@@ -344,9 +340,7 @@ public class KnowledgeCommunityStore {
         }
     }
 
-    /**
-     * 发布后清理：删除 FAILED 代际与超出保留数的 SUPERSEDED 代际（级联删除映射），再删除不再被任何代际引用的摘要版本与社区身份（摘要向量随摘要级联删除）。
-     */
+    /** 发布后清理：删除 FAILED 代际与超出保留数的 SUPERSEDED 代际（级联删除映射），再删除不再被任何代际引用的摘要版本与社区身份（摘要向量随摘要级联删除）。 */
     public void cleanup(Long knowledgeBaseId, int retainedGenerations) {
         jdbcTemplate.update(
                 """
@@ -429,9 +423,7 @@ public class KnowledgeCommunityStore {
                 array(communityIds));
     }
 
-    /**
-     * 写入摘要版本并返回其 id；同一 (社区, 输入摘要, 提示词指纹) 已存在时返回已有版本。须在调用方事务内与结算一起执行；代际已失去租约时抛出异常回滚。
-     */
+    /** 写入摘要版本并返回其 id；同一 (社区, 输入摘要, 提示词指纹) 已存在时返回已有版本。须在调用方事务内与结算一起执行；代际已失去租约时抛出异常回滚。 */
     public long insertSummary(long generationId, long fencingToken, NewSummary summary) {
         var inserted =
                 jdbcTemplate.query(
@@ -555,7 +547,7 @@ public class KnowledgeCommunityStore {
                 SELECT e.id, e.canonical_name, t.display_name, e.description
                 FROM ai_knowledge_entity e
                 LEFT JOIN ai_knowledge_entity_type t
-                  ON t.id = e.entity_type_id AND t.knowledge_base_id = e.knowledge_base_id
+                  ON t.stable_id = e.entity_type_id AND t.knowledge_base_id = e.knowledge_base_id
                 WHERE e.knowledge_base_id = ? AND e.id = ANY(CAST(? AS uuid[]))
                 """,
                 (RowCallbackHandler)
@@ -583,7 +575,7 @@ public class KnowledgeCommunityStore {
                 JOIN ai_knowledge_entity s ON s.id = f.subject_entity_id
                 JOIN ai_knowledge_entity o ON o.id = f.object_entity_id
                 LEFT JOIN ai_knowledge_relation_type r
-                  ON r.id = f.relation_type_id AND r.knowledge_base_id = f.knowledge_base_id
+                  ON r.stable_id = f.relation_type_id AND r.knowledge_base_id = f.knowledge_base_id
                 WHERE f.knowledge_base_id = ? AND f.fact_key = ANY(CAST(? AS varchar[]))
                 """,
                 (rs, rowNum) ->

@@ -3,8 +3,8 @@ level: Practice
 layer: Model
 purpose: AAF-133 3D 模型资产管理的技术设计：asset 模块与 asset_model 表、模型父子关系、知识库派生文档同步、AAF-131 知识库直存替换
 status: approved
-version: 0.3.0
-date: 2026-12-07
+version: 0.4.0
+date: 2026-12-08
 author: AI/architect
 review_status: D1～D14 已获人类批准（结论不变）；D15 方向 12-06 人类已确认；D16～D20 为 D15 的细化，待人类审核后开发父子关系部分
 tags:
@@ -21,6 +21,7 @@ related:
   - ../AAF-122/design.md
   - ../AAF-130/design.md
 changelog:
+  - 2026-12-08 v0.4.0 | 新增 D21 动画与表情中文显示名（人类已确认，本期不含部件与材质）：asset_model 增 display_names；解析时按内置词表补齐并对齐；创建/更新 DTO 收 displayNames、VO 返回；修改属于内容变化按 D14 重入库；GltfImporter 组成重载增显示名参数，ModelAssetProfile 增 expressionNames；EntityDef 表单增 displayNames 字段
   - 2026-12-07 v0.3.0 | 按 requirement v1.1.0 补模型父子关系：新增 D15（人类已确认）与细化决策 D16～D20；DDL 增 parent_id、mount_node、model_name、node_names 与同工作区复合外键；新增"模型父子关系"章节（层级校验与并发锁、挂载节点、组成章节与 CONTAINS_MODEL、组成变化重入库、删除约束、子模型列表）；GltfImporter 增组成重载并升 v2；接口、EntityDef、前端要点、同步清单与协调者事项相应更新；回答开放问题 11、12
   - 2026-12-07 v0.2.0 | 按 review.md 首轮评审修订：重入库改为"撤回旧派生文档 + 新建"，来源键带修订号（B1、D14）；派生接口限定已登记前缀并补权限，新增 D13 重入库计费主体（M1）；创建与替换共用文件校验并重读文件头（M2）；D7 标为需改写 AC-08/AC-14（M3）；解析移出事务（M4）；通用上传字段扩展 useFileUpload（M5）；m1～m9 全部处理
   - 2026-12-07 v0.1.0 | 初版：对照 12-07 代码编写；开放问题 1～10 给出推荐并补 D11、D12
@@ -120,6 +121,7 @@ CREATE TABLE asset_model (
     name             VARCHAR(200) NOT NULL,
     description      VARCHAR(2000),
     tags             JSONB NOT NULL DEFAULT '[]'::jsonb,
+    display_names    JSONB NOT NULL DEFAULT '{}'::jsonb,
     file_id          BIGINT NOT NULL,
     file_path        VARCHAR(1000) NOT NULL,
     file_name        VARCHAR(255) NOT NULL,
@@ -148,6 +150,7 @@ CREATE TABLE asset_model (
     CONSTRAINT ck_asset_model_parse_status_v600 CHECK (parse_status IN ('PARSED', 'FAILED')),
     CONSTRAINT ck_asset_model_revision_v600 CHECK (derived_revision >= 1),
     CONSTRAINT ck_asset_model_tags_v600 CHECK (jsonb_typeof(tags) = 'array'),
+    CONSTRAINT ck_asset_model_display_names_v600 CHECK (jsonb_typeof(display_names) = 'object'),
     CONSTRAINT uk_asset_model_id_workspace_v600 UNIQUE (id, workspace_id),
     CONSTRAINT fk_asset_model_parent_v600 FOREIGN KEY (parent_id, workspace_id)
         REFERENCES asset_model (id, workspace_id) ON DELETE RESTRICT,
@@ -182,6 +185,7 @@ CREATE INDEX idx_asset_model_parent_v600
 - 不加 `file_id` 外键：文件模块以 `retain/release` 管理引用，与现有业务表一致，developer 核对现有表是否有外键惯例后再定。
 - 不建资产与知识库的关系表（D1）：绑定即"该知识库中存在来源键以 `asset-model:{stable_id}:` 开头的派生文档"。
 - `tags` 用 JSONB 字符串数组，与 `profile` 同为 JSON 映射；不参与检索与过滤。
+- `display_names`（D21）：动画与表情中文显示名 `{"animations":{"Wave":"挥手"},"expressions":{"Angry":"生气"}}`，键为解析得到的原名，只存有显示名的原名；修改计入派生修订。
 - 父子关系列（D15～D17）：
   - `workspace_id` 在本表定为 `NOT NULL`（资源为 `WORKSPACE_REQUIRED`），使复合外键 `(parent_id, workspace_id)` 在数据库层保证父子同工作区；`parent_id` 为空时 MATCH SIMPLE 不检查。developer 核实 BaseEntity 在插入前已填 `workspace_id`。
   - `uk_asset_model_id_workspace_v600` 只为满足复合外键目标唯一性。外键 `ON DELETE RESTRICT` 只防硬删；软删父模型由应用层"有子模型禁止删除"守护（见"模型父子关系 · 删除约束"）。
@@ -359,20 +363,24 @@ public class GltfImporter implements DocumentImporter {
     /** 本体片段新增 CONTAINS_MODEL，按"解析算法、文本句式或本体片段变化时递增"规则升版。 */
     public static final String IMPORTER_VERSION = "gltf-importer/v2";
 
-    /** 原入口：等价于 importDocument(input, filename, List.of())。 */
+    /** 原入口：等价于 importDocument(input, filename, List.of(), null)。 */
     @Override
     public ImportResult importDocument(InputStream input, String filename) throws IOException;
 
     /**
-     * 带组成的导入：在常规章节之后写"组成：{模型名}"一节，并为每个不同名的子模型生成一条
+     * 带组成与显示名的导入：在常规章节之后写"组成：{模型名}"一节，并为每个不同名的子模型生成一条
      * ({模型名}, MODEL) -CONTAINS_MODEL[包含]-> ({子模型名}, MODEL) 确定性三元组。
      * 挂载节点不属于本模型当前部件或骨骼名时，省略该子模型的挂载说明行（D17）。
+     * displayNames 可空；有显示名的动画、表情按 D21 写入文本与实体描述。
      */
-    public ImportResult importDocument(InputStream input, String filename, List<ModelComponent> components)
-            throws IOException;
+    public ImportResult importDocument(InputStream input, String filename, List<ModelComponent> components,
+            ModelDisplayNames displayNames) throws IOException;
 
     /** 子模型引用：modelName 为子模型解析得到的模型名（MODEL 实体名）；mountNode 为本模型中的节点名，可空。 */
     public record ModelComponent(String modelName, String mountNode) {}
+
+    /** 动画与表情显示名（D21）：原名 → 中文名。 */
+    public record ModelDisplayNames(Map<String, String> animations, Map<String, String> expressions) {}
 }
 
 /** ModelStructure 增加 nodeNames：本模型部件与骨骼的唯一节点名（与实体名 {模型名}/{节点名} 的节点名部分一致）。 */
@@ -385,7 +393,7 @@ public record ModelStructure(
 ```
 
 - `DocumentImporter` 接口不变；组成重载只在 `GltfImporter` 上，资产模块直接依赖 `GltfImporter`（已有依赖）。
-- `ModelAssetProfile` 不变：节点名最多 2000 个，放进概要会随列表与预览接口下发，改为由 `ModelStructure.nodeNames` 交资产存到 `asset_model.node_names`，不对外返回。
+- `ModelAssetProfile` 不放节点名：节点名最多 2000 个，放进概要会随列表与预览接口下发，改为由 `ModelStructure.nodeNames` 交资产存到 `asset_model.node_names`，不对外返回。D21 起 `ModelAssetProfile` 末尾增 `expressionNames`（表情原名列表，供显示名校验与前端展示；动画原名即 `animationDrivenParts` 的键）。
 
 ### 资产 REST 接口（am/controller）
 
@@ -579,6 +587,7 @@ AssetModelFileService.resolveModelFile(fileId)（创建与替换共用）
 | 名称 | 更新 `name` | `rename(ref, name)`，系统执行、不重入库、记审计（D3、D6） |
 | 标签 | 更新 `tags` | 无（标签不进派生文本） |
 | 描述 | 更新 `description`，修订加一 | 可写绑定 `ensure(新修订)`：撤回旧文档并新建；不可写绑定保留旧文档，标记过期（D13） |
+| 动画/表情显示名（D21） | 更新 `display_names`，变化时修订加一 | 同"描述" |
 | 替换文件，`content_hash` 相同 | 不换文件、不解析 | 无（AC-12） |
 | 替换文件，内容不同 | 已在阶段一解析成功；retain 新文件、写新 profile，修订加一；`stable_id` 不变（AC-05） | 同"描述" |
 | 替换文件解析失败 | 拒绝本次替换（D11） | 无 |
@@ -604,7 +613,7 @@ AssetModelDerivedSource.load
   1. 从来源键解析 stable_id；OrgContext.runIgnoring 按 stable_id 查资产
   2. 资产不存在、已删除或非 PARSED → NonRetryableTaskException("资产不可用")
   3. openByKey(file_path) → 查询解析成功的直接子模型（忽略租户，按 model_name、id 排序）转 ModelComponent(model_name, mount_node)
-     → GltfImporter.importDocument(input, file_name, components)（无子模型时 components 为空，不写"组成"一节）
+     → GltfImporter.importDocument(input, file_name, components, display_names)（无子模型时 components 为空，不写"组成"一节；显示名见 D21）
   4. AssetDerivedContent.compose：
      - 章节 = 导入器章节（有子模型时含"组成"一节）+ "## 模型说明"（level 2，正文为描述；描述为空不加）
      - 三元组 attributes 追加 assetId = stable_id（D7）
@@ -773,6 +782,18 @@ new RelationTypeDecl(
 - 资产详情预览视图旁列出直接子模型：数据取 CRUD 列表 `parentId eq {id}`，每项显示名称、挂载节点（含失效标记）、解析状态；点击加载 `GET /api/asset/models/{childId}/file`，可返回父模型。
 - 不拼装子模型、不做树形列表、知识库侧预览不显示子模型列表（需求范围外）。
 
+## 动画与表情显示名（D21）
+
+> 12-08 人类已确认；本期只做动画与表情，不做部件与材质。
+
+- 存储：`asset_model.display_names`，资产值对象 `am/domain/AssetDisplayNames`；内置词表放常量类 `am/domain/AssetDisplayNameDefaults`，按原名大小写不敏感匹配，与前端 scene3d manifest 一致。
+- 词表：动画 Idle→待机、Walking/Walk→行走、Running/Run→奔跑、Dance→跳舞、Wave→挥手、Punch→出拳、ThumbsUp→点赞、Yes→点头、No→摇头、Jump→跳跃、WalkJump→边走边跳、Sitting/Sit→坐下、Standing/Stand→起立、Death/Die→倒地；表情 Angry→生气、Surprised→惊讶、Sad→难过、Happy→开心、Neutral→平静。
+- 解析对齐（创建、替换文件、reparse 成功时由 `AssetModel.markParsed` 执行）：新文件中仍存在的原名保留已有显示名；不存在的原名移除；没有显示名的原名按词表补齐，词表没有的不写入（前端回退原名）。
+- 接口：创建与更新 DTO 收可选 `displayNames`（`Map<String, Map<String, String>>`），只允许 `animations`、`expressions` 两个键，值去首尾空白后非空且不超过 32 字符，原名须属于本次写入后的 profile（替换文件时为新文件），否则 400 `ASSET_MODEL_DISPLAY_NAME_INVALID`。创建时覆盖在词表补齐结果之上；更新时为完整目标值，未列出的原名回退原名。VO 返回 `displayNames`，列表字段集不含。
+- 原名来源：动画为 `profile.animationDrivenParts` 的键；表情为 `profile.expressionNames`（`ModelAssetProfile` 新增）。
+- 同步：显示名变化属于内容变化，修订加一，按 D14 以新修订重入库，D13 规则不变；具名 UPDATE 声明 `displayNames` 字段。
+- 派生文本：`GltfImporter` 收 `ModelDisplayNames`，有显示名时相关句子写作"动画 挥手（{模型名}/Wave）驱动 ……"、"{部件} 具有表情 生气（{模型名}/Angry）。"，动画、表情节标题与概览列表同样带中文名；实体名仍为 `{模型名}/{原名}`，实体描述追加"，中文名 挥手"以利中文检索。无显示名时输出与原来一致，`IMPORTER_VERSION` 不升。
+
 ## 权限模型
 
 | 动作 | 校验 |
@@ -805,6 +826,7 @@ new RelationTypeDecl(
 | `name` | `text`，maxLength 200 | 创建可空，空则取模型标题 |
 | `description` | `textarea`，maxLength 2000 | 进入派生文档"模型说明" |
 | `tags` | `json`（字符串数组） | 本期最小方案；标签输入组件列为后续改进 |
+| `displayNames` | `json`，列表不显示 | 动画/表情中文名，键为原名（D21） |
 | `parent` | `relationship`，`relationTo="asset.asset-model"`，单选，`displayField="name"`，`writeKey="parentId"`，`excludeSelf=true`（#13310 新增通用参数） | 标签"父模型"，说明"为空表示完整模型"；选项按 CRUD 租户范围只列本工作区资产（AC-26）；不排除子孙，循环由服务端拒绝（D20） |
 | `mountNode` | `text`，maxLength 100 | 标签"挂载节点"，说明"父模型中的部件或骨骼名，可空"；服务端校验（D17）；`mountNodeValid=false` 时显示"挂载节点已失效"（形式由 designer 定） |
 | `parentName`、`mountNodeValid` | 只读 | 列表列与失效提示 |
@@ -962,6 +984,7 @@ AAF-131 未完成任务的改写口径（由协调者改 AAF-131 tasks.md）：
 | 层级并发 | 工作区级 advisory 事务锁内重新校验（D16） | 消除互设父模型与删父挂父竞态，无死锁 |
 | 组成生成 | `GltfImporter` 组成重载 + `CONTAINS_MODEL`（D18） | 复用导入器确定性规则；新编码追加登记不冲突 |
 | 组成变化 | 只重入库直接父模型，按 D13（D19） | 影响面最小，复用修订号机制 |
+| 显示名 | 资产列 `display_names` + 内置词表补齐，经导入器可选参数写入派生文本（D21） | 实体身份不变；中文检索可命中；复用修订号重入库 |
 
 ## 风险
 

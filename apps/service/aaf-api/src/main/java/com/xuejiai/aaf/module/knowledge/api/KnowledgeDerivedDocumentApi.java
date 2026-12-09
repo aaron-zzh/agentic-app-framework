@@ -44,14 +44,14 @@ public interface KnowledgeDerivedDocumentApi {
     List<DerivedDocumentView> list(DerivedObjectRef ref);
 
     /**
-     * {@link #list} 的批量版本：一次查询同一提供者下多个对象的派生文档，按对象 ID 分组；没有派生文档的对象不出现在结果中。
-     * 用于列表页按当前页汇总同步状态，避免逐行查询。
+     * {@link #list} 的批量版本：一次查询同一提供者下多个对象的派生文档，按对象 ID 分组；没有派生文档的对象不出现在结果中。 用于列表页按当前页汇总同步状态，避免逐行查询。
      */
     Map<String, List<DerivedDocumentView>> listByObjects(
             String providerPrefix, Collection<String> objectIds);
 
     /** 知识库侧读取：校验知识库读权限、文档属于该库、来源键以 providerPrefix 开头且为 BUSINESS_OBJECT；否则拒绝或不存在。 */
-    DerivedDocumentView requireReadable(Long knowledgeBaseId, Long documentId, String providerPrefix);
+    DerivedDocumentView requireReadable(
+            Long knowledgeBaseId, Long documentId, String providerPrefix);
 
     /** 批量版本：校验知识库读权限一次，只返回其中属于该库且满足前缀与来源类型的文档。 */
     List<DerivedDocumentView> listReadable(

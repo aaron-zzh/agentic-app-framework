@@ -23,7 +23,9 @@ export function DateCell({ value }: CellProps<string>) {
 /** 徽章单元格（select 字段） */
 export function BadgeCell({ value, field }: CellProps<string>) {
   const selectField = field as SelectField
-  const option = selectField.options?.find((o) => o.value === value)
+  // 运行时值可能为布尔/数字，统一转字符串与选项 value 比较（如 true 匹配 "true"）
+  const option =
+    value == null ? undefined : selectField.options?.find((o) => o.value === String(value))
   if (!option) return <span className="text-muted-foreground">—</span>
   return (
     <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 font-medium text-secondary-foreground text-xs">

@@ -1,0 +1,38 @@
+/**
+ * useChatterPageSession——页面向全局 Chatter 登记专属会话
+ *
+ * 挂载时登记技能锁定、独立线程 key 与页面私有 toolkit，卸载时清除；
+ * GlobalChatter 读取登记切换会话，页面无需自己渲染 `<Chatter>`。
+ * 登记只存内存（toolkit 为组件对象，不可持久化）。toolkit 须为模块级常量，避免每次渲染重新登记。
+ *
+ * @example
+ * ```tsx
+ * useChatterLayoutPreference("panel")
+ * useChatterPageSession({
+ *   agentSkill: "system.skill.scene-3d-control",
+ *   threadStorageKey: "aaf:scene3d-thread-id",
+ *   toolkit: sceneControlToolkit
+ * })
+ * ```
+ *
+ * @author AaronZZH & Kiro
+ */
+
+"use client"
+
+import { useEffect } from "react"
+import { type ChatterPageSession, useChatterStore } from "@/lib/store/chatter-store"
+
+export function useChatterPageSession({
+  agentSkill,
+  threadStorageKey,
+  toolkit,
+  title
+}: ChatterPageSession): void {
+  const setPageSession = useChatterStore((s) => s.setPageSession)
+
+  useEffect(() => {
+    setPageSession({ agentSkill, threadStorageKey, toolkit, title })
+    return () => setPageSession(null)
+  }, [agentSkill, threadStorageKey, toolkit, title, setPageSession])
+}

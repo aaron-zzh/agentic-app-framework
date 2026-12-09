@@ -23,23 +23,14 @@ import { FieldErrorBoundary } from "@/components/common/FieldErrorBoundary"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { useSemanticDraggable } from "@/features/chatter/dnd/useSemanticDraggable"
 import { backendApi } from "@/lib/api/rest/backend-client"
-import {
-  buildRelationOptionsUrl,
-  toRelationOption
-} from "@/lib/hooks/use-relationship-picker"
+import { buildRelationOptionsUrl, toRelationOption } from "@/lib/hooks/use-relationship-picker"
 import { entityRegistry } from "@/lib/modules/entity-registry"
 import { useAuthStore } from "@/lib/store/auth-store"
 import { useConditionalFields } from "../../hooks/use-conditional-fields"
 import { buildZodSchema } from "../../lib/build-zod-schema"
 import { getFieldComponent } from "../../lib/component-registry"
 import { buildFieldContext, evaluateCondition } from "../../lib/field-context"
-import type {
-  DataFieldDef,
-  EntityDef,
-  FieldDef,
-  LayoutField,
-  RelationshipField
-} from "../../types"
+import type { DataFieldDef, EntityDef, FieldDef, LayoutField, RelationshipField } from "../../types"
 import { registerDefaultComponents } from "../register"
 import { FieldViewer } from "./FieldViewer"
 import { type EntityFormRuntime, EntityFormRuntimeContext } from "./form-runtime-context"
@@ -260,8 +251,8 @@ export function FormView({
   const uploading = pendingUploads.size > 0
   const recordId = data?.id != null ? String(data.id) : undefined
   const runtime = useMemo<EntityFormRuntime>(
-    () => ({ recordId, setUploadPending }),
-    [recordId, setUploadPending]
+    () => ({ recordId, fields, setUploadPending }),
+    [recordId, fields, setUploadPending]
   )
 
   const submitValues = form.handleSubmit((values) => {

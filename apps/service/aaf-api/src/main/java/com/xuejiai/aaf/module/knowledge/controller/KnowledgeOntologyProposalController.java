@@ -46,9 +46,7 @@ public class KnowledgeOntologyProposalController
         return service;
     }
 
-    /**
-     * 审核通过。基线过期时提案置为 EXPIRED 并提交（不抛异常，避免回滚失效状态），随后以错误结果返回，由通用动作组件提示用户。
-     */
+    /** 审核通过。基线过期时提案置为 EXPIRED 并提交（不抛异常，避免回滚失效状态），随后以错误结果返回，由通用动作组件提示用户。 */
     @Operation(summary = "通过本体变更提案", description = "生成新本体版本并异步回填；基线过期时提示失效")
     @PreAuthorize("isAuthenticated()")
     @PostMapping("/actions/approve")

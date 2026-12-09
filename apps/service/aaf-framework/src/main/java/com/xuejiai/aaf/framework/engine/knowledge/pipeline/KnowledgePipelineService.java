@@ -60,6 +60,7 @@ public class KnowledgePipelineService {
 
     /** 实体键与事实键的公式版本，与 {@code TrustedKnowledgeStore.NORMALIZATION_VERSION} 同步。 */
     private static final String NORMALIZATION_VERSION = "v2";
+
     private static final int EXTRACTION_CONTEXT_BUDGET = 12_000;
     private static final int MAX_ERROR_LENGTH = 2_000;
 
@@ -340,8 +341,7 @@ public class KnowledgePipelineService {
         for (var entry : byChunk.entrySet()) {
             executionGuard.run();
             var chunk = storedChunks.get(entry.getKey());
-            var context =
-                    new FocusContext(chunk.stableId(), chunk.content(), List.of(), List.of());
+            var context = new FocusContext(chunk.stableId(), chunk.content(), List.of(), List.of());
             var chunkTriples = entry.getValue();
             for (var from = 0;
                     from < chunkTriples.size();
@@ -357,7 +357,9 @@ public class KnowledgePipelineService {
         }
         executionGuard.run();
         var persisted =
-                chunkFacts.isEmpty() ? 0 : extractionService.persist(run, chunkFacts, executionGuard);
+                chunkFacts.isEmpty()
+                        ? 0
+                        : extractionService.persist(run, chunkFacts, executionGuard);
         if (persisted != triples.size()) {
             throw new NonRetryableTaskException(
                     "结构事实写入不完整：导入器产出 "

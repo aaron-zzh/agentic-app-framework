@@ -52,9 +52,10 @@ public final class OntologyChangeApplier {
      * 一条待应用的变更。
      *
      * @param targetItemId MERGE 的目标项、REPARENT 的新父类型（为空表示改为根类型）；其余变更必须为空
-     * @param payload RENAME 的 {@code name} / {@code definition} / {@code inverseName}；CHANGE_CONSTRAINT 的
-     *     {@code subjectTypeCodes} / {@code objectTypeCodes} / {@code allowsEntityObject} / {@code
-     *     allowsLiteralObject} / {@code symmetric} / {@code inverseName}
+     * @param payload RENAME 的 {@code name} / {@code definition} / {@code
+     *     inverseName}；CHANGE_CONSTRAINT 的 {@code subjectTypeCodes} / {@code objectTypeCodes} /
+     *     {@code allowsEntityObject} / {@code allowsLiteralObject} / {@code symmetric} / {@code
+     *     inverseName}
      */
     public record Change(
             String changeType,
@@ -81,7 +82,8 @@ public final class OntologyChangeApplier {
                     RepointSynonyms,
                     AddSynonym {}
 
-    public record RetireEntityType(UUID id, String status, UUID redirectToId) implements Operation {}
+    public record RetireEntityType(UUID id, String status, UUID redirectToId)
+            implements Operation {}
 
     public record MoveEntityType(UUID id, UUID parentId, int depth) implements Operation {}
 
@@ -157,9 +159,7 @@ public final class OntologyChangeApplier {
                 yield new Plan(
                         source.code(),
                         null,
-                        List.of(
-                                new RetireRelationType(
-                                        source.id(), OntologyStore.DELETED, null)));
+                        List.of(new RetireRelationType(source.id(), OntologyStore.DELETED, null)));
             }
             case RENAME -> renameRelation(source, change);
             case CHANGE_CONSTRAINT -> changeConstraint(model, source, change);
@@ -186,8 +186,7 @@ public final class OntologyChangeApplier {
         var operations = new ArrayList<Operation>(moves(model, parents));
         operations.add(new RetireEntityType(source.id(), OntologyStore.MERGED, target.id()));
         operations.addAll(redirectConstraints(model, source.id(), target.id()));
-        operations.add(
-                new RepointSynonyms(OntologyStore.ENTITY_TYPE, source.id(), target.id()));
+        operations.add(new RepointSynonyms(OntologyStore.ENTITY_TYPE, source.id(), target.id()));
         synonym(
                         OntologyStore.ENTITY_TYPE,
                         target.id(),
@@ -236,8 +235,9 @@ public final class OntologyChangeApplier {
 
     private static Plan renameEntity(EntityTypeRow source, Change change) {
         requireNoTarget(change);
-        var name = text(change.payload(), "name", OntologyRegistrationService.MAX_NAME_LENGTH)
-                .orElse(source.displayName());
+        var name =
+                text(change.payload(), "name", OntologyRegistrationService.MAX_NAME_LENGTH)
+                        .orElse(source.displayName());
         var definition =
                 text(
                                 change.payload(),
@@ -278,7 +278,8 @@ public final class OntologyChangeApplier {
     }
 
     /** 生效关系类型约束中引用 fromTypeId 的改为 toTypeId，其余设置不变。 */
-    private static List<Operation> redirectConstraints(Model model, UUID fromTypeId, UUID toTypeId) {
+    private static List<Operation> redirectConstraints(
+            Model model, UUID fromTypeId, UUID toTypeId) {
         var operations = new ArrayList<Operation>();
         for (var row : model.activeRelations()) {
             if (!row.subjectTypeIds().contains(fromTypeId)
@@ -324,8 +325,7 @@ public final class OntologyChangeApplier {
         }
         var operations = new ArrayList<Operation>();
         operations.add(new RetireRelationType(source.id(), OntologyStore.MERGED, target.id()));
-        operations.add(
-                new RepointSynonyms(OntologyStore.RELATION_TYPE, source.id(), target.id()));
+        operations.add(new RepointSynonyms(OntologyStore.RELATION_TYPE, source.id(), target.id()));
         synonym(
                         OntologyStore.RELATION_TYPE,
                         target.id(),

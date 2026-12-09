@@ -39,6 +39,8 @@ export interface SceneAnimation {
   key: string
   name: string
   loop: boolean
+  /** 非循环动画播完后停在最后一帧，不回到待机（如倒地、坐下）；缺省 false */
+  holdOnFinish?: boolean
   bones: string[]
   drivesParts: string[]
 }

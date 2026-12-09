@@ -58,7 +58,8 @@ public class OntologyBackfillQueue {
                     new AsyncTaskMessage(
                             taskId(backfillId),
                             TASK_TYPE,
-                            JsonUtils.toJsonString(new BackfillPayload(knowledgeBaseId, backfillId)),
+                            JsonUtils.toJsonString(
+                                    new BackfillPayload(knowledgeBaseId, backfillId)),
                             5,
                             3,
                             0,

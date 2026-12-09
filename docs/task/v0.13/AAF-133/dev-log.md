@@ -140,3 +140,27 @@
 - 上传去 glb/gltf：本地失败"3D 模型请在资产管理中上传"+资产管理入口（asset-model read 权限才为链接）
 
 > **注意**：删 assetProfile、documentContent/useKnowledgeDocumentContent 及引用；测试夹具与迁移后弹窗测试只做同步。检索来源 sourceUri 已为可空且界面有回退，未改。权限用 useEntityAccess("asset-model").read 代替菜单码 asset:model:query。
+
+## 动画与表情中文显示名（后端，D21，未编号）
+
+✅ 12-08 — developer-service（按要求未编译、未运行测试、未补单测）
+
+- v600 增 display_names jsonb；值对象 AssetDisplayNames，词表常量类 AssetDisplayNameDefaults
+- markParsed 对齐：保留已有、删不存在、词表补齐；创建覆盖、更新整体替换
+- displayNames 校验错误 12_000_016；变化即修订加一，按 D14 重入库
+- GltfImporter 组成重载增 ModelDisplayNames；ModelAssetProfile 增 expressionNames
+- 派生句"动画 挥手（模型/Wave）"，实体名不变，描述追加中文名；v111 表单增字段
+
+> **注意**：更新同时换文件时，displayNames 按新文件校验，表单回传旧原名会 400，前端换文件后需先去掉新文件中不存在的键；IMPORTER_VERSION 未升（无显示名时输出不变）。AssetModelTest 仅同步 profile 构造参数。
+
+## 动画与表情中文显示名（前端，D21，未编号）
+
+✅ 12-08 — developer-webui（按要求未编译、未 typecheck、未运行测试、未补单测）
+
+- 类型增 AssetDisplayNames；AssetModel.displayNames、ModelAssetProfile.expressionNames
+- AssetModelPreview 增 displayNames：动画、表情按钮与"驱动动画"徽标显示中文名，无映射回退原名，title 为原名
+- 播放与表情控制仍传原名；预览视图取详情 displayNames（子模型同取其详情）
+- 知识库侧 AssetPreviewDialog 传 null：AssetKnowledgeProfileVO 无 displayNames，显示原名
+- scene3d 未改；夹具无 ModelAssetProfile/AssetModel 对象，无需同步
+
+> **注意**：知识库侧要显示中文名需后端 AssetKnowledgeProfileVO 增 displayNames，前端再同步类型并透传；表单换文件后清理失效键（见后端注意）未在本次处理。

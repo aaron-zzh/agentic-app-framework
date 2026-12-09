@@ -16,7 +16,7 @@ import com.xuejiai.aaf.module.asset.ErrorCodeConstants;
 class AssetModelTest {
 
     private static final ModelAssetProfile PROFILE =
-            new ModelAssetProfile("glb", 14, 3, 14, 0, 0, 0L, null, null, Map.of());
+            new ModelAssetProfile("glb", 14, 3, 14, 0, 0, 0L, null, null, Map.of(), List.of());
 
     @Test
     @DisplayName("Given 新资产 When 连续两次修订 Then 修订号从 1 递增到 3")

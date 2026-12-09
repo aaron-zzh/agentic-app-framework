@@ -6,7 +6,7 @@
  * 画布、相机控制、动画播放、表情、高亮、点选、显示隐藏与材质覆盖全部由 props 驱动，
  * 交互结果经回调抛出，不读写任何全局 store。3D 场景页（SceneCanvas）与知识库资产预览共用。
  *
- * 未传 `view` 时按模型包围盒自动取景（适合任意尺寸的资产）；传入 `view` 时使用固定初始视角。
+ * 未传 `view.position` 时按模型包围盒自动取景（适合任意尺寸的资产）；传入时使用固定初始视角。地面网格随模型尺寸缩放。
  * 仅客户端渲染，引入方需以 `next/dynamic`（ssr: false）加载。
  *
  * @example
@@ -43,10 +43,10 @@ export interface ModelCameraTarget {
   seq: number
 }
 
-/** 固定初始视角与相机距离限制。 */
+/** 初始视角与相机距离限制；未给 position/target 时按模型包围盒自动取景。 */
 export interface ModelViewerView {
-  position: [number, number, number]
-  target: [number, number, number]
+  position?: [number, number, number]
+  target?: [number, number, number]
   minDistance?: number
   maxDistance?: number
 }
@@ -76,9 +76,16 @@ export interface ModelViewerProps {
 }
 
 const FADE_SECONDS = 0.3
-const HIGHLIGHT_COLOR = new THREE.Color("#f59e0b")
+/** 高亮用品红：与常见模型的金黄、灰色材质对比明显（RobotExpressive 主材质为 #ca9337） */
+const HIGHLIGHT_COLOR = new THREE.Color("#d946ef")
 const SELECTED_COLOR = new THREE.Color("#22d3ee")
-const FIT_PADDING = { paddingTop: 0.4, paddingBottom: 0.4, paddingLeft: 0.4, paddingRight: 0.4 }
+/** 自动取景时模型占画面的比例（按高度与水平宽度中较紧的一边），越大模型越大 */
+const FIT_FILL = 0.9
+/** 自动取景的观察方向：前方偏右上 */
+const FIT_DIRECTION = new THREE.Vector3(0.45, 0.3, 1).normalize()
+/** 地面网格边长相对模型水平最大边长的倍数，及网格格数 */
+const GRID_SIZE_RATIO = 3
+const GRID_DIVISIONS = 20
 /** 自动取景时的初始相机位置（随后按包围盒调整） */
 const FIT_CAMERA: [number, number, number] = [3, 2, 5]
 const EMPTY_KEYS: readonly string[] = []
@@ -104,11 +111,37 @@ function setEmissive(
   }
   if (color) {
     material.emissive.copy(color)
-    material.emissiveIntensity = 0.6
+    material.emissiveIntensity = 1
   } else {
     material.emissive.copy(snapshot.color)
     material.emissiveIntensity = snapshot.intensity
   }
+}
+
+/**
+ * 模型实际可见范围的包围盒。
+ * 蒙皮网格不能用几何包围盒：SkeletonUtils 克隆后，按蒙皮顶点（含 precise 模式）算出的范围会被骨架缩放放大数十倍
+ * （RobotExpressive 手部节点与骨架各缩放 100），因此改用其骨骼的世界坐标；普通网格用几何包围盒乘世界矩阵。
+ */
+function modelBounds(object: THREE.Object3D): THREE.Box3 {
+  object.updateWorldMatrix(true, true)
+  const box = new THREE.Box3()
+  const meshBox = new THREE.Box3()
+  const point = new THREE.Vector3()
+  object.traverse((child) => {
+    if (child instanceof THREE.SkinnedMesh) {
+      for (const bone of child.skeleton.bones) box.expandByPoint(bone.getWorldPosition(point))
+      return
+    }
+    if (child instanceof THREE.Mesh) {
+      const geometry = child.geometry
+      if (!geometry.boundingBox) geometry.computeBoundingBox()
+      if (!geometry.boundingBox) return
+      meshBox.copy(geometry.boundingBox).applyMatrix4(child.matrixWorld)
+      box.union(meshBox)
+    }
+  })
+  return box
 }
 
 /** 保存最新回调，供长期订阅的事件读取，避免回调变化导致重新订阅。 */
@@ -152,6 +185,18 @@ function ModelContent({
   const onFinishedRef = useLatest(onAnimationFinished)
   const onLoadRef = useLatest(onLoad)
   const hiddenSet = useMemo(() => new Set(hidden), [hidden])
+  // 地面网格随模型尺寸缩放，贴住模型底部（按绑定时的静止姿态计算）
+  const ground = useMemo(() => {
+    const box = modelBounds(binding.root)
+    if (box.isEmpty()) return null
+    const size = box.getSize(new THREE.Vector3())
+    const center = box.getCenter(new THREE.Vector3())
+    const extent = Math.max(size.x, size.z, size.y * 0.5)
+    return {
+      size: Math.max(extent * GRID_SIZE_RATIO, 1),
+      position: [center.x, box.min.y, center.z] as [number, number, number]
+    }
+  }, [binding])
 
   useEffect(() => {
     onLoadRef.current?.(info)
@@ -237,15 +282,28 @@ function ModelContent({
     const box = new THREE.Box3()
     for (const key of cameraTarget.targets) {
       const part = binding.parts.get(key)
-      if (part) box.expandByObject(part.root)
+      if (part) box.union(modelBounds(part.root))
     }
-    if (box.isEmpty() && view) {
+    if (box.isEmpty() && view?.position && view.target) {
       void controls.setLookAt(...view.position, ...view.target, true)
       return
     }
-    if (box.isEmpty()) box.setFromObject(binding.root)
+    if (box.isEmpty()) box.copy(modelBounds(binding.root))
     if (box.isEmpty()) return
-    void controls.fitToBox(box, true, FIT_PADDING)
+    const camera = controls.camera
+    if (!(camera instanceof THREE.PerspectiveCamera)) {
+      void controls.fitToBox(box, true)
+      return
+    }
+    // 按视角计算距离，使模型高度或水平宽度占画面 FIT_FILL
+    const size = box.getSize(new THREE.Vector3())
+    const center = box.getCenter(new THREE.Vector3())
+    const halfV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)
+    const halfH = halfV * camera.aspect
+    const horizontal = Math.max(size.x, size.z)
+    const distance = Math.max(size.y / 2 / (FIT_FILL * halfV), horizontal / 2 / (FIT_FILL * halfH))
+    const position = center.clone().addScaledVector(FIT_DIRECTION, distance)
+    void controls.setLookAt(position.x, position.y, position.z, center.x, center.y, center.z, true)
   }, [binding, cameraTarget, controlsRef, view])
 
   // 表情：平滑过渡到目标 morph 权重
@@ -273,6 +331,12 @@ function ModelContent({
     <group ref={groupRef}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: R3F 三维对象的射线点击事件，不是 DOM 元素 */}
       <primitive object={binding.root} onClick={handleClick} />
+      {ground && (
+        <gridHelper
+          args={[ground.size, GRID_DIVISIONS, "#888888", "#444444"]}
+          position={ground.position}
+        />
+      )}
     </group>
   )
 }
@@ -285,7 +349,7 @@ export function ModelViewer({
   ...props
 }: ModelViewerProps) {
   const controlsRef = useRef<CameraControlsRef>(null)
-  const camera = view
+  const camera = view?.position
     ? { position: view.position, fov: 45, near: 0.25, far: 100 }
     : { position: FIT_CAMERA, fov: 45, near: 0.01, far: 1000 }
   // 未给定的距离限制不传入，保持 camera-controls 默认值
@@ -299,7 +363,6 @@ export function ModelViewer({
       <Canvas camera={camera} gl={{ antialias: true }} onPointerMissed={() => onSelect?.(null)}>
         <hemisphereLight args={["#ffffff", "#8d8d8d", 3]} position={[0, 20, 0]} />
         <directionalLight position={[0, 20, 10]} intensity={3} />
-        <gridHelper args={[40, 40, "#888888", "#444444"]} />
         <CameraControls ref={controlsRef} makeDefault {...distanceLimits} />
         <Suspense fallback={null}>
           <ModelContent

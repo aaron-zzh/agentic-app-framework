@@ -51,6 +51,8 @@ export function isModel3dDocument(doc: Pick<KnowledgeDocument, "fileType">): boo
 }
 
 /** 文档处理状态的展示配置。 */
-export function documentStatusDisplay(doc: Pick<KnowledgeDocument, "status">): DocumentStatusDisplay {
+export function documentStatusDisplay(
+  doc: Pick<KnowledgeDocument, "status">
+): DocumentStatusDisplay {
   return DOCUMENT_STATUS_MAP[doc.status]
 }

@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import com.xuejiai.aaf.framework.crud.dto.ResourceRefDTO;
 import com.xuejiai.aaf.framework.engine.knowledge.importer.ModelAssetProfile;
+import com.xuejiai.aaf.module.asset.domain.AssetDisplayNames;
 
 /**
  * 3D 模型资产视图。
@@ -21,6 +22,7 @@ import com.xuejiai.aaf.framework.engine.knowledge.importer.ModelAssetProfile;
  * @param knowledgeBases 绑定知识库关系字段回显（id、名称），与 knowledgeBaseIds 同序
  * @param syncStatus 全部绑定的同步状态汇总，取值见 {@link AssetSyncStatus}（字典 {@code asset_sync_status}）
  * @param warnings 写操作结果的提示（如因无写权限未重入库的知识库，D13）；只在创建、更新与动作的响应中出现，读取时为 null
+ * @param displayNames 动画与表情中文名 {@code {"animations":{原名:中文名},"expressions":{原名:中文名}}}；只含有显示名的原名，缺失的回退原名
  */
 public record AssetModelVO(
         Long id,
@@ -35,6 +37,7 @@ public record AssetModelVO(
         String contentHash,
         AssetModelFileVO file,
         ModelAssetProfile profile,
+        AssetDisplayNames displayNames,
         Integer partCount,
         Integer materialCount,
         Integer animationCount,

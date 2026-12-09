@@ -24,6 +24,14 @@ export interface ModelAssetProfile {
   bboxMax: Vec3Tuple | null
   /** 动画名 → 被驱动的部件节点名（清洗后，模型内重名追加 #下标）。 */
   animationDrivenParts: Record<string, string[]>
+  /** 表情名（清洗后，按小写去重），按首次出现顺序。 */
+  expressionNames: string[]
+}
+
+/** 动画与表情中文显示名：原名 → 中文名，只含有中文名的原名；无映射时显示原名。 */
+export interface AssetDisplayNames {
+  animations: Record<string, string>
+  expressions: Record<string, string>
 }
 
 /** 解析状态：字典 asset_parse_status。 */
@@ -64,6 +72,8 @@ export type AssetModel = {
   fileSize: number | null
   contentHash: string | null
   profile: ModelAssetProfile | null
+  /** 动画与表情中文显示名；更新时为完整目标值 */
+  displayNames: AssetDisplayNames | null
   partCount: number | null
   materialCount: number | null
   animationCount: number | null
@@ -94,4 +104,6 @@ export interface AssetKnowledgeProfile {
   format: string
   /** 资产从未解析成功时为 null */
   profile: ModelAssetProfile | null
+  /** 动画与表情中文名；只含有中文名的原名 */
+  displayNames: AssetDisplayNames | null
 }

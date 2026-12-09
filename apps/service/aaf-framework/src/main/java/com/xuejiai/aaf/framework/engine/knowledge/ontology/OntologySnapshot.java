@@ -169,9 +169,7 @@ public record OntologySnapshot(
         return Set.copyOf(result);
     }
 
-    /**
-     * 实体类型过滤集合展开：生效编码（includeSubtypes 时含全部后代），再并上重定向到这些类型的旧类型编码，使回填收敛前仍挂旧类型的实例也能命中。非生效或未知编码忽略。
-     */
+    /** 实体类型过滤集合展开：生效编码（includeSubtypes 时含全部后代），再并上重定向到这些类型的旧类型编码，使回填收敛前仍挂旧类型的实例也能命中。非生效或未知编码忽略。 */
     public Set<String> entityTypeFilterCodes(Set<String> codes, boolean includeSubtypes) {
         var expanded = new HashSet<String>();
         for (var code : codes) {

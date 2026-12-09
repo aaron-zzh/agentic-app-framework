@@ -73,6 +73,7 @@ function renderDialog() {
       knowledgeBaseId="12"
       document={DOCUMENT}
       drivenParts={null}
+      displayNames={null}
       onOpenChange={vi.fn()}
     />
   )

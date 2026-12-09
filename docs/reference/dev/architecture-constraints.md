@@ -3,9 +3,11 @@ level: Practice
 layer: Model
 purpose: 定义 AAF 不可违背的架构约束，作为代码实现和 AI 生成的硬性边界
 status: published
-version: 1.1.1
-date: 2026-09-12
+version: 1.2.0
+date: 2026-12-06
 author: AaronZZH
+changelog:
+  - 2026-12-06 | v1.2.0 登记 workbench 模块边界、文档引擎实体归属、v700-v799 号段、文档引擎 ArchUnit 规则与 @aaf/sense-ui 前端包边界
 scope:
   includes:
     - 依赖方向约束
@@ -37,7 +39,7 @@ aaf-auto-dev → aaf-framework → aaf-common
 |------|------|------|
 | **aaf-dependencies** | 仅声明依赖版本（BOM） | ❌ 任何 Java 代码、❌ 任何运行时依赖 |
 | **aaf-common** | 工具类、常量、异常定义、通用注解、第三方工具封装 | ❌ 业务逻辑、❌ Spring Bean 定义、❌ 数据库访问、❌ 依赖 framework/api/auto-dev |
-| **aaf-framework** | AI/Agent/工作流/知识库/记忆等框架级能力、Spring 扩展 | ❌ 具体业务逻辑、❌ 依赖 aaf-api、❌ 依赖 aaf-auto-dev、❌ 业务实体 |
+| **aaf-framework** | AI/Agent/工作流/知识库/记忆等框架级能力、Spring 扩展；引擎可持有自身实体（如 memory、credit、prompt、document），其 DDL 放 aaf-api 并落在使用方模块号段 | ❌ 具体业务逻辑、❌ 依赖 aaf-api、❌ 依赖 aaf-auto-dev、❌ 业务实体 |
 | **aaf-auto-dev** | 代码生成、分析、自进化相关能力 | ❌ 具体业务逻辑、❌ 依赖 aaf-api |
 | **aaf-api** | 业务模块（按包隔离）、REST 控制器、启动类 | ❌ 跨业务包直接访问 entity/repository、❌ 框架级通用能力（应放 framework） |
 
@@ -54,6 +56,8 @@ aaf-auto-dev → aaf-framework → aaf-common
 - 所有业务代码必须在 `aaf-api/module/` 下开发
 - 包命名：`com.xuejiai.aaf.module.{name}`
 - 每个业务包独立，不共享数据库表（跨包通过 service 接口或事件通信）
+- 工作台 `module.workbench` 分 `doc`（文档业务）、`ui`（Sense-UI 组件目录与生成，原 `module.ui` 并入后删除）、`dsl`（Magic 指令校验与助理工具）三个子包；其他业务包只能通过 `framework.engine.document` 的 `DocEngine` / `DocConsumerPort` 接口使用文档引擎，禁止访问引擎 repository
+- 前端共享包 `packages/sense-ui`（`@aaf/sense-ui`）禁止依赖 `apps/*`；`src/core` 与 `src/motion` 禁止导入 react、three
 
 ## 决策树：一段逻辑放哪个模块？
 
@@ -132,6 +136,7 @@ Flyway 通过 `spring.flyway.locations`（`classpath:db/migration,classpath:db/s
 | v400-v499 | 养老业务模块（elder） | AAF-120；device 的首个场景包；EntityDef 种子用 v100-v199 号段（`view/v109__elder_entity_def.sql`） |
 | v500-v599 | 回忆录模块（memoir） | 老人回忆录平台 P0，需求见 [P0 需求规格](../../prd/memoir/一期需求规格.md)；讲述者档案经服务接口复用 elder 模块，不跨包访问其表；EntityDef 种子用 v100-v199 号段 |
 | v600-v699 | 资产模块（asset） | AAF-133；3D 模型等资产管理，经 `KnowledgeDerivedDocumentApi` 向知识库同步派生文档；EntityDef 种子用 v100-v199 号段（`view/v111__asset_entity_def.sql`） |
+| v700-v799 | 工作台（workbench）与文档引擎 | AAF-134 起；`framework.engine.document` 的引擎表与 `module.workbench` 业务表共用本号段 |
 
 **规则**：
 
@@ -157,4 +162,8 @@ noClasses().that().resideInPackage("..engine..")
 // common 无 Spring Bean
 noClasses().that().resideInPackage("..common..")
     .should().beAnnotatedWith(Component.class)
+
+// 文档引擎不依赖业务模块
+noClasses().that().resideInPackage("..framework.engine.document..")
+    .should().dependOnClassesThat().resideInPackage("..module..")
 ```

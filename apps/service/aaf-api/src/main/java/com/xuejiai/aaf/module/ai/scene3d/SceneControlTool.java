@@ -72,7 +72,41 @@ public final class SceneControlTool implements ContextAwareToolHandler {
                 + "部件、动画、表情、材质只能使用场景清单中的 key。"
                 + "PLAY_ANIMATION 需 animation；SET_EXPRESSION 需 expression；HIGHLIGHT、FOCUS 需 targets；"
                 + "SET_VISIBLE 需 targets 与 visible；SET_MATERIAL 需 targets 与 material；RESET 不带其他参数。"
-                + "每个动作只传它需要的参数，一次回答可多次调用。";
+                + "每个动作只传它需要的参数，一次回答可多次调用。"
+                + "targets 可一次传多个部件（如高亮某动画驱动的全部部件）。"
+                + catalog();
+    }
+
+    /** 场景清单摘要：让模型按中文名找到正确的 key，并知道每个动画驱动哪些部件。 */
+    private String catalog() {
+        var text = new StringBuilder();
+        for (var sceneId : registry.sceneIds()) {
+            registry.find(sceneId)
+                    .ifPresent(
+                            manifest -> {
+                                text.append("\n场景 ").append(manifest.sceneId()).append("（").append(manifest.name()).append("）");
+                                text.append("\n部件：");
+                                manifest.parts()
+                                        .forEach(p -> text.append(p.key()).append("=").append(p.name()).append("；"));
+                                text.append("\n动画（key=中文名→驱动部件）：");
+                                manifest.animations()
+                                        .forEach(
+                                                a ->
+                                                        text.append(a.key())
+                                                                .append("=")
+                                                                .append(a.name())
+                                                                .append("→")
+                                                                .append(String.join(",", a.drivesParts()))
+                                                                .append("；"));
+                                text.append("\n表情：");
+                                manifest.expressions()
+                                        .forEach(e -> text.append(e.key()).append("=").append(e.name()).append("；"));
+                                text.append("\n材质：");
+                                manifest.materials()
+                                        .forEach(m -> text.append(m.key()).append("=").append(m.name()).append("；"));
+                            });
+        }
+        return text.toString();
     }
 
     /** 只读展示指令，轻量态可直接调用，不触发升级为任务。 */
@@ -200,9 +234,19 @@ public final class SceneControlTool implements ContextAwareToolHandler {
             }
             command.put("visible", visible);
         }
+        var commandJson = JsonUtils.toJsonString(command);
+        // clientCommand 经工具证据白名单与公共事件映射透出给前端卡片执行；内容只来自清单与已校验参数
         return new ToolInvocationResult(
-                JsonUtils.toJsonString(command),
-                Map.of("type", TOOL_NAME, "sceneId", manifest.sceneId(), "action", action.name()));
+                commandJson,
+                Map.of(
+                        "type",
+                        TOOL_NAME,
+                        "sceneId",
+                        manifest.sceneId(),
+                        "action",
+                        action.name(),
+                        "clientCommand",
+                        commandJson));
     }
 
     private static Action requireAction(String value) {

@@ -207,3 +207,13 @@
 - `lib/types/knowledge.ts` 新增 `KnowledgeSearchCommunity`、`KnowledgeCommunityStatus`
 - `SearchResponse` 加可选 `communities`、`communityStatuses`（key 为知识库 stable_id）
 - 仅类型，无界面改动
+
+## #13012 3D 场景页对话并入全局助理
+
+✅ 12-05 — developer-webui（按用户要求未编译、未 typecheck/lint，未补单测）
+
+- 新增 `useChatterPageSession`：挂载登记技能/线程 key/toolkit，卸载清除
+- `chatter-store` 加 `pageSession`（内存态，partialize 已排除）
+- `GlobalChatter` 读登记：技能锁定 target、独立线程 key、注入 toolkit，工具栏固定标题禁切换；projectContext 优先
+- 3D 场景页删右侧 `<Chatter>`，改 `useChatterLayoutPreference("panel")` + 登记，画布占满
+- 修正 `scene-control-toolkit` 注释用法示例

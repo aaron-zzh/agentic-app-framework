@@ -9,10 +9,23 @@
  * @author AaronZZH & Kiro
  */
 
+import type { Toolkit } from "@assistant-ui/react"
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import type { ChatterDropItem, ChatterLayout, ChatterPreset } from "@/features/chatter/types"
 import { request } from "@/lib/api/rest/crud"
+
+/**
+ * 页面登记的全局 Chatter 会话：技能锁定 + 独立线程 key + 页面私有 toolkit。
+ * toolkit 是前端组件对象，只存内存，不进 persist。
+ */
+export interface ChatterPageSession {
+  agentSkill: string
+  threadStorageKey: string
+  toolkit?: Toolkit
+  /** 锁定会话的工具栏固定标题；登记会话禁用角色与会话切换 */
+  title?: string
+}
 
 export interface ChatterPageConfig {
   preset: ChatterPreset
@@ -46,6 +59,9 @@ interface ChatterStore {
   /** 全局 DnD 落下时写入，Chatter 消费后清空 */
   pendingDropItem: ChatterDropItem | null
   setPendingDropItem: (item: ChatterDropItem | null) => void
+  /** 当前页面登记的会话（仅内存，partialize 排除），null 表示使用普通助理会话 */
+  pageSession: ChatterPageSession | null
+  setPageSession: (session: ChatterPageSession | null) => void
 }
 
 const DEFAULT_CONFIG: ChatterPageConfig = {
@@ -63,6 +79,7 @@ export const useChatterStore = create<ChatterStore>()(
       layoutOverride: null,
       buttonPos: { right: 20, bottom: 20 },
       pendingDropItem: null,
+      pageSession: null,
 
       setCurrentPage: (pageId) => set({ currentPageId: pageId }),
 
@@ -94,11 +111,12 @@ export const useChatterStore = create<ChatterStore>()(
 
       setLayoutOverride: (layout) => set({ layoutOverride: layout }),
       setButtonPos: (pos) => set({ buttonPos: pos }),
-      setPendingDropItem: (item) => set({ pendingDropItem: item })
+      setPendingDropItem: (item) => set({ pendingDropItem: item }),
+      setPageSession: (session) => set({ pageSession: session })
     }),
     {
       name: "aaf-chatter-config",
-      // 只持久化 configs 和 buttonPos，不持久化 open（每次打开页面默认关闭）
+      // 只持久化 configs 和 buttonPos，不持久化 open（每次打开页面默认关闭）与 pageSession（含组件对象）
       partialize: (state) => ({ configs: state.configs, buttonPos: state.buttonPos })
     }
   )

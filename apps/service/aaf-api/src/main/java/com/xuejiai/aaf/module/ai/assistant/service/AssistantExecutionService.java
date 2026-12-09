@@ -595,22 +595,6 @@ public class AssistantExecutionService implements ProgrammaticAssistantTaskPort 
                                                 executionKey,
                                                 taskKey,
                                                 spec.assistantId()))
-                        .doOnNext(
-                                event -> {
-                                    if (event.type() != ExecutionEventType.MESSAGE_DELTA
-                                            && event.type() != ExecutionEventType.REASONING_DELTA
-                                            && event.type()
-                                                    != ExecutionEventType.TOOL_CALL_ARGS_DELTA) {
-                                        log.debug(
-                                                "[执行事件·入口转发] stage=event_received executionId={} taskId={} "
-                                                        + "sequence={} eventType={} status={}",
-                                                executionKey,
-                                                taskKey,
-                                                event.sequence(),
-                                                event.type(),
-                                                event.status());
-                                    }
-                                })
                         .doOnError(
                                 failure ->
                                         log.debug(

@@ -18,7 +18,6 @@ import com.xuejiai.aaf.framework.engine.knowledge.graph.ExtractionContract;
 import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyFragment.EntityTypeDecl;
 import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyFragment.RelationTypeDecl;
 import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyStore.EntityTypeRow;
-import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyStore.OntologyLock;
 import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyStore.RelationTypeDraft;
 import com.xuejiai.aaf.framework.engine.knowledge.ontology.OntologyStore.RelationTypeRow;
 import com.xuejiai.aaf.framework.engine.meta.runtime.NonRetryableTaskException;
@@ -195,8 +194,8 @@ public class OntologyRegistrationService implements OntologyRegistrationPort {
     // ------------------------------------------------------------------ 逐项判定
 
     /**
-     * 按编码判定每一项并解析层级：新实体类型按父类型先于子类型排序，父类型必须是生效项或片段内的新项，受保护类型不能作父类型，深度不超过
-     * {@link OntologyHierarchy#MAX_DEPTH}；约束引用的类型必须已生效或在片段中声明。
+     * 按编码判定每一项并解析层级：新实体类型按父类型先于子类型排序，父类型必须是生效项或片段内的新项，受保护类型不能作父类型，深度不超过 {@link
+     * OntologyHierarchy#MAX_DEPTH}；约束引用的类型必须已生效或在片段中声明。
      */
     static Plan plan(
             OntologyFragment fragment,
@@ -227,8 +226,7 @@ public class OntologyRegistrationService implements OntologyRegistrationPort {
                 pendingEntities.put(decl.code(), decl);
             } else if (!OntologyStore.ACTIVE.equals(existing.status())) {
                 throw conflict(
-                        "实体类型 %s 已存在且状态为 %s，请管理员处理"
-                                .formatted(decl.code(), existing.status()));
+                        "实体类型 %s 已存在且状态为 %s，请管理员处理".formatted(decl.code(), existing.status()));
             }
             // 同编码 ACTIVE：复用，父类型不同不视为冲突（D10）
         }
@@ -246,8 +244,7 @@ public class OntologyRegistrationService implements OntologyRegistrationPort {
             }
             if (!OntologyStore.ACTIVE.equals(existing.status())) {
                 throw conflict(
-                        "关系类型 %s 已存在且状态为 %s，请管理员处理"
-                                .formatted(decl.code(), existing.status()));
+                        "关系类型 %s 已存在且状态为 %s，请管理员处理".formatted(decl.code(), existing.status()));
             }
             var reason = constraintMismatch(decl, existing, activeEntityIds);
             if (reason != null) {
@@ -272,8 +269,7 @@ public class OntologyRegistrationService implements OntologyRegistrationPort {
                 var parent = decl.parentCode();
                 if (parent != null && !depths.containsKey(parent)) {
                     if (!remaining.containsKey(parent)) {
-                        throw invalid(
-                                "实体类型 %s 的父类型 %s 未生效且未在片段中声明".formatted(decl.code(), parent));
+                        throw invalid("实体类型 %s 的父类型 %s 未生效且未在片段中声明".formatted(decl.code(), parent));
                     }
                     continue;
                 }
@@ -283,7 +279,8 @@ public class OntologyRegistrationService implements OntologyRegistrationPort {
                 var depth = parent == null ? 1 : depths.get(parent) + 1;
                 if (depth > OntologyHierarchy.MAX_DEPTH) {
                     throw invalid(
-                            "实体类型层级超过 %d 层: %s".formatted(OntologyHierarchy.MAX_DEPTH, decl.code()));
+                            "实体类型层级超过 %d 层: %s"
+                                    .formatted(OntologyHierarchy.MAX_DEPTH, decl.code()));
                 }
                 depths.put(decl.code(), depth);
                 ordered.add(decl);
@@ -304,8 +301,7 @@ public class OntologyRegistrationService implements OntologyRegistrationPort {
             Set<String> newEntityCodes) {
         for (var code : codes) {
             if (!activeEntityIds.containsKey(code) && !newEntityCodes.contains(code)) {
-                throw invalid(
-                        "关系类型 %s 的约束引用了未生效且未在片段中声明的实体类型: %s".formatted(decl.code(), code));
+                throw invalid("关系类型 %s 的约束引用了未生效且未在片段中声明的实体类型: %s".formatted(decl.code(), code));
             }
         }
     }
@@ -349,7 +345,9 @@ public class OntologyRegistrationService implements OntologyRegistrationPort {
     private void checkCapacity(
             Plan plan, List<EntityTypeRow> entityRows, List<RelationTypeRow> relationRows) {
         var activeEntities =
-                entityRows.stream().filter(row -> OntologyStore.ACTIVE.equals(row.status())).count();
+                entityRows.stream()
+                        .filter(row -> OntologyStore.ACTIVE.equals(row.status()))
+                        .count();
         var activeRelations =
                 relationRows.stream()
                         .filter(row -> OntologyStore.ACTIVE.equals(row.status()))
@@ -458,9 +456,7 @@ public class OntologyRegistrationService implements OntologyRegistrationPort {
         return new NonRetryableTaskException("本体片段登记失败: " + message);
     }
 
-    /**
-     * 判定结果：待登记的新项（实体类型已按层级排序）与登记前生效实体类型的编码索引。
-     */
+    /** 判定结果：待登记的新项（实体类型已按层级排序）与登记前生效实体类型的编码索引。 */
     record Plan(
             List<EntityTypeDecl> newEntities,
             List<RelationTypeDecl> newRelations,

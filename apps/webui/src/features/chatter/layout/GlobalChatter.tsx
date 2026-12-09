@@ -8,6 +8,9 @@
  *
  * 挂在 WorkspaceLayout，全应用只初始化一次 runtime。
  *
+ * 页面经 useChatterPageSession 登记会话时（projectContext 优先），按技能锁定 target，
+ * 使用登记的独立线程 key 与页面 toolkit，并锁定工具栏（禁用角色/会话切换）。
+ *
  * @author AaronZZH & Kiro
  */
 
@@ -52,6 +55,9 @@ export function GlobalChatter({ availableModes = [], projectContext }: GlobalCha
   const setPendingDropItem = useChatterStore((s) => s.setPendingDropItem)
   const buttonPos = useChatterStore((s) => s.buttonPos)
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
+  const registeredPageSession = useChatterStore((s) => s.pageSession)
+  // 页面登记会话仅对登录态生效，且 projectContext 优先（项目详情页不受影响）
+  const pageSession = isAuthenticated && !projectContext ? registeredPageSession : null
 
   // 未登录强制 guest preset（AI 客服），不读 page 级配置；
   // 已登录但无 currentPageId 时用 ai 默认助理
@@ -77,15 +83,26 @@ export function GlobalChatter({ availableModes = [], projectContext }: GlobalCha
     setAttachments([])
   }, [isAuthenticated, config.agentRole])
 
+  // 进入/离开登记页面时会话切换，附件不跨会话保留
+  const pageThreadStorageKey = pageSession?.threadStorageKey
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 仅以会话 key 变化作为清空触发条件
+  useEffect(() => {
+    setAttachments([])
+  }, [pageThreadStorageKey])
+
   const runtimeTarget = useMemo(() => {
     if (projectContext) {
       return { type: "ai", assistantId: projectContext.assistantId } satisfies ChatterTarget
     }
     if (!isAuthenticated) return { type: "guest" } satisfies ChatterTarget
+    // 页面登记会话按技能锁定，不受工具栏角色选择影响
+    if (pageSession) {
+      return { type: "ai", agentSkill: pageSession.agentSkill } satisfies ChatterTarget
+    }
     return target.type === "guest"
       ? ({ type: "ai", agentRole: config.agentRole } satisfies ChatterTarget)
       : target
-  }, [config.agentRole, isAuthenticated, projectContext, target])
+  }, [config.agentRole, isAuthenticated, pageSession, projectContext, target])
   const taskModelSelectionEnabled =
     projectContext !== undefined ||
     (config.preset === "ai" && runtimeTarget.type === "ai" && isAuthenticated)
@@ -188,10 +205,12 @@ export function GlobalChatter({ availableModes = [], projectContext }: GlobalCha
         preset={projectContext ? "ai" : config.preset}
         target={runtimeTarget}
         onTargetChange={setTarget}
-        onNewSession={projectContext ? undefined : () => setAttachments([])}
+        onNewSession={projectContext || pageSession ? undefined : () => setAttachments([])}
         dragProps={dialogDragProps}
         availableModes={availableModes}
-        fixedTitle={projectContext ? "项目 Assistant" : undefined}
+        fixedTitle={
+          projectContext ? "项目 Assistant" : pageSession ? (pageSession.title ?? "AI 助理") : undefined
+        }
       />
     )
 
@@ -214,6 +233,8 @@ export function GlobalChatter({ availableModes = [], projectContext }: GlobalCha
     <ChatterRuntime
       target={runtimeTarget}
       projectContext={projectContext}
+      threadStorageKey={pageSession?.threadStorageKey}
+      toolkit={pageSession?.toolkit}
       taskModelSelection={taskModelSelectionEnabled ? taskModelSelection : undefined}
       displayPreferences={displayPreferences}
     >

@@ -34,13 +34,16 @@ import tools.jackson.databind.JsonNode;
  *
  * <ul>
  *   <li>上限：文件字节数 {@link DocumentImportLimits#maxModelBytes()}、节点数 {@link #MAX_MODEL_NODES}、解析耗时
- *       {@link DocumentImportLimits#parseTimeoutMillis()}、总字符数 {@link DocumentImportLimits#maxCharacters()}
+ *       {@link DocumentImportLimits#parseTimeoutMillis()}、总字符数 {@link
+ *       DocumentImportLimits#maxCharacters()}
  *   <li>实体名称为 {@code {模型名}/{节点名}}；骨骼与部件分属 BONE、PART 两种类型，同类型内清洗并转小写后重名者追加 {@code #节点下标}
- *   <li>每句只表达一个关系且全文唯一，作为三元组的 evidenceQuote；单节不超过 {@link ModelStructure#MAX_SECTION_CHARACTERS} 字，超出时拆为续节
- *   <li>驱动关系：动画的显著通道（旋转或平移幅度达到阈值）作用于部件的挂载骨骼或部件自身，或作用于蒙皮部件的有效关节（JOINTS_0 中权重大于
- *       {@link #MIN_JOINT_WEIGHT} 的关节）
- *   <li>组成（AAF-133 D18）：带子模型引用导入时，在常规章节后写"组成：{模型名}"一节，并生成模型到子模型的
- *       {@link #CONTAINS_MODEL} 三元组；子模型与本模型同名时只写文本不生成三元组
+ *   <li>每句只表达一个关系且全文唯一，作为三元组的 evidenceQuote；单节不超过 {@link ModelStructure#MAX_SECTION_CHARACTERS}
+ *       字，超出时拆为续节
+ *   <li>驱动关系：动画的显著通道（旋转或平移幅度达到阈值）作用于部件的挂载骨骼或部件自身，或作用于蒙皮部件的有效关节（JOINTS_0 中权重大于 {@link
+ *       #MIN_JOINT_WEIGHT} 的关节）
+ *   <li>组成（AAF-133 D18）：带子模型引用导入时，在常规章节后写"组成：{模型名}"一节，并生成模型到子模型的 {@link #CONTAINS_MODEL}
+ *       三元组；子模型与本模型同名时只写文本不生成三元组
+ *   <li>显示名（AAF-133）：传入动画、表情中文名时，相关句子写作"动画 挥手（{模型名}/Wave）……"，实体名不变，实体描述追加中文名
  * </ul>
  */
 @Component
@@ -142,6 +145,7 @@ public class GltfImporter implements DocumentImporter {
 
     private static final int MAX_MODEL_NAME = 60;
     private static final int MAX_NODE_NAME = 100;
+    private static final int MAX_DISPLAY_NAME = 32;
     private static final int MAX_LIST_LINE = 300;
     private static final int MODE_TRIANGLES = 4;
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
@@ -154,28 +158,36 @@ public class GltfImporter implements DocumentImporter {
         return Set.of("glb", "gltf");
     }
 
-    /** 原入口：等价于 {@code importDocument(input, filename, List.of())}。 */
+    /** 原入口：等价于 {@code importDocument(input, filename, List.of(), null)}。 */
     @Override
     public ImportResult importDocument(InputStream input, String filename) throws IOException {
-        return importDocument(input, filename, List.of());
+        return importDocument(input, filename, List.of(), null);
     }
 
     /**
-     * 带组成的导入：在常规章节之后写"组成：{模型名}"一节，并为每个不同名的子模型生成一条
-     * ({模型名}, MODEL) -CONTAINS_MODEL[包含]-> ({子模型名}, MODEL) 确定性三元组。
-     * 挂载节点不属于本模型当前部件或骨骼名时，省略该子模型的挂载说明行（AAF-133 D17）。
+     * 带组成与显示名的导入：在常规章节之后写"组成：{模型名}"一节，并为每个不同名的子模型生成一条 ({模型名}, MODEL)
+     * -CONTAINS_MODEL[包含]-> ({子模型名}, MODEL) 确定性三元组。 挂载节点不属于本模型当前部件或骨骼名时，省略该子模型的挂载说明行（AAF-133
+     * D17）。
      *
      * @param components 解析成功的直接子模型，按调用方给定顺序输出；为空时与原入口输出一致
+     * @param displayNames 动画与表情的中文显示名，键为原名；可空。有显示名的动画、表情在文本中写作"挥手（{模型名}/Wave）"，
+     *     实体名不变，实体描述带上中文名
      */
     public ImportResult importDocument(
-            InputStream input, String filename, List<ModelComponent> components)
+            InputStream input,
+            String filename,
+            List<ModelComponent> components,
+            ModelDisplayNames displayNames)
             throws IOException {
         var children = components == null ? List.<ModelComponent>of() : List.copyOf(components);
-        var bytes = input.readNBytes((int) Math.min(limits.maxModelBytes() + 1, Integer.MAX_VALUE - 8));
+        var names = displayNames == null ? ModelDisplayNames.EMPTY : displayNames;
+        var bytes =
+                input.readNBytes((int) Math.min(limits.maxModelBytes() + 1, Integer.MAX_VALUE - 8));
         if (bytes.length > limits.maxModelBytes()) {
             throw new IOException("glTF 模型超过大小限制: " + filename);
         }
-        var deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.parseTimeoutMillis());
+        var deadline =
+                System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.parseTimeoutMillis());
         Runnable guard =
                 () -> {
                     if (System.nanoTime() > deadline) {
@@ -186,7 +198,8 @@ public class GltfImporter implements DocumentImporter {
             var binary = "glb".equals(extension(filename));
             var model = GltfModel.parse(bytes, binary, MAX_MODEL_NODES, guard);
             var result =
-                    new Assembly(model, filename, binary ? "glb" : "gltf", guard).build(children);
+                    new Assembly(model, filename, binary ? "glb" : "gltf", guard, names)
+                            .build(children);
             if (result.totalCharacters() > limits.maxCharacters()) {
                 throw new IOException("glTF 解析文本总字符数超过安全限制: " + filename);
             }
@@ -231,6 +244,22 @@ public class GltfImporter implements DocumentImporter {
      */
     public record ModelComponent(String modelName, String mountNode) {}
 
+    /**
+     * 动画与表情的中文显示名（AAF-133）。
+     *
+     * @param animations 动画原名（清洗后，即 {@link ModelAssetProfile#animationDrivenParts()} 的键）→ 显示名
+     * @param expressions 表情原名（即 {@link ModelAssetProfile#expressionNames()} 的元素）→ 显示名
+     */
+    public record ModelDisplayNames(Map<String, String> animations, Map<String, String> expressions) {
+
+        static final ModelDisplayNames EMPTY = new ModelDisplayNames(Map.of(), Map.of());
+
+        public ModelDisplayNames {
+            animations = animations == null ? Map.of() : Map.copyOf(animations);
+            expressions = expressions == null ? Map.of() : Map.copyOf(expressions);
+        }
+    }
+
     /** 一次导入的解析状态。 */
     private static final class Assembly {
 
@@ -238,6 +267,7 @@ public class GltfImporter implements DocumentImporter {
         private final JsonNode root;
         private final String format;
         private final Runnable guard;
+        private final ModelDisplayNames displayNames;
         private final String modelName;
         private final JsonNode nodes;
 
@@ -270,11 +300,17 @@ public class GltfImporter implements DocumentImporter {
         private StringBuilder current;
         private boolean hasBody;
 
-        private Assembly(GltfModel model, String filename, String format, Runnable guard) {
+        private Assembly(
+                GltfModel model,
+                String filename,
+                String format,
+                Runnable guard,
+                ModelDisplayNames displayNames) {
             this.model = model;
             this.root = model.root();
             this.format = format;
             this.guard = guard;
+            this.displayNames = displayNames;
             this.nodes = root.path("nodes");
             this.modelName = modelName(root, filename);
         }
@@ -337,7 +373,8 @@ public class GltfImporter implements DocumentImporter {
                             partTriangles.values().stream().mapToLong(Long::longValue).sum(),
                             bboxMin,
                             bboxMax,
-                            profileDriven);
+                            profileDriven,
+                            List.copyOf(expressionNames.values()));
             long totalCharacters = sections.stream().mapToLong(s -> s.content().length()).sum();
             return new ImportResult(
                     List.copyOf(sections),
@@ -689,39 +726,64 @@ public class GltfImporter implements DocumentImporter {
                                             .mapToLong(Long::longValue)
                                             .sum()));
             if (bboxMin != null) {
-                line(
-                        modelName
-                                + " 的包围盒最小点为 "
-                                + point(bboxMin)
-                                + "，最大点为 "
-                                + point(bboxMax)
-                                + "。");
+                line(modelName + " 的包围盒最小点为 " + point(bboxMin) + "，最大点为 " + point(bboxMax) + "。");
             }
-            var generator = cleanName(root.path("asset").path("generator").asString(""), MAX_NODE_NAME);
+            var generator =
+                    cleanName(root.path("asset").path("generator").asString(""), MAX_NODE_NAME);
             if (!generator.isEmpty()) {
                 line(modelName + " 由 " + generator + " 导出。");
             }
             listLines(modelName + " 的部件", parts.stream().map(partNames::get).toList());
             listLines(modelName + " 的材质", List.copyOf(materialNames.values()));
-            listLines(modelName + " 的动画", List.copyOf(animationNames.values()));
-            listLines(modelName + " 的表情", List.copyOf(expressionNames.values()));
+            listLines(
+                    modelName + " 的动画",
+                    animationNames.values().stream()
+                            .map(name -> shortLabel(name, displayNames.animations()))
+                            .toList());
+            listLines(
+                    modelName + " 的表情",
+                    expressionNames.values().stream()
+                            .map(name -> shortLabel(name, displayNames.expressions()))
+                            .toList());
         }
 
         private void writeParts(
-                Map<Integer, List<Integer>> drivenParts, Map<Integer, Set<Integer>> effectiveJoints) {
+                Map<Integer, List<Integer>> drivenParts,
+                Map<Integer, Set<Integer>> effectiveJoints) {
             var partSet = new HashSet<>(parts);
             for (var part : parts) {
                 var name = qualified(partNames.get(part));
                 begin("部件：" + name, 2);
-                fact(name + " 是模型 " + modelName + " 的部件。", name, PART, "属于", PART_OF, modelName, MODEL);
+                fact(
+                        name + " 是模型 " + modelName + " 的部件。",
+                        name,
+                        PART,
+                        "属于",
+                        PART_OF,
+                        modelName,
+                        MODEL);
                 var parent = model.parent(part);
                 if (!effectiveJoints.containsKey(part) && parent >= 0) {
                     if (partSet.contains(parent)) {
                         var parentName = qualified(partNames.get(parent));
-                        fact(name + " 挂载于部件 " + parentName + "。", name, PART, "挂载于", PART_OF, parentName, PART);
+                        fact(
+                                name + " 挂载于部件 " + parentName + "。",
+                                name,
+                                PART,
+                                "挂载于",
+                                PART_OF,
+                                parentName,
+                                PART);
                     } else if (bones.contains(parent)) {
                         var boneName = qualified(boneNames.get(parent));
-                        fact(name + " 挂载于骨骼 " + boneName + "。", name, PART, "挂载于", PART_OF, boneName, BONE);
+                        fact(
+                                name + " 挂载于骨骼 " + boneName + "。",
+                                name,
+                                PART,
+                                "挂载于",
+                                PART_OF,
+                                boneName,
+                                BONE);
                     }
                 }
                 var joints = effectiveJoints.get(part);
@@ -730,11 +792,25 @@ public class GltfImporter implements DocumentImporter {
                 }
                 for (var material : partMaterials.get(part)) {
                     var materialName = qualified(materialNames.get(material));
-                    fact(name + " 使用材质 " + materialName + "。", name, PART, "使用", USES_MATERIAL, materialName, MATERIAL);
+                    fact(
+                            name + " 使用材质 " + materialName + "。",
+                            name,
+                            PART,
+                            "使用",
+                            USES_MATERIAL,
+                            materialName,
+                            MATERIAL);
                 }
                 for (var expression : partExpressions.get(part)) {
                     var expressionName = qualified(expression);
-                    fact(name + " 具有表情 " + expressionName + "。", name, PART, "具有表情", HAS_EXPRESSION, expressionName, EXPRESSION);
+                    fact(
+                            name + " 具有表情 " + label(expression, displayNames.expressions()) + "。",
+                            name,
+                            PART,
+                            "具有表情",
+                            HAS_EXPRESSION,
+                            expressionName,
+                            EXPRESSION);
                 }
                 var triangles = partTriangles.get(part);
                 if (triangles > 0) {
@@ -743,8 +819,20 @@ public class GltfImporter implements DocumentImporter {
                 drivenParts.forEach(
                         (animation, list) -> {
                             if (list.contains(part)) {
-                                var animationName = qualified(animationNames.get(animation));
-                                fact("动画 " + animationName + " 驱动 " + name + "。", animationName, ANIMATION, "驱动", DRIVES, name, PART);
+                                var rawName = animationNames.get(animation);
+                                var animationName = qualified(rawName);
+                                fact(
+                                        "动画 "
+                                                + label(rawName, displayNames.animations())
+                                                + " 驱动 "
+                                                + name
+                                                + "。",
+                                        animationName,
+                                        ANIMATION,
+                                        "驱动",
+                                        DRIVES,
+                                        name,
+                                        PART);
                             }
                         });
             }
@@ -754,14 +842,28 @@ public class GltfImporter implements DocumentImporter {
             for (var bone : bones) {
                 var name = qualified(boneNames.get(bone));
                 begin("骨骼：" + name, 2);
-                fact(name + " 是模型 " + modelName + " 的骨骼。", name, BONE, "属于", PART_OF, modelName, MODEL);
+                fact(
+                        name + " 是模型 " + modelName + " 的骨骼。",
+                        name,
+                        BONE,
+                        "属于",
+                        PART_OF,
+                        modelName,
+                        MODEL);
                 var ancestor = model.parent(bone);
                 while (ancestor >= 0 && !bones.contains(ancestor)) {
                     ancestor = model.parent(ancestor);
                 }
                 if (ancestor >= 0) {
                     var parentName = qualified(boneNames.get(ancestor));
-                    fact(name + " 是骨骼 " + parentName + " 的子骨骼。", name, BONE, "属于", PART_OF, parentName, BONE);
+                    fact(
+                            name + " 是骨骼 " + parentName + " 的子骨骼。",
+                            name,
+                            BONE,
+                            "属于",
+                            PART_OF,
+                            parentName,
+                            BONE);
                 }
             }
         }
@@ -777,7 +879,15 @@ public class GltfImporter implements DocumentImporter {
                 var color = pbr.path("baseColorFactor");
                 var colorText =
                         color.isArray() && color.size() == 4
-                                ? "(" + number(color.get(0).asDouble(1)) + ", " + number(color.get(1).asDouble(1)) + ", " + number(color.get(2).asDouble(1)) + ", " + number(color.get(3).asDouble(1)) + ")"
+                                ? "("
+                                        + number(color.get(0).asDouble(1))
+                                        + ", "
+                                        + number(color.get(1).asDouble(1))
+                                        + ", "
+                                        + number(color.get(2).asDouble(1))
+                                        + ", "
+                                        + number(color.get(3).asDouble(1))
+                                        + ")"
                                 : "(1, 1, 1, 1)";
                 line(
                         "%s 的基础色为 %s，金属度 %s，粗糙度 %s%s。"
@@ -786,7 +896,9 @@ public class GltfImporter implements DocumentImporter {
                                         colorText,
                                         number(pbr.path("metallicFactor").asDouble(1)),
                                         number(pbr.path("roughnessFactor").asDouble(1)),
-                                        material.path("doubleSided").asBoolean(false) ? "，双面渲染" : ""));
+                                        material.path("doubleSided").asBoolean(false)
+                                                ? "，双面渲染"
+                                                : ""));
                 var users =
                         parts.stream()
                                 .filter(part -> partMaterials.get(part).contains(entry.getKey()))
@@ -799,11 +911,12 @@ public class GltfImporter implements DocumentImporter {
                 throws IOException {
             for (var entry : animationNames.entrySet()) {
                 var name = qualified(entry.getValue());
+                var text = label(entry.getValue(), displayNames.animations());
                 var animation = animations.get(entry.getKey());
-                begin("动画：" + name, 2);
+                begin("动画：" + text, 2);
                 var duration = duration(animation);
                 line(
-                        name
+                        text
                                 + " 是模型 "
                                 + modelName
                                 + " 的动画"
@@ -813,7 +926,14 @@ public class GltfImporter implements DocumentImporter {
                                 + " 个动画通道。");
                 for (var bone : drivenBones.get(entry.getKey())) {
                     var boneName = qualified(boneNames.get(bone));
-                    fact("动画 " + name + " 驱动骨骼 " + boneName + "。", name, ANIMATION, "驱动", DRIVES, boneName, BONE);
+                    fact(
+                            "动画 " + text + " 驱动骨骼 " + boneName + "。",
+                            name,
+                            ANIMATION,
+                            "驱动",
+                            DRIVES,
+                            boneName,
+                            BONE);
                 }
             }
         }
@@ -836,16 +956,38 @@ public class GltfImporter implements DocumentImporter {
 
         private void writeExpressions() {
             for (var expression : expressionNames.values()) {
-                var name = qualified(expression);
-                begin("表情：" + name, 2);
-                line(name + " 是模型 " + modelName + " 的表情。");
+                var text = label(expression, displayNames.expressions());
+                begin("表情：" + text, 2);
+                line(text + " 是模型 " + modelName + " 的表情。");
                 var owners =
                         parts.stream()
                                 .filter(part -> partExpressions.get(part).contains(expression))
                                 .map(part -> qualified(partNames.get(part)))
                                 .toList();
-                listLines("提供表情 " + name + " 的部件", owners);
+                listLines("提供表情 " + text + " 的部件", owners);
             }
+        }
+
+        /** 文本标签：有显示名时为"挥手（{模型名}/Wave）"，否则为实体名；实体名保留在括号内，证据句仍含实体名。 */
+        private String label(String rawName, Map<String, String> names) {
+            var name = qualified(rawName);
+            var display = displayName(rawName, names);
+            return display == null ? name : display + "（" + name + "）";
+        }
+
+        /** 概览列表中的短标签：有显示名时为"挥手（Wave）"，否则为原名。 */
+        private static String shortLabel(String rawName, Map<String, String> names) {
+            var display = displayName(rawName, names);
+            return display == null ? rawName : display + "（" + rawName + "）";
+        }
+
+        private static String displayName(String rawName, Map<String, String> names) {
+            var value = names.get(rawName);
+            if (value == null) {
+                return null;
+            }
+            var cleaned = cleanName(value, MAX_DISPLAY_NAME);
+            return cleaned.isEmpty() ? null : cleaned;
         }
 
         /** 部件与骨骼的唯一节点名：先部件后骨骼，各按节点下标升序，同一节点名只出现一次。 */
@@ -866,7 +1008,8 @@ public class GltfImporter implements DocumentImporter {
                             .map(
                                     component ->
                                             new ModelComponent(
-                                                    cleanName(component.modelName(), MAX_MODEL_NAME),
+                                                    cleanName(
+                                                            component.modelName(), MAX_MODEL_NAME),
                                                     component.mountNode()))
                             .filter(component -> !component.modelName().isEmpty())
                             .toList();
@@ -916,7 +1059,9 @@ public class GltfImporter implements DocumentImporter {
 
         /** 追加一行；超过单节上限时以"（续N）"标题另起一节，一行不跨节。 */
         private void line(String text) {
-            if (hasBody && current.length() + 1 + text.length() > ModelStructure.MAX_SECTION_CHARACTERS) {
+            if (hasBody
+                    && current.length() + 1 + text.length()
+                            > ModelStructure.MAX_SECTION_CHARACTERS) {
                 sections.add(new DocumentSection(current.toString(), level, Map.of()));
                 continuation++;
                 current = new StringBuilder(heading + "（续" + continuation + "）");
@@ -969,7 +1114,15 @@ public class GltfImporter implements DocumentImporter {
                 String relation,
                 String object,
                 String objectType) {
-            fact(sentence, subject, subjectType, predicate, relation, object, objectType, description(objectType));
+            fact(
+                    sentence,
+                    subject,
+                    subjectType,
+                    predicate,
+                    relation,
+                    object,
+                    objectType,
+                    description(objectType, object));
         }
 
         /** 同上，客体描述由调用方给出（子模型的格式未知，描述用"3D 模型"）。 */
@@ -991,7 +1144,7 @@ public class GltfImporter implements DocumentImporter {
                             subject,
                             subjectType,
                             null,
-                            description(subjectType),
+                            description(subjectType, subject),
                             predicate,
                             relation,
                             null,
@@ -1007,6 +1160,23 @@ public class GltfImporter implements DocumentImporter {
                             null,
                             null,
                             Map.of("source", SOURCE_ATTRIBUTE)));
+        }
+
+        /** 实体描述；有显示名的动画、表情追加"，中文名 {显示名}"，便于中文检索。 */
+        private String description(String type, String entityName) {
+            var base = description(type);
+            var prefix = modelName + "/";
+            if (entityName == null || !entityName.startsWith(prefix)) {
+                return base;
+            }
+            var rawName = entityName.substring(prefix.length());
+            var display =
+                    switch (type) {
+                        case ANIMATION -> displayName(rawName, displayNames.animations());
+                        case EXPRESSION -> displayName(rawName, displayNames.expressions());
+                        default -> null;
+                    };
+            return display == null ? base : base + "，中文名 " + display;
         }
 
         private String description(String type) {

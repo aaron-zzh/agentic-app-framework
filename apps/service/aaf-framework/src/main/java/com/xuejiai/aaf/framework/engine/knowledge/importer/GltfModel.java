@@ -19,8 +19,8 @@ import tools.jackson.databind.JsonNode;
 /**
  * glTF 2.0 容器读取：GLB 头与数据块、内嵌缓冲区、访问器寻址与节点静止姿态变换（AAF-131）。
  *
- * <p>只读取导入器需要的数据：访问器按 accessor/bufferView/byteStride 寻址，处理小端、归一化整数分量（KHR_mesh_quantization）与稀疏访问器；不解码网格顶点位置。
- * 矩阵均为 glTF 约定的列主序 4×4。
+ * <p>只读取导入器需要的数据：访问器按 accessor/bufferView/byteStride
+ * 寻址，处理小端、归一化整数分量（KHR_mesh_quantization）与稀疏访问器；不解码网格顶点位置。 矩阵均为 glTF 约定的列主序 4×4。
  */
 final class GltfModel {
 
@@ -126,9 +126,7 @@ final class GltfModel {
         return requireAccessor(accessor);
     }
 
-    /**
-     * 读取访问器全部分量为 float：浮点原样返回，归一化整数换算到 [0,1] 或 [-1,1]，非归一化整数返回原值；稀疏访问器覆盖对应元素。
-     */
+    /** 读取访问器全部分量为 float：浮点原样返回，归一化整数换算到 [0,1] 或 [-1,1]，非归一化整数返回原值；稀疏访问器覆盖对应元素。 */
     float[] readFloats(int accessorIndex) throws IOException {
         guard.run();
         var accessor = requireAccessor(accessorIndex);
@@ -150,7 +148,8 @@ final class GltfModel {
             offset = accessor.path("byteOffset").asLong(0);
             if (count > 0
                     && (offset < 0
-                            || offset + (long) stride * (count - 1) + elementSize > view.length())) {
+                            || offset + (long) stride * (count - 1) + elementSize
+                                    > view.length())) {
                 throw new IOException("glTF 访问器越界: " + accessorIndex);
             }
         }
@@ -170,7 +169,8 @@ final class GltfModel {
         }
         var sparse = accessor.path("sparse");
         if (sparse.isObject()) {
-            applySparse(accessorIndex, sparse, values, count, components, componentType, normalized);
+            applySparse(
+                    accessorIndex, sparse, values, count, components, componentType, normalized);
         }
         return values;
     }
@@ -252,7 +252,8 @@ final class GltfModel {
         return new View(buffer, (int) offset, (int) length, view.path("byteStride").asInt(0));
     }
 
-    private static float read(ByteBuffer buffer, int position, int componentType, boolean normalized)
+    private static float read(
+            ByteBuffer buffer, int position, int componentType, boolean normalized)
             throws IOException {
         return switch (componentType) {
             case FLOAT -> buffer.getFloat(position);

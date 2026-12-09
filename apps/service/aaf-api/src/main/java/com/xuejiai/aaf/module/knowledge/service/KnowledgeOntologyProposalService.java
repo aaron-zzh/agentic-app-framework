@@ -110,12 +110,12 @@ public class KnowledgeOntologyProposalService
                                 request.payload() == null ? Map.of() : request.payload(),
                                 request.reason()),
                         ActorRef.human(currentUserId()));
-        var rowId =
+        var primaryId =
                 repository
                         .findByStableId(proposalId)
                         .map(KnowledgeOntologyProposal::getId)
                         .orElseThrow(() -> new IllegalStateException("提案写入后不可见: " + proposalId));
-        return getByIdWithAccess(rowId, "detail", CrudOperation.GET, AccessMode.ADMIN_MAINTENANCE);
+        return getByIdWithAccess(primaryId, "detail", CrudOperation.GET, AccessMode.ADMIN_MAINTENANCE);
     }
 
     @Override
@@ -139,7 +139,8 @@ public class KnowledgeOntologyProposalService
     @Transactional
     public KnowledgeOntologyActionVO approve(Long id) {
         var proposal = requireActionTarget(id);
-        var result = proposalService.approve(proposal.getStableId(), ActorRef.human(currentUserId()));
+        var result =
+                proposalService.approve(proposal.getStableId(), ActorRef.human(currentUserId()));
         return new KnowledgeOntologyActionVO(id, result.status());
     }
 

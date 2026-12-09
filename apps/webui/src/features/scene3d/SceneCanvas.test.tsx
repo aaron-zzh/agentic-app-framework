@@ -67,8 +67,6 @@ describe("SceneCanvas", () => {
     expect(props.animationLoops).toEqual({ Idle: true, Wave: false })
     expect(props.animation?.key).toBe("Idle")
     expect(props.view).toEqual({
-      position: [-5, 3, 10],
-      target: [0, 2, 0],
       minDistance: 2,
       maxDistance: 30
     })
@@ -81,8 +79,9 @@ describe("SceneCanvas", () => {
       const store = useSceneStore.getState()
       store.playAnimation("Wave")
       store.setExpression("Angry")
-      store.highlight(["head"])
+      // 手动点选会清除指令高亮，所以先选中再高亮
       store.selectPart("head")
+      store.highlight(["head"])
       store.setVisible(["head"], false)
       store.setMaterial(["head"], "Main")
       store.focus(["head"])

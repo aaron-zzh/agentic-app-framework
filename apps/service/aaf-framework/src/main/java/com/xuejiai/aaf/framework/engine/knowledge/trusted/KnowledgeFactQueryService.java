@@ -68,7 +68,9 @@ public class KnowledgeFactQueryService {
             Set<Integer> ontologyVersionNos,
             Set<UUID> evidenceIds) {}
 
-    /** @param nextCursor 没有下一页时为 null */
+    /**
+     * @param nextCursor 没有下一页时为 null
+     */
     public record FactPage(int ontologyVersionNo, List<FactView> items, String nextCursor) {}
 
     /** 调用方需先通过现有知识库授权（KnowledgeAccessScopeAdapter）取得可读知识库集合。 */
@@ -95,13 +97,13 @@ public class KnowledgeFactQueryService {
                         FROM ai_knowledge_fact f
                         JOIN ai_knowledge_base b ON b.id = f.knowledge_base_id AND b.deleted = false
                         JOIN ai_knowledge_entity s ON s.id = f.subject_entity_id
-                        JOIN ai_knowledge_entity_type st ON st.id = s.entity_type_id
-                        LEFT JOIN ai_knowledge_relation_type r ON r.id = f.relation_type_id
+                        JOIN ai_knowledge_entity_type st ON st.stable_id = s.entity_type_id
+                        LEFT JOIN ai_knowledge_relation_type r ON r.stable_id = f.relation_type_id
                         LEFT JOIN ai_knowledge_entity o ON o.id = f.object_entity_id
-                        LEFT JOIN ai_knowledge_entity_type ot ON ot.id = o.entity_type_id
+                        LEFT JOIN ai_knowledge_entity_type ot ON ot.stable_id = o.entity_type_id
                         JOIN ai_knowledge_fact_evidence assertion ON assertion.fact_id = f.id
                         JOIN ai_knowledge_ontology_version v
-                          ON v.id = assertion.ontology_version_id
+                          ON v.stable_id = assertion.ontology_version_id
                         JOIN ai_knowledge_evidence e ON e.id = assertion.evidence_id
                         JOIN ai_knowledge_document d ON d.active_run_id = e.run_id AND d.deleted = false
                         JOIN ai_knowledge_chunk ec ON ec.stable_id = e.focus_chunk_id AND ec.enabled

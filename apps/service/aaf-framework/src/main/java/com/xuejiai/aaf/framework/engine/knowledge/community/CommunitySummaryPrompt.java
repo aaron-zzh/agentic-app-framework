@@ -33,8 +33,8 @@ public final class CommunitySummaryPrompt {
             String title, String summary, List<String> keyEntities, Double rating) {}
 
     /**
-     * 校验结构化输出：标题与摘要折叠空白并截断，核心实体只保留输入中出现过的名称（去重、最多 {@link #MAX_KEY_ENTITIES} 个），评分限制在 0～10；标题或摘要为空时返回
-     * null。
+     * 校验结构化输出：标题与摘要折叠空白并截断，核心实体只保留输入中出现过的名称（去重、最多 {@link #MAX_KEY_ENTITIES} 个），评分限制在
+     * 0～10；标题或摘要为空时返回 null。
      */
     public static SummaryContent sanitize(CommunitySummaryOutput output, Set<String> knownNames) {
         if (output == null) {

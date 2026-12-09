@@ -66,6 +66,16 @@ export function parseSceneCommand(result: unknown): SceneCommand | null {
       return null
     }
   }
+  // 助理工具结果是公共事件载荷，指令放在工具声明的 clientCommand（JSON 字符串）中
+  if (typeof value === "object" && value !== null && "clientCommand" in value) {
+    const clientCommand = (value as { clientCommand: unknown }).clientCommand
+    if (typeof clientCommand !== "string") return null
+    try {
+      value = JSON.parse(clientCommand)
+    } catch {
+      return null
+    }
+  }
   const parsed = sceneCommandSchema.safeParse(value)
   return parsed.success ? parsed.data : null
 }

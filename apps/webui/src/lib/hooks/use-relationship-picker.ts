@@ -32,7 +32,10 @@ function readRecent(endpoint?: string): RelationOption[] {
 }
 
 /** 把选项接口返回的记录映射为选项。 */
-export function toRelationOption(record: Record<string, unknown>, displayField = "name"): RelationOption {
+export function toRelationOption(
+  record: Record<string, unknown>,
+  displayField = "name"
+): RelationOption {
   return {
     id: String(record.id),
     label: String(

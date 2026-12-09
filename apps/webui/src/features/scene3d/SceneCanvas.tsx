@@ -12,21 +12,18 @@
  * @author AaronZZH & Kiro
  */
 
-import { useEffect, useMemo } from "react"
+import { useCallback, useEffect, useMemo } from "react"
 import type { SceneManifest } from "@/lib/api/rest/scene3d"
 import { useSceneStore } from "./scene-store"
 import { ModelViewer, type ModelViewerView } from "./viewer/ModelViewer"
 
-/** 初始相机位置与观察点（与 three.js 官方 RobotExpressive 示例一致） */
+/** 3D 场景页相机距离限制；初始视角按模型包围盒自动取景 */
 const SCENE_VIEW: ModelViewerView = {
-  position: [-5, 3, 10],
-  target: [0, 2, 0],
   minDistance: 2,
   maxDistance: 30
 }
 
 const handleSelect = (key: string | null) => useSceneStore.getState().selectPart(key)
-const handleAnimationFinished = (key: string) => useSceneStore.getState().finishAnimation(key)
 
 export interface SceneCanvasProps {
   manifest: SceneManifest
@@ -48,6 +45,14 @@ export function SceneCanvas({ manifest, className }: SceneCanvasProps) {
   )
   const animationLoops = useMemo(
     () => Object.fromEntries(manifest.animations.map((a) => [a.key, a.loop])),
+    [manifest.animations]
+  )
+  // 非循环动画播完回到待机；holdOnFinish 的动画（倒地、坐下）停在最后一帧，直到播放下一个动画
+  const handleAnimationFinished = useCallback(
+    (key: string) => {
+      const held = manifest.animations.some((a) => a.key === key && a.holdOnFinish === true)
+      if (!held) useSceneStore.getState().finishAnimation(key)
+    },
     [manifest.animations]
   )
 

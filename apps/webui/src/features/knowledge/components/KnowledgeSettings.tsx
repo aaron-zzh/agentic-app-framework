@@ -52,9 +52,7 @@ export function KnowledgeSettings({ knowledgeBase }: KnowledgeSettingsProps) {
   const [chunkSize, setChunkSize] = useState(knowledgeBase.chunkSize)
   const [chunkOverlap, setChunkOverlap] = useState(knowledgeBase.chunkOverlap)
   const [communityEnabled, setCommunityEnabled] = useState(knowledgeBase.communityEnabled)
-  const [communitySearchMode, setCommunitySearchMode] = useState(
-    knowledgeBase.communitySearchMode
-  )
+  const [communitySearchMode, setCommunitySearchMode] = useState(knowledgeBase.communitySearchMode)
   const communityEnabledId = useId()
 
   const { mutate: update, isPending } = useUpdateKnowledgeBase()

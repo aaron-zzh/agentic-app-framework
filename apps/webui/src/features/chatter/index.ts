@@ -18,7 +18,7 @@
 export { Chatter } from "./Chatter"
 export { ChatterComposer } from "./composer"
 export { ContextChip, DraggableItem, DroppableComposer, useSemanticDraggable } from "./dnd"
-export { useChatterLayoutPreference, useTaskList } from "./hooks"
+export { useChatterLayoutPreference, useChatterPageSession, useTaskList } from "./hooks"
 export {
   ChatterLayout as ChatterLayoutContainer,
   ChatterPanel,

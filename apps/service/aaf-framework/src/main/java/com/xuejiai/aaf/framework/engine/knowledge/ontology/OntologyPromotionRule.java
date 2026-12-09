@@ -6,9 +6,7 @@ import java.util.UUID;
 import com.xuejiai.aaf.common.util.JsonUtils;
 import com.xuejiai.aaf.framework.engine.knowledge.graph.ExtractionContract;
 
-/**
- * 候选自动生效的纯函数判定：阈值与小库规则、容量、过期，以及新项编码的冲突保护。{@link OntologyEvolutionService} 在本体行锁内按此结果改写项表与候选。
- */
+/** 候选自动生效的纯函数判定：阈值与小库规则、容量、过期，以及新项编码的冲突保护。{@link OntologyEvolutionService} 在本体行锁内按此结果改写项表与候选。 */
 public final class OntologyPromotionRule {
 
     private OntologyPromotionRule() {}
@@ -16,7 +14,10 @@ public final class OntologyPromotionRule {
     /** 自动生效阈值；文档数阈值在判定时取与已发布文档数的较小值。 */
     public record Thresholds(int minOccurrences, int minDocuments) {
 
-        /** 平台默认值叠加知识库级覆盖（{@code ai_knowledge_ontology.settings} 中正整数的 minOccurrences / minDocuments）。 */
+        /**
+         * 平台默认值叠加知识库级覆盖（{@code ai_knowledge_ontology.settings} 中正整数的 minOccurrences /
+         * minDocuments）。
+         */
         public static Thresholds of(OntologyProperties properties, String settingsJson) {
             var minOccurrences = properties.minOccurrences();
             var minDocuments = properties.minDocuments();
@@ -87,8 +88,7 @@ public final class OntologyPromotionRule {
     }
 
     /**
-     * 编码冲突保护：建议编码被生效项占用时映射到该项；被非生效项占用时改用 {@link ExtractionContract#fallbackCode}
-     * 哈希编码，哈希编码再按同一规则判定。
+     * 编码冲突保护：建议编码被生效项占用时映射到该项；被非生效项占用时改用 {@link ExtractionContract#fallbackCode} 哈希编码，哈希编码再按同一规则判定。
      *
      * @param itemsByCode 同 kind 已有项（含本次演进中新建的项），按编码索引
      */

@@ -22,6 +22,11 @@ import com.xuejiai.aaf.framework.intelligent.shared.event.publication.AafAiTaskE
 @Component
 public final class ExecutionEventPublicMapper {
 
+    /** 工具声明的客户端指令键，与工具证据白名单（ToolResultEvidenceStore）保持一致。 */
+    private static final String CLIENT_COMMAND_KEY = "clientCommand";
+
+    private static final int CLIENT_COMMAND_MAX_LENGTH = 4096;
+
     public AafAiTaskEvent map(ExecutionEvent event) {
         return map(event, null, Delivery.LIVE_BEST_EFFORT);
     }
@@ -145,6 +150,9 @@ public final class ExecutionEventPublicMapper {
                 copyPositiveLong(source, safe, "artifactId");
                 copyPositiveLong(source, safe, "artifactVersionId");
                 copyBoolean(source, safe, "reversible");
+                if (event.type() == ExecutionEventType.TOOL_CALL_COMPLETED) {
+                    copyClientCommand(source, safe);
+                }
             }
             case TOOL_CALL_ARGS_DELTA, TOOL_CALL_ARGS_COMPLETED ->
                     copyContentDraftPreview(event.type(), source, safe);
@@ -240,6 +248,17 @@ public final class ExecutionEventPublicMapper {
             target.put("contentDelta", contentDelta);
         } else {
             target.put("contentPreviewCompleted", true);
+        }
+    }
+
+    /** 工具声明的客户端指令：证据层已限长，这里只放行单行非空字符串。 */
+    private static void copyClientCommand(Map<String, Object> source, Map<String, Object> target) {
+        var value = source.get(CLIENT_COMMAND_KEY);
+        if (value instanceof String text
+                && !text.isBlank()
+                && !text.contains("\n")
+                && text.length() <= CLIENT_COMMAND_MAX_LENGTH) {
+            target.put(CLIENT_COMMAND_KEY, text);
         }
     }
 

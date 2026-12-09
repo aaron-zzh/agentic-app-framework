@@ -11,6 +11,7 @@ import { useTheme } from "next-themes"
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
+import "@/lib/monaco/configure-monaco"
 import { cn } from "@/lib/utils"
 
 import { formatJsonFieldText, isValidJsonText, toJsonFieldValue } from "../../lib/json-field-value"

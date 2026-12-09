@@ -37,9 +37,11 @@ import tools.jackson.core.type.TypeReference;
  * 本体结构性变更提案：创建、审核通过与驳回。
  *
  * <ul>
- *   <li>{@link #propose}：锁本体行，按编码定位涉及项，用 {@link OntologyChangeApplier} 试算校验，统计涉及项当前的影响范围并记录基线版本。提案只是一行记录，通过前不修改项表与版本（AC-10、AC-11）。
+ *   <li>{@link #propose}：锁本体行，按编码定位涉及项，用 {@link OntologyChangeApplier}
+ *       试算校验，统计涉及项当前的影响范围并记录基线版本。提案只是一行记录，通过前不修改项表与版本（AC-10、AC-11）。
  *   <li>{@link #approve}：锁本体行与提案行，先做过期判定（AC-14，过期即置为 EXPIRED 并返回）；再按变更类型修改项表与同义词，生成 {@code
- *       PROPOSAL_APPROVED} 版本，提案置为 APPROVED 并登记回填（{@code version:{no}}），提交后投递回填任务。回填成功后由回填服务置为 APPLIED（AC-12）。
+ *       PROPOSAL_APPROVED} 版本，提案置为 APPROVED 并登记回填（{@code version:{no}}），提交后投递回填任务。回填成功后由回填服务置为
+ *       APPLIED（AC-12）。
  *   <li>{@link #reject}：要求审核意见，只更新提案行（AC-13）。
  * </ul>
  *
@@ -130,7 +132,11 @@ public class OntologyProposalService {
                         : itemId(entity, targetCode, entityRows, relationRows, "目标项");
         var change =
                 new Change(
-                        draft.changeType(), draft.targetKind(), sourceId, targetId, draft.payload());
+                        draft.changeType(),
+                        draft.targetKind(),
+                        sourceId,
+                        targetId,
+                        draft.payload());
         // 试算：不合法的变更在创建时即拒绝，通过前不修改项表
         plan(entityRows, relationRows, change);
         if (store.existsPendingProposal(
@@ -338,8 +344,7 @@ public class OntologyProposalService {
     private ProposalRow requireProposal(UUID proposalId) {
         Objects.requireNonNull(proposalId, "proposalId");
         return store.findProposal(proposalId)
-                .orElseThrow(
-                        () -> new BusinessException(GlobalErrorCode.NOT_FOUND, "本体变更提案不存在"));
+                .orElseThrow(() -> new BusinessException(GlobalErrorCode.NOT_FOUND, "本体变更提案不存在"));
     }
 
     private ProposalRow lockPending(Long knowledgeBaseId, UUID proposalId) {

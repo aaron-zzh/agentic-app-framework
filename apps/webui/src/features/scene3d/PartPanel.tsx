@@ -89,7 +89,13 @@ function PartCard({ manifest, part }: { manifest: SceneManifest; part: ScenePart
         <Button
           variant="outline"
           size="xs"
-          onClick={() => store().highlight(highlighted ? [] : [part.key])}
+          onClick={() => {
+            // 多部件高亮时只切换当前部件，不清掉其他部件
+            const current = store().highlighted
+            store().highlight(
+              highlighted ? current.filter((key) => key !== part.key) : [...current, part.key]
+            )
+          }}
         >
           <Highlighter data-icon="inline-start" />
           {highlighted ? "取消高亮" : "高亮"}

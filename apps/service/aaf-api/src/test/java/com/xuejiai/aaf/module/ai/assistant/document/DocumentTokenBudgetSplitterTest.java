@@ -68,7 +68,8 @@ class DocumentTokenBudgetSplitterTest {
     void should_clip_single_section_exceeding_section_limit() {
         // 准备参数：单段上限为 2 字符，段落实际 4 字符
         var splitter = new DocumentTokenBudgetSplitter(new DocumentTokenBudgetLimits(1000, 2));
-        var result = new ImportResult(List.of(new DocumentSection("超长段落", 0, Map.of())), "标题", 4, null);
+        var result =
+                new ImportResult(List.of(new DocumentSection("超长段落", 0, Map.of())), "标题", 4, null);
 
         // 调用
         var split = splitter.split(result, "fileKey", "hash", "PlainTextImporter");
@@ -82,7 +83,8 @@ class DocumentTokenBudgetSplitterTest {
     void should_generate_log_summary_with_key_fields() {
         // 准备参数
         var splitter = new DocumentTokenBudgetSplitter(new DocumentTokenBudgetLimits(1000, 500));
-        var result = new ImportResult(List.of(new DocumentSection("内容", 0, Map.of())), "标题", 2, null);
+        var result =
+                new ImportResult(List.of(new DocumentSection("内容", 0, Map.of())), "标题", 2, null);
 
         // 调用
         var split = splitter.split(result, "fileKey", "hash", "PlainTextImporter");

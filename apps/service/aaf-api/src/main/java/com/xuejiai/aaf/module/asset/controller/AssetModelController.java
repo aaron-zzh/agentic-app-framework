@@ -38,7 +38,11 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class AssetModelController
         extends BaseCrudController<
-                AssetModel, AssetModelVO, AssetModelCreateDTO, AssetModelUpdateDTO, AssetModelPageDTO> {
+                AssetModel,
+                AssetModelVO,
+                AssetModelCreateDTO,
+                AssetModelUpdateDTO,
+                AssetModelPageDTO> {
 
     private final AssetModelService service;
     private final AssetModelFileService fileService;
@@ -49,7 +53,8 @@ public class AssetModelController
     }
 
     @Operation(summary = "上传并校验模型文件（不建资产）")
-    @PreAuthorize("hasAnyAuthority('asset:model:create', 'asset:model:update')")
+    @PreAuthorize(
+            "hasPermission(null, 'asset:model:create') or hasPermission(null, 'asset:model:update')")
     @PostMapping(path = "/files", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public Result<AssetModelFileVO> uploadFile(@RequestParam("file") MultipartFile file) {
         return Result.success(fileService.upload(file));

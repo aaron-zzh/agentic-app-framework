@@ -41,6 +41,16 @@ public final class ToolResultEvidenceStore {
     /** 全局条目上限：正常并发下远达不到，触及即说明存在泄漏路径。 */
     public static final int DEFAULT_MAX_ENTRIES = 10_000;
 
+    /**
+     * 工具声明的客户端指令（紧凑 JSON 字符串），由前端按工具名解析执行，如 scene_control 的场景指令。
+     *
+     * <p>仅工具主动放入元数据时出边界；内容必须由工具自身从受控数据（清单、已校验参数）生成，不得含用户资料或检索内容。
+     */
+    public static final String CLIENT_COMMAND_KEY = "clientCommand";
+
+    /** 客户端指令长度上限，超出即丢弃。 */
+    public static final int CLIENT_COMMAND_MAX_LENGTH = 4096;
+
     /** 允许出边界的元数据键白名单，其余一律丢弃。 */
     private static final Set<String> ALLOWED_METADATA_KEYS =
             Set.of(
@@ -54,6 +64,7 @@ public final class ToolResultEvidenceStore {
                     "requestId",
                     "clarificationRequired",
                     ToolGatewayPort.CONTROL_HANDOFF_KEY,
+                    CLIENT_COMMAND_KEY,
                     "promotedTaskId");
 
     private final ConcurrentMap<EvidenceKey, StoredEvidence> evidence = new ConcurrentHashMap<>();
@@ -88,7 +99,9 @@ public final class ToolResultEvidenceStore {
         if (metadata != null) {
             metadata.forEach(
                     (key, value) -> {
-                        if (ALLOWED_METADATA_KEYS.contains(key) && isSafeScalar(value)) {
+                        if (ALLOWED_METADATA_KEYS.contains(key)
+                                && isSafeScalar(value)
+                                && withinClientCommandLimit(key, value)) {
                             safe.put(key, value);
                         }
                     });
@@ -176,6 +189,17 @@ public final class ToolResultEvidenceStore {
     }
 
     /** 只放行标量：嵌套结构可能携带敏感明细，NaN/Infinity 无法安全序列化。 */
+    private static boolean withinClientCommandLimit(String key, Object value) {
+        if (!CLIENT_COMMAND_KEY.equals(key)) {
+            return true;
+        }
+        if (value instanceof String text && !text.isBlank() && text.length() <= CLIENT_COMMAND_MAX_LENGTH) {
+            return true;
+        }
+        log.warn("工具客户端指令为空或超过 {} 字符，已丢弃", CLIENT_COMMAND_MAX_LENGTH);
+        return false;
+    }
+
     private static boolean isSafeScalar(Object value) {
         return value instanceof String
                 || value instanceof Boolean

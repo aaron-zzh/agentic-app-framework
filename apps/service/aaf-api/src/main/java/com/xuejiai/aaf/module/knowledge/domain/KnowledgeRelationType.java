@@ -20,14 +20,14 @@ import lombok.Setter;
 /**
  * 知识库关系类型（后台只读视图）。
  *
- * <p>CRUD 主键为 {@code row_id}；UUID 列 {@code id} 是业务键与事实外键目标，映射为 {@link #stableId}。主体/客体类型约束以逗号分隔的编码展示。
+ * <p>CRUD 主键为 {@code id}；UUID 列 {@code stable_id} 是业务键与事实外键目标，映射为 {@link
+ * #stableId}。主体/客体类型约束以逗号分隔的编码展示。
  */
 @Getter
 @Setter
 @Entity
 @Immutable
 @Table(name = "ai_knowledge_relation_type")
-@AttributeOverride(name = "id", column = @Column(name = "row_id"))
 @AttributeOverride(
         name = "createTime",
         column = @Column(name = "created_at", insertable = false, updatable = false))
@@ -35,10 +35,10 @@ import lombok.Setter;
 @SQLDelete(
         sql =
                 "UPDATE ai_knowledge_relation_type SET deleted = true, delete_time = CURRENT_TIMESTAMP"
-                        + " WHERE row_id = ?")
+                        + " WHERE id = ?")
 public class KnowledgeRelationType extends BaseEntity {
 
-    @Column(name = "id", nullable = false, insertable = false, updatable = false)
+    @Column(name = "stable_id", nullable = false, insertable = false, updatable = false)
     private UUID stableId;
 
     @CrudReference(
@@ -71,15 +71,15 @@ public class KnowledgeRelationType extends BaseEntity {
     /** 主体类型约束编码，逗号分隔；为空表示不限。 */
     @Formula(
             "(select string_agg(t.code, ',') from ai_knowledge_relation_type_constraint c"
-                    + " join ai_knowledge_entity_type t on t.id = c.entity_type_id"
-                    + " where c.relation_type_id = id and c.role = 'SUBJECT')")
+                    + " join ai_knowledge_entity_type t on t.stable_id = c.entity_type_id"
+                    + " where c.relation_type_id = stable_id and c.role = 'SUBJECT')")
     private String subjectTypeCodes;
 
     /** 客体类型约束编码，逗号分隔；为空表示不限。 */
     @Formula(
             "(select string_agg(t.code, ',') from ai_knowledge_relation_type_constraint c"
-                    + " join ai_knowledge_entity_type t on t.id = c.entity_type_id"
-                    + " where c.relation_type_id = id and c.role = 'OBJECT')")
+                    + " join ai_knowledge_entity_type t on t.stable_id = c.entity_type_id"
+                    + " where c.relation_type_id = stable_id and c.role = 'OBJECT')")
     private String objectTypeCodes;
 
     /** DEFAULT / AUTO / PROPOSAL / ADMIN / SYSTEM */
@@ -91,7 +91,7 @@ public class KnowledgeRelationType extends BaseEntity {
     private String status;
 
     /** 合并后的重定向目标编码；删除的关系为空。 */
-    @Formula("(select r.code from ai_knowledge_relation_type r where r.id = redirect_to_id)")
+    @Formula("(select r.code from ai_knowledge_relation_type r where r.stable_id = redirect_to_id)")
     private String redirectToCode;
 
     @Column(name = "introduced_version_no", insertable = false, updatable = false)

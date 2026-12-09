@@ -76,18 +76,21 @@ class KnowledgeDocumentQueueServiceTest extends BaseMockitoUnitTest {
 
         // mock 方法
         when(documentRepository.findById(12L)).thenReturn(Optional.of(current));
-        doAnswer(invocation -> {
-                    invocation.<Runnable>getArgument(2).run();
-                    return null;
-                })
+        doAnswer(
+                        invocation -> {
+                            invocation.<Runnable>getArgument(2).run();
+                            return null;
+                        })
                 .when(permissionExecutionService)
                 .runAsOwner(eq(7L), anyString(), any(Runnable.class));
-        doAnswer(invocation -> {
-                    invocation
-                            .<KnowledgeDocumentExecutionLeaseService.GuardedAction>getArgument(1)
-                            .run(() -> {});
-                    return null;
-                })
+        doAnswer(
+                        invocation -> {
+                            invocation
+                                    .<KnowledgeDocumentExecutionLeaseService.GuardedAction>
+                                            getArgument(1)
+                                    .run(() -> {});
+                            return null;
+                        })
                 .when(executionLeaseService)
                 .execute(eq(12L), any(KnowledgeDocumentExecutionLeaseService.GuardedAction.class));
         when(pipelineService.processImported(

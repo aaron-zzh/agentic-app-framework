@@ -50,6 +50,12 @@ function describeCommand(command: SceneCommand): string {
   }
 }
 
+/** 工具报错时的结果文本（截断），用于说明指令为何未执行。 */
+function describeResult(result: unknown): string {
+  const text = typeof result === "string" ? result : JSON.stringify(result)
+  return text.length > 200 ? `${text.slice(0, 200)}…` : text
+}
+
 export function SceneControlCard({ toolCallId, result, isError }: SceneControlCardProps) {
   const hasResult = result !== undefined
   const command = useMemo(
@@ -62,7 +68,14 @@ export function SceneControlCard({ toolCallId, result, isError }: SceneControlCa
   useEffect(() => {
     if (!command) return
     const outcome = useSceneStore.getState().applyCommand(toolCallId, command)
-    if (outcome === "not-mounted") setSkipped(true)
+    if (outcome === "not-mounted") {
+      setSkipped(true)
+      console.warn("[scene_control] 场景未加载，指令未执行", {
+        toolCallId,
+        commandSceneId: command.sceneId,
+        mountedSceneId: useSceneStore.getState().mountedSceneId
+      })
+    }
   }, [toolCallId, command])
 
   const status = !hasResult
@@ -74,6 +87,15 @@ export function SceneControlCard({ toolCallId, result, isError }: SceneControlCa
         : skipped
           ? { label: "场景未加载", variant: "outline" as const }
           : { label: "执行中", variant: "secondary" as const }
+  // 未执行时展示原因：工具报错显示错误信息，否则为结果格式无法识别
+  const failureReason =
+    hasResult && !command ? (isError ? describeResult(result) : "工具结果格式无法识别") : null
+
+  useEffect(() => {
+    if (hasResult && !command) {
+      console.warn("[scene_control] 指令未执行", { toolCallId, isError, result })
+    }
+  }, [hasResult, command, toolCallId, isError, result])
 
   return (
     <div
@@ -85,6 +107,11 @@ export function SceneControlCard({ toolCallId, result, isError }: SceneControlCa
         <p className="font-medium">{command ? ACTION_LABELS[command.action] : "3D 场景控制"}</p>
         {command ? (
           <p className="truncate text-muted-foreground text-xs">{describeCommand(command)}</p>
+        ) : null}
+        {failureReason ? (
+          <p className="line-clamp-2 text-destructive text-xs" title={failureReason}>
+            {failureReason}
+          </p>
         ) : null}
       </div>
       <Badge variant={status.variant}>{status.label}</Badge>

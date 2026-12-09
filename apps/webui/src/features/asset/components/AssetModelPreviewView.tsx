@@ -337,7 +337,9 @@ function BindingItem({ binding }: { binding: AssetKnowledgeBinding }) {
         <p className="line-clamp-2 break-all text-destructive text-xs">{binding.errorMessage}</p>
       ) : null}
       {binding.updateTime ? (
-        <p className="self-end text-muted-foreground text-xs">{formatTimeAgo(binding.updateTime)}</p>
+        <p className="self-end text-muted-foreground text-xs">
+          {formatTimeAgo(binding.updateTime)}
+        </p>
       ) : null}
     </li>
   )
@@ -396,7 +398,7 @@ function ModelCanvas({
 }) {
   const parsed = parseStatus === "PARSED"
   const file = useAssetModelFile(modelId, parsed)
-  // 子模型列表记录可能不带完整概要，以详情为准
+  // 子模型列表记录可能不带完整概要，以详情为准；中文显示名只取详情
   const { data: detail } = useAssetModelDetail(entity, parsed ? modelId : undefined)
   const profile = detail?.profile ?? fallbackProfile
 
@@ -418,6 +420,7 @@ function ModelCanvas({
       key={modelId}
       file={file}
       drivenParts={profile?.animationDrivenParts ?? null}
+      displayNames={detail?.displayNames ?? null}
       errorDescription="无法读取模型文件，请稍后重试"
     />
   )

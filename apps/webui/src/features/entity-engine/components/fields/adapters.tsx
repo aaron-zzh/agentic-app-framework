@@ -5,7 +5,8 @@
 
 "use client"
 
-import { useMemo } from "react"
+import { useEffect, useMemo, useRef } from "react"
+import { useFormContext, useWatch } from "react-hook-form"
 
 import {
   FieldCascader,
@@ -24,12 +25,19 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import type { RelationOption } from "@/lib/hooks/use-relationship-picker"
 import { entityRegistry } from "@/lib/modules/entity-registry"
+import {
+  dependencyParamValue,
+  findDependencyField,
+  relationshipOptionParams
+} from "../../lib/relationship-depends-on"
 import type {
   CascaderField,
+  FieldDef,
   FieldProps,
   MoneyField,
   QuantityField,
   RecordReferenceField,
+  RelationshipDependsOn,
   RelationshipField,
   SignatureField,
   SubtableField
@@ -51,8 +59,59 @@ function isRelationshipValue(value: unknown): value is RelationshipValue {
   )
 }
 
-/** 关联字段适配器 */
-export function RelationshipInput({ name, value, onChange, error, disabled, field }: FieldProps) {
+/** 关联字段适配器；声明 dependsOn 且位于实体表单内时按依赖字段值联动选项。 */
+export function RelationshipInput(props: FieldProps) {
+  const rel = props.field as RelationshipField
+  const runtime = useEntityFormRuntime()
+  if (rel.dependsOn && runtime) {
+    return (
+      <DependentRelationshipInput {...props} dependsOn={rel.dependsOn} fields={runtime.fields} />
+    )
+  }
+  return <RelationshipInputView {...props} optionParams={rel.optionParams} />
+}
+
+/** 依赖联动：读取依赖字段当前值合并进选项参数，依赖值被修改时清空当前选择。 */
+function DependentRelationshipInput({
+  dependsOn,
+  fields,
+  ...props
+}: FieldProps & { dependsOn: RelationshipDependsOn; fields: readonly FieldDef[] }) {
+  const rel = props.field as RelationshipField
+  const { control, watch, getValues, setValue } = useFormContext()
+  const dependencyName = findDependencyField(fields, dependsOn.field)?.name ?? dependsOn.field
+  const dependencyValue = dependencyParamValue(useWatch({ control, name: dependencyName }))
+  const previousRef = useRef(dependencyValue)
+
+  useEffect(() => {
+    // reset 等整体赋值不带 name，只在依赖字段被单独修改且值确实变化时清空
+    const subscription = watch((values, { name }) => {
+      const next = dependencyParamValue(values[dependencyName])
+      const changed = name === dependencyName && next !== previousRef.current
+      previousRef.current = next
+      if (!changed) return
+      const current: unknown = getValues(rel.name)
+      const empty = current == null || current === "" || (Array.isArray(current) && !current.length)
+      if (!empty) setValue(rel.name, rel.hasMany ? [] : "", { shouldValidate: false })
+    })
+    return () => subscription.unsubscribe()
+  }, [watch, getValues, setValue, dependencyName, rel.name, rel.hasMany])
+
+  return (
+    <RelationshipInputView {...props} optionParams={relationshipOptionParams(rel, dependencyValue)} />
+  )
+}
+
+/** 关联字段渲染 */
+function RelationshipInputView({
+  name,
+  value,
+  onChange,
+  error,
+  disabled,
+  field,
+  optionParams
+}: FieldProps & { optionParams?: Record<string, string> }) {
   const rel = field as RelationshipField
   const runtime = useEntityFormRuntime()
   const selfId = rel.excludeSelf ? runtime?.recordId : undefined
@@ -94,7 +153,7 @@ export function RelationshipInput({ name, value, onChange, error, disabled, fiel
         selectedOptions={selectedOptions}
         excludeIds={excludeIds}
         clearable={!rel.hasMany && !rel.required}
-        optionParams={rel.optionParams}
+        optionParams={optionParams}
       />
     </div>
   )

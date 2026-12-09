@@ -49,7 +49,7 @@ public class AssetModelDerivedSource implements KnowledgeDerivedSourceProvider {
     }
 
     /**
-     * 生成派生内容：导入器章节（含解析成功的直接子模型组成）+ "模型说明" + 事实证据 assetId。
+     * 生成派生内容：导入器章节（含解析成功的直接子模型组成、动画与表情中文名）+ "模型说明" + 事实证据 assetId。
      *
      * @throws NonRetryableTaskException 来源键无效，或资产不存在、已删除、未解析成功
      */
@@ -80,15 +80,15 @@ public class AssetModelDerivedSource implements KnowledgeDerivedSourceProvider {
                         asset.getFilePath(),
                         asset.getFileName(),
                         AssetModelFormat.valueOf(asset.getFormat()),
-                        components);
+                        components,
+                        asset.getDisplayNames());
         return AssetDerivedContent.compose(imported, asset);
     }
 
     /** 从 "asset-model:{stable_id}:r{N}" 解析 stable_id；格式不符为不可重试失败。 */
     private static UUID stableId(String sourceKey) {
         return parseStableId(sourceKey)
-                .orElseThrow(
-                        () -> new NonRetryableTaskException("资产派生来源键无效：" + sourceKey));
+                .orElseThrow(() -> new NonRetryableTaskException("资产派生来源键无效：" + sourceKey));
     }
 
     /** 从 "asset-model:{stable_id}:r{N}" 解析 stable_id；格式不符时为空。知识库侧读取共用。 */

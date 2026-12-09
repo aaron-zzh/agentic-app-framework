@@ -1,6 +1,7 @@
 package com.xuejiai.aaf.framework.crud.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /** 资源的轻量展示引用，可用于选择器和关联读模型。 */

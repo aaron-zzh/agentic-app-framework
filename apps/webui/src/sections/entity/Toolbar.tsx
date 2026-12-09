@@ -15,7 +15,7 @@ import { useIsFetching, useQueryClient } from "@tanstack/react-query"
 import { RefreshCw } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
-import { useCallback, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { ViewSettings } from "@/features/entity-engine/components/list"
@@ -77,6 +77,18 @@ export function Toolbar({
   const isHydrated = useHydrated()
   const queryClient = useQueryClient()
   const entityFetching = useIsFetching({ queryKey: crudKey(entity) })
+
+  // 默认激活的快速筛选：每个实体在本次挂载内仅判定一次，URL 无筛选时套用；用户取消后不再自动套用
+  const defaultQuickFilterCheckedRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (defaultQuickFilterCheckedRef.current === entity.slug) return
+    defaultQuickFilterCheckedRef.current = entity.slug
+    if (filters.length > 0) return
+    const defaultConditions = (entity.listView.quickFilters ?? [])
+      .filter((preset) => preset.defaultActive)
+      .flatMap((preset) => preset.conditions)
+    if (defaultConditions.length > 0) setFilters(defaultConditions, { replace: true })
+  }, [entity, filters, setFilters])
 
   // hydration 前不读取客户端 Query 缓存状态，避免 Base UI Trigger 的 disabled 属性不一致。
   const isRefreshing = isHydrated && entityFetching > 0

@@ -8,6 +8,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import com.xuejiai.aaf.framework.engine.knowledge.importer.GltfImporter;
 import com.xuejiai.aaf.framework.engine.knowledge.importer.ImportResult;
+import com.xuejiai.aaf.module.asset.domain.AssetDisplayNames;
 import com.xuejiai.aaf.module.asset.domain.AssetModelFormat;
 import com.xuejiai.aaf.module.system.file.api.FileStoragePort;
 
@@ -55,19 +56,27 @@ public class AssetModelParser {
     }
 
     /**
-     * 派生入库用的导入：带组成重载，返回完整导入结果；在知识库异步任务内调用，不限制事务状态。
+     * 派生入库用的导入：带组成与显示名重载，返回完整导入结果；在知识库异步任务内调用，不限制事务状态。
      *
      * @param components 解析成功的直接子模型；为空时不写"组成"一节
+     * @param displayNames 资产当前的动画与表情显示名，写入派生文本与实体描述；可空
      * @throws IOException 解析失败，由管道判文档失败
      */
     public ImportResult importDerived(
             String filePath,
             String fileName,
             AssetModelFormat format,
-            List<GltfImporter.ModelComponent> components)
+            List<GltfImporter.ModelComponent> components,
+            AssetDisplayNames displayNames)
             throws IOException {
+        var names =
+                displayNames == null
+                        ? null
+                        : new GltfImporter.ModelDisplayNames(
+                                displayNames.animations(), displayNames.expressions());
         try (var input = fileStoragePort.openByKey(filePath)) {
-            return importer.importDocument(input, importName(fileName, format), components);
+            return importer.importDocument(
+                    input, importName(fileName, format), components, names);
         }
     }
 

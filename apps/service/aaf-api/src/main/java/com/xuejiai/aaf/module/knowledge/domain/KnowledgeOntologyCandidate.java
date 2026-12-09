@@ -20,14 +20,14 @@ import lombok.Setter;
 /**
  * 本体候选（后台只读视图）。
  *
- * <p>CRUD 主键为 {@code row_id}；UUID 列 {@code id} 映射为 {@link #stableId}。计数按当前生效 run 的支持行实时聚合，与演进口径一致。驳回经动作端点执行。
+ * <p>CRUD 主键为 {@code id}；UUID 列 {@code stable_id} 映射为 {@link #stableId}。计数按当前生效 run
+ * 的支持行实时聚合，与演进口径一致。驳回经动作端点执行。
  */
 @Getter
 @Setter
 @Entity
 @Immutable
 @Table(name = "ai_knowledge_ontology_candidate")
-@AttributeOverride(name = "id", column = @Column(name = "row_id"))
 @AttributeOverride(
         name = "createTime",
         column = @Column(name = "created_at", insertable = false, updatable = false))
@@ -35,10 +35,10 @@ import lombok.Setter;
 @SQLDelete(
         sql =
                 "UPDATE ai_knowledge_ontology_candidate SET deleted = true, delete_time ="
-                        + " CURRENT_TIMESTAMP WHERE row_id = ?")
+                        + " CURRENT_TIMESTAMP WHERE id = ?")
 public class KnowledgeOntologyCandidate extends BaseEntity {
 
-    @Column(name = "id", nullable = false, insertable = false, updatable = false)
+    @Column(name = "stable_id", nullable = false, insertable = false, updatable = false)
     private UUID stableId;
 
     @CrudReference(
@@ -64,7 +64,7 @@ public class KnowledgeOntologyCandidate extends BaseEntity {
     private String definition;
 
     /** 实体类型候选建议的父类型编码。 */
-    @Formula("(select p.code from ai_knowledge_entity_type p where p.id = parent_type_id)")
+    @Formula("(select p.code from ai_knowledge_entity_type p where p.stable_id = parent_type_id)")
     private String parentTypeCode;
 
     /** OBSERVING / MAPPED / PROMOTED / EXPIRED / REJECTED */
@@ -75,16 +75,16 @@ public class KnowledgeOntologyCandidate extends BaseEntity {
     @Formula(
             "(select coalesce("
                     + "(select t.code from ai_knowledge_entity_type t"
-                    + " where t.id = coalesce(mapped_target_id, promoted_item_id)),"
+                    + " where t.stable_id = coalesce(mapped_target_id, promoted_item_id)),"
                     + "(select r.code from ai_knowledge_relation_type r"
-                    + " where r.id = coalesce(mapped_target_id, promoted_item_id))))")
+                    + " where r.stable_id = coalesce(mapped_target_id, promoted_item_id))))")
     private String targetCode;
 
     /** 疑似重复的已有项编码，生效时据此生成合并提案。 */
     @Formula(
             "(select coalesce("
-                    + "(select t.code from ai_knowledge_entity_type t where t.id = suspect_target_id),"
-                    + "(select r.code from ai_knowledge_relation_type r where r.id = suspect_target_id)))")
+                    + "(select t.code from ai_knowledge_entity_type t where t.stable_id = suspect_target_id),"
+                    + "(select r.code from ai_knowledge_relation_type r where r.stable_id = suspect_target_id)))")
     private String suspectTargetCode;
 
     /** CAPACITY 等：阻止自动生效但不改变状态。 */
@@ -96,7 +96,7 @@ public class KnowledgeOntologyCandidate extends BaseEntity {
             "(select count(*) from ai_knowledge_ontology_candidate_support s"
                     + " join ai_knowledge_document d on d.id = s.document_id"
                     + " and d.active_run_id = s.run_id and d.deleted = false"
-                    + " where s.candidate_id = id)")
+                    + " where s.candidate_id = stable_id)")
     private Long occurrenceCount;
 
     /** 当前生效 run 中出现的文档数。 */
@@ -104,7 +104,7 @@ public class KnowledgeOntologyCandidate extends BaseEntity {
             "(select count(distinct s.document_id) from ai_knowledge_ontology_candidate_support s"
                     + " join ai_knowledge_document d on d.id = s.document_id"
                     + " and d.active_run_id = s.run_id and d.deleted = false"
-                    + " where s.candidate_id = id)")
+                    + " where s.candidate_id = stable_id)")
     private Long documentCount;
 
     @Column(name = "reviewed_by", insertable = false, updatable = false)

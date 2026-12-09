@@ -99,7 +99,8 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   },
   setExpression: (key) => set({ expression: key }),
   highlight: (targets) => set({ highlighted: [...new Set(targets)] }),
-  selectPart: (key) => set({ selected: key }),
+  // 用户手动点选（点部件或点空白处）即接管画面：清除指令高亮，只保留当前选中
+  selectPart: (key) => set({ selected: key, highlighted: [] }),
   focus: (targets) => set({ cameraTarget: { targets: [...new Set(targets)], seq: nextSeq() } }),
   setVisible: (targets, visible) =>
     set((s) => {

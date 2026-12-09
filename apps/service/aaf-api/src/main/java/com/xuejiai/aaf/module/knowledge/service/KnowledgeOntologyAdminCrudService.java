@@ -4,6 +4,9 @@ import static com.xuejiai.aaf.common.exception.ExceptionUtil.exception;
 
 import java.util.List;
 
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.xuejiai.aaf.common.exception.GlobalErrorCode;
@@ -12,6 +15,7 @@ import com.xuejiai.aaf.common.model.PageParam;
 import com.xuejiai.aaf.common.model.PageResult;
 import com.xuejiai.aaf.framework.crud.BaseCrudService;
 import com.xuejiai.aaf.framework.crud.definition.CrudOperation;
+import com.xuejiai.aaf.framework.crud.dto.ResourceRefDTO;
 import com.xuejiai.aaf.framework.crud.enforcement.AccessMode;
 import com.xuejiai.aaf.framework.crud.filter.CrudFilter;
 import com.xuejiai.aaf.framework.security.OperatorContext;
@@ -19,10 +23,9 @@ import com.xuejiai.aaf.framework.security.OperatorContext;
 /**
  * 本体后台资源的公共读取入口。
  *
- * <p>本体六类资源只服务管理后台，读取一律走 {@link AccessMode#ADMIN_MAINTENANCE}：要求 {@code
- * system:knowledge-base:read} 与知识库维护模式权限，保留与知识库一致的租户范围。资源未声明个人范围，若按 DEFAULT
- * 读取会让同组织普通成员看到他人私有知识库的本体，因此不提供 DEFAULT 读取路径。写动作另需知识库对象级 UPDATE 授权，见 {@link
- * #requireActionTarget(Long)}。
+ * <p>本体资源（含实体、事实只读列表）只服务管理后台，读取与选择器一律走 {@link AccessMode#ADMIN_MAINTENANCE}：要求 {@code system:knowledge-base:read}
+ * 与知识库维护模式权限，保留与知识库一致的租户范围。资源未声明个人范围，若按 DEFAULT 读取会让同组织普通成员看到他人私有知识库的本体，因此不提供 DEFAULT
+ * 读取路径。写动作另需知识库对象级 UPDATE 授权，见 {@link #requireActionTarget(Long)}。
  */
 @Transactional(readOnly = true)
 public abstract class KnowledgeOntologyAdminCrudService<E extends BaseEntity, V, C, U>
@@ -56,6 +59,47 @@ public abstract class KnowledgeOntologyAdminCrudService<E extends BaseEntity, V,
     public V getById(Long id, String queryToken, String fieldSet) {
         return getByIdWithAccess(
                 id, queryToken, fieldSet, CrudOperation.GET, AccessMode.ADMIN_MAINTENANCE);
+    }
+
+    /** 选择器同样只走维护模式，供后台关系筛选使用。 */
+    @Override
+    public List<ResourceRefDTO> options(String keyword, Integer limit) {
+        return optionsWithAccess(keyword, limit, AccessMode.ADMIN_MAINTENANCE);
+    }
+
+    /**
+     * 只列指定知识库的选择器选项（实体类型、关系类型按筛选栏/表单的知识库联动）。
+     *
+     * <p>知识库引用为 Long id 或 stable_id；先按维护模式校验选项权限，再校验知识库可读，无权或不存在返回空。排序与资源默认排序一致（id 倒序）。
+     */
+    public List<ResourceRefDTO> options(String keyword, Integer limit, String knowledgeBaseRef) {
+        var decision = enforce(CrudOperation.OPTIONS, AccessMode.ADMIN_MAINTENANCE);
+        var knowledgeBaseId = knowledgeBaseService.findOntologyReadableId(knowledgeBaseRef);
+        if (knowledgeBaseId.isEmpty()) {
+            return List.of();
+        }
+        var safeLimit = limit == null ? 20 : Math.max(1, Math.min(limit, 100));
+        Specification<E> inKnowledgeBase =
+                (root, query, cb) -> cb.equal(root.get("knowledgeBaseId"), knowledgeBaseId.get());
+        return getRepository()
+                .findAll(
+                        Specification.allOf(
+                                decision.scopeSpecification(),
+                                buildOptionSpec(keyword),
+                                inKnowledgeBase),
+                        PageRequest.of(0, safeLimit, Sort.by("id").descending()))
+                .getContent()
+                .stream()
+                .map(this::toOption)
+                .toList();
+    }
+
+    /** 本体类型选项文案：中文名（编码），如“包含（CONTAINS）”；无中文名时只显示编码。 */
+    protected static String typeOptionLabel(String displayName, String code) {
+        if (displayName == null || displayName.isBlank()) {
+            return code;
+        }
+        return "%s（%s）".formatted(displayName, code);
     }
 
     @Override

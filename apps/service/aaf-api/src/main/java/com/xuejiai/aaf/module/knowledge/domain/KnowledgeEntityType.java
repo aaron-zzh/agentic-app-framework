@@ -20,7 +20,7 @@ import lombok.Setter;
 /**
  * 知识库实体类型（后台只读视图）。
  *
- * <p>CRUD 主键为 {@code row_id}；UUID 列 {@code id} 是业务键与实例外键目标，映射为 {@link #stableId}。项表由本体服务经 JDBC
+ * <p>CRUD 主键为 {@code id}；UUID 列 {@code stable_id} 是业务键与实例外键目标，映射为 {@link #stableId}。项表由本体服务经 JDBC
  * 维护，变更走提案，JPA 只读。
  */
 @Getter
@@ -28,7 +28,6 @@ import lombok.Setter;
 @Entity
 @Immutable
 @Table(name = "ai_knowledge_entity_type")
-@AttributeOverride(name = "id", column = @Column(name = "row_id"))
 @AttributeOverride(
         name = "createTime",
         column = @Column(name = "created_at", insertable = false, updatable = false))
@@ -36,10 +35,10 @@ import lombok.Setter;
 @SQLDelete(
         sql =
                 "UPDATE ai_knowledge_entity_type SET deleted = true, delete_time = CURRENT_TIMESTAMP"
-                        + " WHERE row_id = ?")
+                        + " WHERE id = ?")
 public class KnowledgeEntityType extends BaseEntity {
 
-    @Column(name = "id", nullable = false, insertable = false, updatable = false)
+    @Column(name = "stable_id", nullable = false, insertable = false, updatable = false)
     private UUID stableId;
 
     @CrudReference(
@@ -58,7 +57,7 @@ public class KnowledgeEntityType extends BaseEntity {
     private String definition;
 
     /** 父类型编码；根类型为空。 */
-    @Formula("(select p.code from ai_knowledge_entity_type p where p.id = parent_id)")
+    @Formula("(select p.code from ai_knowledge_entity_type p where p.stable_id = parent_id)")
     private String parentCode;
 
     @Column(name = "depth", insertable = false, updatable = false)
@@ -73,7 +72,7 @@ public class KnowledgeEntityType extends BaseEntity {
     private String status;
 
     /** 合并或删除后的重定向目标编码。 */
-    @Formula("(select r.code from ai_knowledge_entity_type r where r.id = redirect_to_id)")
+    @Formula("(select r.code from ai_knowledge_entity_type r where r.stable_id = redirect_to_id)")
     private String redirectToCode;
 
     /** OTHER 为 true：不可删除、不可作为父类型。 */

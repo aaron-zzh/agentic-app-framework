@@ -22,14 +22,13 @@ import lombok.Setter;
 /**
  * 知识库本体版本（后台只读视图）。
  *
- * <p>CRUD 主键为 {@code row_id}；UUID 列 {@code id} 是业务键，映射为 {@link #stableId}。版本由本体服务经 JDBC 写入，JPA 只读。
+ * <p>CRUD 主键为 {@code id}；UUID 列 {@code stable_id} 是业务键，映射为 {@link #stableId}。版本由本体服务经 JDBC 写入，JPA 只读。
  */
 @Getter
 @Setter
 @Entity
 @Immutable
 @Table(name = "ai_knowledge_ontology_version")
-@AttributeOverride(name = "id", column = @Column(name = "row_id"))
 @AttributeOverride(
         name = "createTime",
         column = @Column(name = "created_at", insertable = false, updatable = false))
@@ -37,10 +36,10 @@ import lombok.Setter;
 @SQLDelete(
         sql =
                 "UPDATE ai_knowledge_ontology_version SET deleted = true, delete_time = CURRENT_TIMESTAMP"
-                        + " WHERE row_id = ?")
+                        + " WHERE id = ?")
 public class KnowledgeOntologyVersion extends BaseEntity {
 
-    @Column(name = "id", nullable = false, insertable = false, updatable = false)
+    @Column(name = "stable_id", nullable = false, insertable = false, updatable = false)
     private UUID stableId;
 
     @CrudReference(

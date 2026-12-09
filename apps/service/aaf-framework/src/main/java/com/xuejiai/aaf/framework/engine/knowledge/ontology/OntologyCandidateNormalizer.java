@@ -36,8 +36,8 @@ import lombok.extern.slf4j.Slf4j;
  * 文档级本体候选归一。
  *
  * <p>流程：按「kind + 规范化名称」去重 → 精确匹配（快照生效项 code / 名称 / 反向名称、指向快照内生效项的同义词、已有候选）→ 其余候选与缺向量的生效项、OBSERVING
- * 候选一次批量向量化 → 按余弦距离分档（≤ autoMapMaxDistance 直接映射，≤ judgeMaxDistance 送模型，其余新建候选）→ 中间区间每批 ≤
- * {@link OntologyNormalizationPrompt#MAX_BATCH_SIZE} 项交给模型判断 SAME / SUSPECT / NEW。
+ * 候选一次批量向量化 → 按余弦距离分档（≤ autoMapMaxDistance 直接映射，≤ judgeMaxDistance 送模型，其余新建候选）→ 中间区间每批 ≤ {@link
+ * OntologyNormalizationPrompt#MAX_BATCH_SIZE} 项交给模型判断 SAME / SUSPECT / NEW。
  *
  * <p>映射目标只取 run 冻结快照中的生效项；同义词或候选终结目标不在快照内时按未命中处理，由追平回填收敛。距离分档取平台配置 {@link OntologyProperties}，知识库级
  * settings 不覆盖（覆盖需同步计入 fingerprint）。确定性决策即时落库，后续候选可召回本次新建的候选。
@@ -94,8 +94,7 @@ public class OntologyCandidateNormalizer {
             if (target == null) {
                 target =
                         synonyms.computeIfAbsent(
-                                        pending.kind(),
-                                        kind -> loadSynonyms(run, kind, vocabulary))
+                                        pending.kind(), kind -> loadSynonyms(run, kind, vocabulary))
                                 .get(pending.normalizedName());
             }
             if (target != null) {
@@ -132,8 +131,7 @@ public class OntologyCandidateNormalizer {
                             properties.judgeMaxDistance(),
                             OntologyNormalizationPrompt.MAX_NEAREST);
             if (nearest.isEmpty()) {
-                result.put(
-                        pending.key(), createCandidate(run, pending, embedding, null, recall));
+                result.put(pending.key(), createCandidate(run, pending, embedding, null, recall));
                 continue;
             }
             var first = nearest.getFirst();
@@ -517,11 +515,17 @@ public class OntologyCandidateNormalizer {
 
     /** 新建 OBSERVING 候选并写入其向量；同写法已被并发写入时按已有行处理。新候选加入召回范围，供后续候选匹配。 */
     private CandidateResolution createCandidate(
-            RunContext run, Pending pending, float[] embedding, UUID suspectTargetId, Recall recall) {
+            RunContext run,
+            Pending pending,
+            float[] embedding,
+            UUID suspectTargetId,
+            Recall recall) {
         var candidate = pending.candidate();
         var code =
                 candidate.code() != null
-                                && ExtractionContract.CODE_PATTERN.matcher(candidate.code()).matches()
+                                && ExtractionContract.CODE_PATTERN
+                                        .matcher(candidate.code())
+                                        .matches()
                         ? candidate.code()
                         : ExtractionContract.fallbackCode(pending.kind(), candidate.name());
         UUID parentTypeId = null;

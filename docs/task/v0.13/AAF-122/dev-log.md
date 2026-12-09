@@ -340,3 +340,59 @@ ame/definition/inverseName，CHANGE_CONSTRAINT 键 subjectTypeCodes/objectTypeCo
 > - nexus-knowledge-tech 写"知识模块用 v20-v399 号段"，与 architecture-constraints 号段表（v300-v399 为 device）冲突，未改。
 > - nexus-knowledge-tech "固定输出契约"中 v2"任一元素不合法则代际失败"已被逐条丢弃规则替代，本次只补 v9 说明，旧段落待协调者决定是否重写。
 > - tasks.md"评审状态"表仍为 developer PENDING 等旧状态，未更新。
+
+## #12215 本体六表主键对齐（修订）
+
+✅ 12-07 — developer-service（人类已确认）
+
+- v20 六表：row_id 改 id BIGINT 主键，UUID 改名 stable_id
+- 指向六表的外键与 UNIQUE 改为 stable_id，引用列名不变
+- 实体去 row_id 覆写，stableId 映射 stable_id
+- 本体/事实/社区 SQL 改按 stable_id 关联，GROUP BY 按主键 id
+- 未编译、未运行测试、未格式化（用户要求）；未新增单测
+
+> **问题**：按 UNIQUE 的 UUID 分组不构成函数依赖，`r.display_name` 报 GROUP BY 错 → 改用 `id BIGINT` 主键并按主键分组。nexus-knowledge-tech.md 仍写旧 row_id 方案，待协调者同步。
+
+## 实体与事实只读列表（增量）
+
+✅ 12-08 — developer-service（人类已确认）
+
+- v20 实体/事实表加 row_no，建只读后台视图
+- 新增 knowledge-entity / knowledge-fact 只读资源与 EntityDef
+- 关系筛选：知识库、实体类型、关系类型；分类与关键字
+- 实体/关系类型开放 _options，选择器走维护模式
+- 未编译、未运行测试、未格式化（用户要求）；未新增单测
+
+> **问题**：通用 CRUD 选择器原只走 DEFAULT，本体资源无个人范围，DEFAULT 会越过私有知识库 → BaseCrudService 增 `optionsWithAccess`，本体基类固定 ADMIN_MAINTENANCE。
+
+## 事实状态筛选与类型选项按知识库过滤（增量）
+
+✅ 12-08 — developer-service（人类已确认）
+
+- 事实视图去 WHERE，改出 is_current 列
+- 事实资源开放 isCurrent 布尔等值筛选
+- 类型 _options 接受 knowledgeBaseId（Long/UUID）
+- 类型选项文案改"中文名（编码）"
+- 未编译、未运行测试、未格式化（用户要求）；未新增单测
+
+> **问题**：EntityDef 无默认筛选字段，仅加 quickFilters「当前有效」；select 单元格严格比较值，布尔 isCurrent 需前端按字符串匹配才显示徽标。
+
+## 关系字段 dependsOn 联动（增量）
+
+✅ 12-08 — developer-webui（人类已确认）
+
+- RelationshipField 增 dependsOn{field,param}，与 optionParams 合并
+- 表单：适配器读依赖值，依赖单独修改时清空当前选择
+- 筛选栏：依赖筛选值变化时移除依赖它的关系筛选
+- v108 实体类型、主体类型、关系类型筛选按知识库联动
+- 未编译、未运行测试、未格式化（用户要求）；未新增单测
+
+## 快速筛选默认激活与布尔徽标（增量）
+
+✅ 12-08 — developer-webui（人类已确认）
+
+- QuickFilter 增 defaultActive，schema 同步
+- Toolbar 挂载时 URL 无筛选则 replace 套用默认
+- 每实体每次挂载仅判定一次，取消后不再套用
+- BadgeCell 按 String(value) 匹配选项
+- v108 事实「当前有效」默认激活；未编译、未测试（用户要求）

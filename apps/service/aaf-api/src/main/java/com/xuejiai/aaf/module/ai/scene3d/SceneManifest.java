@@ -35,9 +35,14 @@ public record SceneManifest(
     /** 材质。 */
     public record Material(String key, String name, String category, String description) {}
 
-    /** 动画：{@code bones} 为驱动的骨骼，{@code drivesParts} 为随之运动的部件。 */
+    /** 动画：{@code bones} 为驱动的骨骼，{@code drivesParts} 为随之运动的部件；{@code holdOnFinish} 为非循环动画播完后停在最后一帧（不回到待机）。 */
     public record Animation(
-            String key, String name, boolean loop, List<String> bones, List<String> drivesParts) {}
+            String key,
+            String name,
+            boolean loop,
+            boolean holdOnFinish,
+            List<String> bones,
+            List<String> drivesParts) {}
 
     /** 表情（头部 morph target）。 */
     public record Expression(String key, String name) {}

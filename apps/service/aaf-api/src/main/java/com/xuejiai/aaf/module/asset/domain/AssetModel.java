@@ -18,14 +18,16 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 
 /**
  * 3D 模型资产：模型文件、元信息与解析概要的唯一真理源（AAF-133）。
  *
- * <p>知识库中的派生文档以 {@code asset-model:{stableId}:r{derivedRevision}} 为来源键；派生内容变化时修订号加一。 解析状态、概要、模型名与节点名只能经
- * {@link #markParsed}、{@link #markFailed} 修改，父模型与挂载节点只能经 {@link #assignParent} 修改。
+ * <p>知识库中的派生文档以 {@code asset-model:{stableId}:r{derivedRevision}} 为来源键；派生内容变化时修订号加一。
+ * 解析状态、概要、模型名与节点名只能经 {@link #markParsed}、{@link #markFailed} 修改，父模型与挂载节点只能经 {@link #assignParent}
+ * 修改。动画与表情显示名只能经 {@link #markParsed}（对齐）与 {@link #changeDisplayNames} 修改。
  */
 @Getter
 @Setter
@@ -67,6 +69,12 @@ public class AssetModel extends BaseEntity {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "tags", nullable = false, columnDefinition = "jsonb")
     private List<String> tags = List.of();
+
+    /** 动画与表情中文显示名；解析成功时经 {@link #markParsed} 对齐，管理员经 {@link #changeDisplayNames} 修改 */
+    @Setter(AccessLevel.NONE)
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "display_names", nullable = false, columnDefinition = "jsonb")
+    private AssetDisplayNames displayNames = AssetDisplayNames.empty();
 
     /** 系统文件 ID，经 FileStoragePort.retain 持有引用 */
     @Column(name = "file_id", nullable = false)
@@ -124,13 +132,34 @@ public class AssetModel extends BaseEntity {
         derivedRevision = Math.incrementExact(derivedRevision == null ? 1 : derivedRevision);
     }
 
-    /** 记录解析成功：写入概要、模型名与节点名，清空失败原因。 */
+    /**
+     * 记录解析成功：写入概要、模型名与节点名，清空失败原因；显示名按新概要对齐（保留仍存在的已有显示名、移除不存在的、按词表补齐）。
+     */
     public void markParsed(ModelAssetProfile profile, String modelName, List<String> nodeNames) {
         this.profile = Objects.requireNonNull(profile, "profile");
         this.modelName = Objects.requireNonNull(modelName, "modelName");
         this.nodeNames = nodeNames == null ? List.of() : List.copyOf(nodeNames);
         this.parseStatus = AssetParseStatus.PARSED.name();
         this.parseMessage = null;
+        this.displayNames = currentDisplayNames().reconcile(profile);
+    }
+
+    /**
+     * 修改显示名；调用方已按当前概要校验。
+     *
+     * @return 内容是否变化（变化时调用方递增派生修订号）
+     */
+    public boolean changeDisplayNames(AssetDisplayNames displayNames) {
+        var next = Objects.requireNonNull(displayNames, "displayNames");
+        if (next.equals(currentDisplayNames())) {
+            return false;
+        }
+        this.displayNames = next;
+        return true;
+    }
+
+    private AssetDisplayNames currentDisplayNames() {
+        return displayNames == null ? AssetDisplayNames.empty() : displayNames;
     }
 
     /** 记录解析失败：保留曾解析成功的概要、模型名与节点名，只更新状态与原因。 */

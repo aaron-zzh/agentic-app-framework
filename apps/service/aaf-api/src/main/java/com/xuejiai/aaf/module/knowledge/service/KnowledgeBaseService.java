@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -554,7 +555,8 @@ public class KnowledgeBaseService
             KnowledgeFactQueryService.EntityRef entity) {
         return entity == null
                 ? null
-                : new KnowledgeFactPageVO.EntityRefVO(entity.id(), entity.name(), entity.typeCode());
+                : new KnowledgeFactPageVO.EntityRefVO(
+                        entity.id(), entity.name(), entity.typeCode());
     }
 
     public GraphProjectionStatusVO getGraphProjectionStatus(Long id) {
@@ -593,6 +595,41 @@ public class KnowledgeBaseService
     /** 本体后台动作的知识库对象级授权：按 UPDATE 与 ADMIN_MAINTENANCE 校验当前用户可维护该知识库。 */
     public void requireOntologyMaintainable(Long id) {
         requireEntity(id, CrudOperation.UPDATE, AccessMode.ADMIN_MAINTENANCE);
+    }
+
+    /**
+     * 本体后台按知识库过滤选项时解析知识库引用（Long id 或 stable_id），并按 GET 与 ADMIN_MAINTENANCE 校验当前用户可读。
+     *
+     * <p>引用格式非法抛 BAD_REQUEST；知识库不存在或无权读取返回空，与 {@link #writableOptions(String, Integer)} 过滤不可写项一致。
+     */
+    public Optional<Long> findOntologyReadableId(String reference) {
+        var value = reference.trim();
+        Long id;
+        if (value.chars().allMatch(Character::isDigit)) {
+            try {
+                id = Long.valueOf(value);
+            } catch (NumberFormatException e) {
+                throw exception(GlobalErrorCode.BAD_REQUEST);
+            }
+        } else {
+            UUID stableId;
+            try {
+                stableId = UUID.fromString(value);
+            } catch (IllegalArgumentException e) {
+                throw exception(GlobalErrorCode.BAD_REQUEST);
+            }
+            var found = knowledgeBaseRepository.findByStableId(stableId);
+            if (found.isEmpty()) {
+                return Optional.empty();
+            }
+            id = found.get().getId();
+        }
+        try {
+            return Optional.of(
+                    requireEntity(id, CrudOperation.GET, AccessMode.ADMIN_MAINTENANCE).getId());
+        } catch (BusinessException denied) {
+            return Optional.empty();
+        }
     }
 
     /**

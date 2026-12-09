@@ -94,8 +94,8 @@ public class KnowledgeBaseController
     /**
      * 更新知识库。
      *
-     * <p>携带治理 Header {@code X-AAF-Access-Mode: admin-maintenance} 时走治理入口，只能修改社区配置；
-     * 权限由 CRUD 安全管线按 {@code system:knowledge-base:access-mode:admin-maintenance} 校验。默认访问下社区配置只允许所有者修改。
+     * <p>携带治理 Header {@code X-AAF-Access-Mode: admin-maintenance} 时走治理入口，只能修改社区配置； 权限由 CRUD 安全管线按
+     * {@code system:knowledge-base:access-mode:admin-maintenance} 校验。默认访问下社区配置只允许所有者修改。
      */
     @Override
     @Operation(summary = "更新知识库")
@@ -273,9 +273,7 @@ public class KnowledgeBaseController
         return Result.success(knowledgeBaseService.rebuildVectorProjection(id));
     }
 
-    @Operation(
-            summary = "重算知识库社区",
-            description = "仅已开启社区的库；写入待重算标记，由社区调度防抖后执行，摘要费用记到知识库所有者")
+    @Operation(summary = "重算知识库社区", description = "仅已开启社区的库；写入待重算标记，由社区调度防抖后执行，摘要费用记到知识库所有者")
     @OperationLog(
             module = "知识库",
             type = OperationType.OTHER,

@@ -161,7 +161,9 @@ export function UploadInput({ name, value, onChange, error, disabled, field }: F
       }
     } catch (err) {
       if (isAbortError(err)) return
-      setUploadError(err instanceof Error && err.message ? err.message : "上传失败，请检查网络后重试")
+      setUploadError(
+        err instanceof Error && err.message ? err.message : "上传失败，请检查网络后重试"
+      )
     }
   }
 
@@ -177,9 +179,7 @@ export function UploadInput({ name, value, onChange, error, disabled, field }: F
 
   return (
     <div className="flex flex-col gap-1.5">
-      {field.label ? (
-        <Label htmlFor={inputId}>{field.label}</Label>
-      ) : null}
+      {field.label ? <Label htmlFor={inputId}>{field.label}</Label> : null}
       <input
         id={inputId}
         ref={inputRef}

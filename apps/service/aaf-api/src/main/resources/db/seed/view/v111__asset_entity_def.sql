@@ -31,6 +31,8 @@ VALUES (
          "description":"描述会写入知识库派生文档，修改后会重新入库"},
         {"type":"json","name":"tags","label":"标签",
          "description":"输入 JSON 数组，如 [\"机器人\", \"演示\"]；标签不进入知识库"},
+        {"type":"json","name":"displayNames","label":"动画/表情中文名",
+         "description":"动画/表情中文名，键为原名，如 {\"animations\":{\"Wave\":\"挥手\"},\"expressions\":{\"Angry\":\"生气\"}}；每个名称不超过 32 字，未填写的显示原名。解析时自动填充常用词，修改后会重新入库"},
         {"type":"relationship","name":"parent","label":"父模型","relationTo":"asset.asset-model","writeKey":"parentId",
          "displayField":"name","excludeSelf":true,"placeholder":"不选即为完整模型",
          "description":"为空表示完整模型；只能选择本工作区的模型"},

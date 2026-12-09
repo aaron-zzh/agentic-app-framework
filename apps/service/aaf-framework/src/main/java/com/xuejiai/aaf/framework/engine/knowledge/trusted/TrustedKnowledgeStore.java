@@ -385,7 +385,7 @@ public class TrustedKnowledgeStore {
                 SELECT e.id, e.canonical_name, e.entity_type_id, t.code, e.description
                 FROM ai_knowledge_entity_alias a
                 JOIN ai_knowledge_entity e ON e.id = a.entity_id AND e.merged_into_id IS NULL
-                JOIN ai_knowledge_entity_type t ON t.id = e.entity_type_id
+                JOIN ai_knowledge_entity_type t ON t.stable_id = e.entity_type_id
                 WHERE a.knowledge_base_id = ? AND a.normalized_alias = ?
                   AND e.entity_type_id = ?
                 ORDER BY e.created_at, e.id
@@ -431,7 +431,7 @@ public class TrustedKnowledgeStore {
                 )
                 SELECT s.id, s.canonical_name, s.entity_type_id, t.code, s.description, s.distance
                 FROM scored s
-                JOIN ai_knowledge_entity_type t ON t.id = s.entity_type_id
+                JOIN ai_knowledge_entity_type t ON t.stable_id = s.entity_type_id
                 WHERE s.lexical OR s.distance <= ?
                 ORDER BY s.distance, s.canonical_name, s.id
                 LIMIT ?
@@ -457,8 +457,8 @@ public class TrustedKnowledgeStore {
     /**
      * 新建实体或命中同类型同别名的已有实体。
      *
-     * <p>{@code entity_key = sha256("v2|" + entityTypeId + "|" + normalizedAlias)}。{@code typeCandidateId}
-     * 为以回退类型写入时关联的实体类型候选，已有实体未关联候选时补写。
+     * <p>{@code entity_key = sha256("v2|" + entityTypeId + "|" + normalizedAlias)}。{@code
+     * typeCandidateId} 为以回退类型写入时关联的实体类型候选，已有实体未关联候选时补写。
      */
     @Transactional
     public UUID createOrAliasEntity(
@@ -512,8 +512,8 @@ public class TrustedKnowledgeStore {
     /**
      * 写入实体客体事实与断言。
      *
-     * <p>已归类：{@code fact_key = sha256("v2|" + subjectId + "|R:" + relationTypeId + "|ENTITY|" + objectId)}；未归类以
-     * {@code "U:" + normalize(predicate)} 代替关系段。对称关系的主客体顺序由调用方在写入前规范化。
+     * <p>已归类：{@code fact_key = sha256("v2|" + subjectId + "|R:" + relationTypeId + "|ENTITY|" +
+     * objectId)}；未归类以 {@code "U:" + normalize(predicate)} 代替关系段。对称关系的主客体顺序由调用方在写入前规范化。
      */
     @Transactional
     public PersistedFact persistFact(
@@ -625,12 +625,16 @@ public class TrustedKnowledgeStore {
     private static String factKey(
             UUID subjectId, FactRelation relation, String objectKind, String objectRef) {
         return factKey(
-                subjectId, relation.relationTypeId(), relation.predicateText(), objectKind, objectRef);
+                subjectId,
+                relation.relationTypeId(),
+                relation.predicateText(),
+                objectKind,
+                objectRef);
     }
 
     /**
-     * 事实键公式（写入与回填共用）：已归类为 {@code "R:" + relationTypeId}，未归类为 {@code "U:" + predicateText}；objectRef 为客体实体 ID 或
-     * {@code normalize(literal)}。
+     * 事实键公式（写入与回填共用）：已归类为 {@code "R:" + relationTypeId}，未归类为 {@code "U:" + predicateText}；objectRef
+     * 为客体实体 ID 或 {@code normalize(literal)}。
      */
     private static String factKey(
             UUID subjectId,
@@ -638,8 +642,7 @@ public class TrustedKnowledgeStore {
             String predicateText,
             String objectKind,
             String objectRef) {
-        var relationPart =
-                relationTypeId != null ? "R:" + relationTypeId : "U:" + predicateText;
+        var relationPart = relationTypeId != null ? "R:" + relationTypeId : "U:" + predicateText;
         return sha256(
                 NORMALIZATION_VERSION
                         + "|"
@@ -725,11 +728,7 @@ public class TrustedKnowledgeStore {
         // 候选支持行与断言同一事务写入；计数在演进时按支持行实时聚合
         for (var candidateId : relation.supportCandidateIds()) {
             ontologyStore.insertCandidateSupport(
-                    candidateId,
-                    evidenceId,
-                    run.knowledgeBaseId(),
-                    run.runId(),
-                    run.documentId());
+                    candidateId, evidenceId, run.knowledgeBaseId(), run.runId(), run.documentId());
         }
         return new PersistedFact(
                 Objects.requireNonNull(factId), Objects.requireNonNull(evidenceId), factKey);
@@ -784,7 +783,8 @@ public class TrustedKnowledgeStore {
                 throw new IllegalStateException("已发布知识代际文档状态恢复失败");
             }
             // 代际复用路径与首次发布共用发布后的本体演进投递与追平回填登记
-            ontologyEvolutionService.afterPublish(run.knowledgeBaseId(), run.runId(), run.ontology());
+            ontologyEvolutionService.afterPublish(
+                    run.knowledgeBaseId(), run.runId(), run.ontology());
             return publicationReceipt(run);
         }
         requirePublishFence(run, current);
@@ -1044,9 +1044,7 @@ public class TrustedKnowledgeStore {
                 knowledgeBaseId);
     }
 
-    /**
-     * 开启社区时请求首轮计算。调用方在同一事务内把 {@code community_enabled} 置为 true，但实体尚未写回，因此不按该列过滤；事务回滚时标记一并回滚。
-     */
+    /** 开启社区时请求首轮计算。调用方在同一事务内把 {@code community_enabled} 置为 true，但实体尚未写回，因此不按该列过滤；事务回滚时标记一并回滚。 */
     public void requestCommunityRebuild(Long knowledgeBaseId) {
         jdbcTemplate.update(
                 """
@@ -1056,12 +1054,9 @@ public class TrustedKnowledgeStore {
                 knowledgeBaseId);
     }
 
-    /**
-     * 实体合并失效挂点（AAF-122 回填步骤 j2）：败者与幸存者在已发布代际所属社区及其上层置 STALE，并写待重算标记。须在回填事务内调用。
-     */
+    /** 实体合并失效挂点（AAF-122 回填步骤 j2）：败者与幸存者在已发布代际所属社区及其上层置 STALE，并写待重算标记。须在回填事务内调用。 */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void markMergedEntityCommunitiesStale(
-            Long knowledgeBaseId, List<EntityMerge> merges) {
+    public void markMergedEntityCommunitiesStale(Long knowledgeBaseId, List<EntityMerge> merges) {
         if (merges.isEmpty()) {
             return;
         }
@@ -1517,14 +1512,14 @@ public class TrustedKnowledgeStore {
                                array_agg(DISTINCT d.source_type),
                                array_remove(array_agg(DISTINCT d.source_key), NULL),
                                array_agg(DISTINCT d.stable_id),
-                               r.id, r.code, st.id, st.display_name, ot.id, ot.display_name
+                               r.stable_id, r.code, st.stable_id, st.display_name, ot.stable_id, ot.display_name
                         FROM ai_knowledge_fact f
                         JOIN ai_knowledge_base b ON b.id = f.knowledge_base_id
-                        JOIN ai_knowledge_relation_type r ON r.id = f.relation_type_id
+                        JOIN ai_knowledge_relation_type r ON r.stable_id = f.relation_type_id
                         JOIN ai_knowledge_entity s ON s.id = f.subject_entity_id
-                        JOIN ai_knowledge_entity_type st ON st.id = s.entity_type_id
+                        JOIN ai_knowledge_entity_type st ON st.stable_id = s.entity_type_id
                         JOIN ai_knowledge_entity o ON o.id = f.object_entity_id
-                        JOIN ai_knowledge_entity_type ot ON ot.id = o.entity_type_id
+                        JOIN ai_knowledge_entity_type ot ON ot.stable_id = o.entity_type_id
                         JOIN ai_knowledge_fact_evidence assertion ON assertion.fact_id = f.id
                         JOIN ai_knowledge_evidence e ON e.id = assertion.evidence_id
                         JOIN ai_knowledge_document d ON d.active_run_id = e.run_id AND d.deleted = false
@@ -1537,7 +1532,7 @@ public class TrustedKnowledgeStore {
                                OR assertion.valid_at <= CURRENT_TIMESTAMP)
                           AND (assertion.invalid_at IS NULL
                                OR assertion.invalid_at > CURRENT_TIMESTAMP)
-                        GROUP BY f.id, b.stable_id, r.id, s.id, st.id, o.id, ot.id
+                        GROUP BY f.id, b.id, r.id, s.id, st.id, o.id, ot.id
                         """,
                         (rs, rowNum) -> mapFactProjection(rs),
                         factId)
@@ -1730,7 +1725,8 @@ public class TrustedKnowledgeStore {
     private record KeyedRow(UUID id, String newKey, String currentKey) {}
 
     /**
-     * 步骤 a、b：实体类型收敛。先把关联已终结类型候选（PROMOTED / MAPPED）的实体改为候选目标并清空 {@code type_candidate_id}，再把仍指向非生效类型的实体沿重定向改为生效目标。只处理未合并实体。
+     * 步骤 a、b：实体类型收敛。先把关联已终结类型候选（PROMOTED / MAPPED）的实体改为候选目标并清空 {@code
+     * type_candidate_id}，再把仍指向非生效类型的实体沿重定向改为生效目标。只处理未合并实体。
      *
      * @param candidateTargets 类型候选 ID → 生效实体类型 ID
      * @param typeRedirects 非生效实体类型 ID → 生效实体类型 ID
@@ -1791,8 +1787,9 @@ public class TrustedKnowledgeStore {
     }
 
     /**
-     * 步骤 c：按当前类型重算实体键（{@link #entityKey}，别名取 {@code normalize(canonical_name)}，与写入时一致）。新键已被其他实体占用时合并：幸存者为已占用者，败者
-     * {@code merged_into_id = 幸存者}、{@code entity_key = 'merged:' || id}，别名迁移到幸存者，败者向量删除。
+     * 步骤 c：按当前类型重算实体键（{@link #entityKey}，别名取 {@code
+     * normalize(canonical_name)}，与写入时一致）。新键已被其他实体占用时合并：幸存者为已占用者，败者 {@code merged_into_id =
+     * 幸存者}、{@code entity_key = 'merged:' || id}，别名迁移到幸存者，败者向量删除。
      *
      * <p>先把所有待改键实体挪到临时键 {@code rekey:{id}}，再按创建顺序逐个落键，避免"A 的新键正被同样待改键的 B 占用"时误合并。
      */
@@ -1966,8 +1963,8 @@ public class TrustedKnowledgeStore {
     }
 
     /**
-     * 步骤 e（删除）：指向已删除关系类型（重定向链无法到达生效项）的事实转为未归类。{@code predicate_text} 保持不变：它是首条断言 {@code raw_predicate}
-     * 的规范化写法，即代表写法。
+     * 步骤 e（删除）：指向已删除关系类型（重定向链无法到达生效项）的事实转为未归类。{@code predicate_text} 保持不变：它是首条断言 {@code
+     * raw_predicate} 的规范化写法，即代表写法。
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public Set<UUID> unclassifyRelations(Long knowledgeBaseId, Set<UUID> relationTypeIds) {
@@ -2015,10 +2012,16 @@ public class TrustedKnowledgeStore {
                         RETURNING f.id
                         """,
                         UUID.class,
-                        uuidArray(targets.stream().map(RelationCandidateTarget::candidateId).toList()),
                         uuidArray(
-                                targets.stream().map(RelationCandidateTarget::relationTypeId).toList()),
-                        booleanArray(targets.stream().map(RelationCandidateTarget::inverse).toList()),
+                                targets.stream()
+                                        .map(RelationCandidateTarget::candidateId)
+                                        .toList()),
+                        uuidArray(
+                                targets.stream()
+                                        .map(RelationCandidateTarget::relationTypeId)
+                                        .toList()),
+                        booleanArray(
+                                targets.stream().map(RelationCandidateTarget::inverse).toList()),
                         booleanArray(targets.stream().map(RelationCandidateTarget::swap).toList()),
                         knowledgeBaseId));
     }
@@ -2066,8 +2069,8 @@ public class TrustedKnowledgeStore {
     }
 
     /**
-     * 步骤 h：对称关系的实体客体事实按实体 ID 字符串字典序排序（与 {@code FactRelationNormalizer.shouldOrderSymmetric} 一致，{@code
-     * COLLATE "C"} 与 Java {@code String.compareTo} 对小写十六进制 UUID 结果相同）。
+     * 步骤 h：对称关系的实体客体事实按实体 ID 字符串字典序排序（与 {@code FactRelationNormalizer.shouldOrderSymmetric}
+     * 一致，{@code COLLATE "C"} 与 Java {@code String.compareTo} 对小写十六进制 UUID 结果相同）。
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public Set<UUID> orderSymmetricFacts(Long knowledgeBaseId, Set<UUID> symmetricRelationIds) {
@@ -2094,8 +2097,8 @@ public class TrustedKnowledgeStore {
     }
 
     /**
-     * 步骤 i：按 {@link #factKey} 重算受影响事实的键。新键已被其他事实占用时合并：断言迁移到幸存者（同一证据已在幸存者一侧的保留幸存者一侧），{@code confidence}
-     * 取较大值，删除败者。临时键做法同 {@link #convergeEntityKeys}。
+     * 步骤 i：按 {@link #factKey} 重算受影响事实的键。新键已被其他事实占用时合并：断言迁移到幸存者（同一证据已在幸存者一侧的保留幸存者一侧），{@code
+     * confidence} 取较大值，删除败者。临时键做法同 {@link #convergeEntityKeys}。
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public FactKeyConvergence convergeFactKeys(Long knowledgeBaseId, Set<UUID> factIds) {
@@ -2234,8 +2237,8 @@ public class TrustedKnowledgeStore {
     }
 
     /**
-     * 步骤 j：为受影响事实（含已删除的败者）写 FACT_UPSERT outbox，推进投影水位并标记 PGVECTOR / NEO4J checkpoint，与 {@link #setChunkEnabled}
-     * 同一机制；败者与降为未归类的事实由投影侧按"当前投影为空"删除。
+     * 步骤 j：为受影响事实（含已删除的败者）写 FACT_UPSERT outbox，推进投影水位并标记 PGVECTOR / NEO4J checkpoint，与 {@link
+     * #setChunkEnabled} 同一机制；败者与降为未归类的事实由投影侧按"当前投影为空"删除。
      *
      * @return 新水位；没有受影响事实时返回 0 且不推进水位
      */

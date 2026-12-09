@@ -197,6 +197,7 @@
       "key": "Idle",
       "name": "待机",
       "loop": true,
+      "holdOnFinish": false,
       "bones": ["Abdomen", "Torso", "Neck"],
       "drivesParts": ["Torso", "Head"]
     },
@@ -204,6 +205,7 @@
       "key": "Walking",
       "name": "行走",
       "loop": true,
+      "holdOnFinish": false,
       "bones": ["Hips", "UpperLeg.L", "LowerLeg.L", "Foot.L", "UpperLeg.R", "LowerLeg.R", "Foot.R", "UpperArm.L", "UpperArm.R"],
       "drivesParts": ["Leg.L", "LowerLeg.L", "Foot.L", "Leg.R", "LowerLeg.R", "Foot.R", "Arm.L", "Arm.R"]
     },
@@ -211,6 +213,7 @@
       "key": "Running",
       "name": "奔跑",
       "loop": true,
+      "holdOnFinish": false,
       "bones": ["Hips", "UpperLeg.L", "LowerLeg.L", "Foot.L", "UpperLeg.R", "LowerLeg.R", "Foot.R", "UpperArm.L", "LowerArm.L", "UpperArm.R", "LowerArm.R"],
       "drivesParts": ["Leg.L", "LowerLeg.L", "Foot.L", "Leg.R", "LowerLeg.R", "Foot.R", "Arm.L", "Arm.R"]
     },
@@ -218,6 +221,7 @@
       "key": "Dance",
       "name": "跳舞",
       "loop": true,
+      "holdOnFinish": false,
       "bones": ["Hips", "Abdomen", "Torso", "UpperArm.L", "UpperArm.R", "UpperLeg.L", "UpperLeg.R"],
       "drivesParts": ["Torso", "Shoulder.L", "Arm.L", "Shoulder.R", "Arm.R", "Leg.L", "Leg.R"]
     },
@@ -225,6 +229,7 @@
       "key": "Wave",
       "name": "挥手",
       "loop": false,
+      "holdOnFinish": false,
       "bones": ["UpperArm.R", "LowerArm.R"],
       "drivesParts": ["Shoulder.R", "Arm.R", "Hand.R"]
     },
@@ -232,6 +237,7 @@
       "key": "Punch",
       "name": "出拳",
       "loop": false,
+      "holdOnFinish": false,
       "bones": ["Torso", "UpperArm.R", "LowerArm.R", "Palm1.R"],
       "drivesParts": ["Torso", "Shoulder.R", "Arm.R", "Hand.R"]
     },
@@ -239,6 +245,7 @@
       "key": "ThumbsUp",
       "name": "点赞",
       "loop": false,
+      "holdOnFinish": false,
       "bones": ["UpperArm.R", "LowerArm.R", "Palm1.R"],
       "drivesParts": ["Arm.R", "Hand.R"]
     },
@@ -246,6 +253,7 @@
       "key": "Yes",
       "name": "点头",
       "loop": false,
+      "holdOnFinish": false,
       "bones": ["Neck", "Head"],
       "drivesParts": ["Head"]
     },
@@ -253,6 +261,7 @@
       "key": "No",
       "name": "摇头",
       "loop": false,
+      "holdOnFinish": false,
       "bones": ["Neck", "Head"],
       "drivesParts": ["Head"]
     },
@@ -260,6 +269,7 @@
       "key": "Jump",
       "name": "跳跃",
       "loop": false,
+      "holdOnFinish": false,
       "bones": ["Hips", "UpperLeg.L", "LowerLeg.L", "Foot.L", "UpperLeg.R", "LowerLeg.R", "Foot.R"],
       "drivesParts": ["Leg.L", "LowerLeg.L", "Foot.L", "Leg.R", "LowerLeg.R", "Foot.R"]
     },
@@ -267,6 +277,7 @@
       "key": "WalkJump",
       "name": "边走边跳",
       "loop": false,
+      "holdOnFinish": false,
       "bones": ["Hips", "UpperLeg.L", "LowerLeg.L", "UpperLeg.R", "LowerLeg.R", "UpperArm.L", "UpperArm.R"],
       "drivesParts": ["Leg.L", "LowerLeg.L", "Leg.R", "LowerLeg.R", "Arm.L", "Arm.R"]
     },
@@ -274,6 +285,7 @@
       "key": "Sitting",
       "name": "坐下",
       "loop": false,
+      "holdOnFinish": true,
       "bones": ["Hips", "UpperLeg.L", "LowerLeg.L", "UpperLeg.R", "LowerLeg.R"],
       "drivesParts": ["Torso", "Leg.L", "LowerLeg.L", "Leg.R", "LowerLeg.R"]
     },
@@ -281,6 +293,7 @@
       "key": "Standing",
       "name": "起立",
       "loop": false,
+      "holdOnFinish": false,
       "bones": ["Hips", "UpperLeg.L", "LowerLeg.L", "UpperLeg.R", "LowerLeg.R"],
       "drivesParts": ["Torso", "Leg.L", "LowerLeg.L", "Leg.R", "LowerLeg.R"]
     },
@@ -288,6 +301,7 @@
       "key": "Death",
       "name": "倒地",
       "loop": false,
+      "holdOnFinish": true,
       "bones": ["Hips", "Abdomen", "Torso", "Neck", "Head"],
       "drivesParts": ["Torso", "Head", "Leg.L", "Leg.R"]
     }

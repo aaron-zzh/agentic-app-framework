@@ -40,8 +40,7 @@ public class KnowledgeDerivedSourceRegistry {
             for (var existing : checked) {
                 if (overlaps(prefix, existing.sourceKeyPrefix())) {
                     throw new IllegalStateException(
-                            "派生来源前缀重复或互为前缀：%s、%s"
-                                    .formatted(prefix, existing.sourceKeyPrefix()));
+                            "派生来源前缀重复或互为前缀：%s、%s".formatted(prefix, existing.sourceKeyPrefix()));
                 }
             }
             if (provider.managedBy() == null || provider.managedBy().isBlank()) {
@@ -57,8 +56,7 @@ public class KnowledgeDerivedSourceRegistry {
         return providers.stream()
                 .filter(provider -> provider.sourceKeyPrefix().equals(prefix))
                 .findFirst()
-                .orElseThrow(
-                        () -> new BusinessException(GlobalErrorCode.BAD_REQUEST, "未登记的派生来源"));
+                .orElseThrow(() -> new BusinessException(GlobalErrorCode.BAD_REQUEST, "未登记的派生来源"));
     }
 
     /** 文档为 BUSINESS_OBJECT 且来源键以已登记前缀开头时返回其提供者。 */

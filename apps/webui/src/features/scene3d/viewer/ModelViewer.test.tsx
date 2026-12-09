@@ -200,7 +200,7 @@ describe("ModelViewer", () => {
 
     expect((body.material as THREE.Material).name).toBe("Grey")
     expect(body.material).not.toBe(gltf.materials.Grey)
-    expect(emissiveHex(body.material)).toBe("f59e0b")
+    expect(emissiveHex(body.material)).toBe("d946ef")
     expect(emissiveHex(headMaterial)).toBe("22d3ee")
     expect(head.visible).toBe(false)
     expect(emissiveHex(gltf.materials.Main)).toBe("000000")

@@ -344,8 +344,7 @@ public class KnowledgeCommunitySummarizer {
         var members =
                 community.members.stream()
                         .sorted(
-                                Comparator.comparing(
-                                                (UUID id) -> degree.getOrDefault(id, 0))
+                                Comparator.comparing((UUID id) -> degree.getOrDefault(id, 0))
                                         .reversed()
                                         .thenComparing(UUID::toString))
                         .toList();

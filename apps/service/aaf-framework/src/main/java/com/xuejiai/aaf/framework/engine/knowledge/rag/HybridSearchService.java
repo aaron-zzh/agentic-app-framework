@@ -194,9 +194,7 @@ public class HybridSearchService {
                 statuses);
     }
 
-    /**
-     * 按各知识库服务端配置决定社区用法与状态：NONE 不使用；未开启社区为 DISABLED；请求带来源过滤时全部跳过；没有已发布代际为 NOT_READY。
-     */
+    /** 按各知识库服务端配置决定社区用法与状态：NONE 不使用；未开启社区为 DISABLED；请求带来源过滤时全部跳过；没有已发布代际为 NOT_READY。 */
     private CommunityPlan planCommunities(
             java.util.Collection<AuthorizedKnowledgeBase> bases, SourceFilters sourceFilters) {
         var statuses = new LinkedHashMap<UUID, CommunityStatus>();
@@ -251,14 +249,16 @@ public class HybridSearchService {
                     plan.driftBases(), query.query(), query.subject().subjectId());
         } catch (RuntimeException failure) {
             log.warn("DRIFT 社区匹配失败，本次检索不加权: {}", failure.getMessage());
-            plan.driftBases().forEach(baseId -> plan.statuses().put(baseId, CommunityStatus.NOT_READY));
+            plan.driftBases()
+                    .forEach(baseId -> plan.statuses().put(baseId, CommunityStatus.NOT_READY));
             plan.driftBases().clear();
             return List.of();
         }
     }
 
     /**
-     * DRIFT 精排后重新排序：{@code final = 1 / (RRF_K + rank) × (1 + driftBoost)}，rank 为精排名次（未精排时为融合名次），只有属于匹配社区的分块乘以加权。
+     * DRIFT 精排后重新排序：{@code final = 1 / (RRF_K + rank) × (1 + driftBoost)}，rank
+     * 为精排名次（未精排时为融合名次），只有属于匹配社区的分块乘以加权。
      *
      * <p>只调整顺序，不过滤候选；命中分数仍为融合分数。
      */

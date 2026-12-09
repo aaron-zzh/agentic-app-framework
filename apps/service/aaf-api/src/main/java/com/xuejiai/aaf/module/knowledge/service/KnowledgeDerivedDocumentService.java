@@ -218,7 +218,8 @@ public class KnowledgeDerivedDocumentService implements KnowledgeDerivedDocument
                                                 .map(
                                                         prefix ->
                                                                 builder.like(
-                                                                        root.<String>get("sourceKey"),
+                                                                        root.<String>get(
+                                                                                "sourceKey"),
                                                                         escapeLike(prefix) + "%",
                                                                         LIKE_ESCAPE))
                                                 .toArray(Predicate[]::new)));
@@ -231,15 +232,17 @@ public class KnowledgeDerivedDocumentService implements KnowledgeDerivedDocument
         Function<KnowledgeDocument, DerivedObjectRef> refOf =
                 document ->
                         refs.values().stream()
-                                .filter(ref -> document.getSourceKey().startsWith(ref.objectPrefix()))
+                                .filter(
+                                        ref ->
+                                                document.getSourceKey()
+                                                        .startsWith(ref.objectPrefix()))
                                 .findFirst()
                                 .orElseThrow();
         var views = namedViews(documents, refOf);
         var grouped = new LinkedHashMap<String, List<DerivedDocumentView>>();
         for (var index = 0; index < views.size(); index++) {
             grouped.computeIfAbsent(
-                            refOf.apply(documents.get(index)).objectId(),
-                            key -> new ArrayList<>())
+                            refOf.apply(documents.get(index)).objectId(), key -> new ArrayList<>())
                     .add(views.get(index));
         }
         return grouped;

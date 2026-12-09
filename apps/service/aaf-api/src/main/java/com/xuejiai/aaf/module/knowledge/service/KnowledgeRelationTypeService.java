@@ -3,6 +3,7 @@ package com.xuejiai.aaf.module.knowledge.service;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.xuejiai.aaf.framework.crud.dto.ResourceRefDTO;
 import com.xuejiai.aaf.framework.security.OperatorContext;
 import com.xuejiai.aaf.module.knowledge.domain.KnowledgeRelationType;
 import com.xuejiai.aaf.module.knowledge.repository.KnowledgeRelationTypeRepository;
@@ -57,5 +58,12 @@ public class KnowledgeRelationTypeService
     @Override
     protected Long knowledgeBaseIdOf(KnowledgeRelationType entity) {
         return entity.getKnowledgeBaseId();
+    }
+
+    /** 选项文案为“中文名（编码）”，如“包含（CONTAINS）”。 */
+    @Override
+    protected ResourceRefDTO toOption(KnowledgeRelationType entity) {
+        return new ResourceRefDTO(
+                entity.getId(), typeOptionLabel(entity.getDisplayName(), entity.getCode()), null);
     }
 }

@@ -130,7 +130,8 @@ export const entityDefJsonSchema = {
         relationTo: { type: "string", description: "关联目标的受信任资源标识" },
         writeKey: {
           type: "string",
-          description: "写入 DTO 的字段名（relationship/recordReference 为关联 ID，upload 为 fileId）"
+          description:
+            "写入 DTO 的字段名（relationship/recordReference 为关联 ID，upload 为 fileId）"
         },
         displayField: { type: "string", description: "关联目标用于展示的字段" },
         excludeSelf: {
@@ -141,6 +142,16 @@ export const entityDefJsonSchema = {
           type: "object",
           additionalProperties: { type: "string" },
           description: "relationship 选项请求附加的查询参数（如 operation=UPDATE 只列可写记录）"
+        },
+        dependsOn: {
+          type: "object",
+          required: ["field", "param"],
+          properties: {
+            field: { type: "string", description: "依赖字段的 name 或 writeKey" },
+            param: { type: "string", description: "依赖值写入选项请求的查询参数名" }
+          },
+          description:
+            "relationship 选项依赖同表单/筛选栏另一字段的值（与 optionParams 合并，依赖值为空时不传，变化时清空当前选择）"
         },
         idValueType: { type: "string", enum: ["number", "string"] },
         allowedEntitySlugs: { type: "array", items: { type: "string" } },
@@ -222,6 +233,10 @@ export const entityDefJsonSchema = {
                     values: { type: "array", items: { type: "string" } }
                   }
                 }
+              },
+              defaultActive: {
+                type: "boolean",
+                description: "默认激活：首次打开且无筛选条件时自动套用"
               }
             }
           }
