@@ -34,7 +34,8 @@ export function buildZodSchema(fields: FieldDef[]): z.ZodObject<Record<string, z
 /** 根据单个字段定义生成对应的 Zod schema */
 function buildFieldSchema(field: DataFieldDef): z.ZodTypeAny {
   const base = buildBaseSchema(field)
-  if (!field.required) return base.optional()
+  // 非必填字段允许服务端返回的 null（如未设置的挂载节点、描述）
+  if (!field.required) return base.nullable().optional()
 
   const required = z.union([base, z.undefined()]).refine((value) => value !== undefined, {
     message: `${field.label ?? field.name}不能为空`
