@@ -3,8 +3,8 @@ level: Practice
 layer: Model
 purpose: AAF-131 知识库 3D 资产（GLB）解析入库与资产列表预览的技术设计
 status: draft
-version: 1.2.1
-date: 2026-12-05
+version: 1.3.0
+date: 2026-12-09
 author: AaronZZH & Kiro
 tags:
   - AAF-131
@@ -17,6 +17,7 @@ related:
   - ../AAF-122/design.md
   - ../../../design/framework/engine/data-knowledge/nexus-knowledge-tech.md
 changelog:
+  - 2026-12-09 v1.3.0 | AAF-133 #13317（承接 #13112）：标注被 AAF-133 替换的章节（知识库直传、原文件接口、asset_profile 列、预览弹窗位置、导入器契约字段、文档同步）
   - 2026-12-05 v1.2.1 | 按 architect 三审（修改后通过）修订：复用 AC 改为管道层验证；上传新方法复用 UploadPolicy；无导入器改为通用不可重试失败（去掉临时分支）；分批调用 prepareDeterministic；完整性计数口径；asset_profile 在 publish 事务内写入；fingerprint 与冻结同版本
   - 2026-12-05 v1.2.0 | 按 architect 复审与人类决策修订：上传放行移到一期并只改知识库上传服务；本体登记先于 run 冻结；#12222 冲突规则与归属；结构事实完整性校验；蒙皮驱动改用有效关节；原文件接口只开放 glTF；一期"解析待上线"状态
   - 2026-12-05 v1.1.0 | 按 architect 首审与人类决策修订：上传按扩展名加文件头放行、模型上限 50 MB；后端排在 AAF-122 核心之后，前端预览先行；确定性实体按模型限定身份、消歧只做精确匹配；三元组按证据句定位分块；复用抽取校验；补全接口变更清单；驱动关系改为确定算法；新增按知识库权限的原文件接口
@@ -26,6 +27,20 @@ changelog:
 # 设计：知识库 3D 资产（GLB）解析入库与资产列表预览（AAF-131）
 
 > 🔴 高风险：改上传策略（安全）、导入器契约、入库管道与实体消歧，改 v20，跨前后端，设计经人类审核后开发。
+
+## 被 AAF-133 替换的章节
+
+AAF-133 把 3D 模型改为资产管理的真理源，知识库只保存派生文档（[AAF-133 设计 · 替换清单](../AAF-133/design.md#替换清单禁兼容层)）。下表所列章节不再是现行合同，保留为历史记录；其余章节（GltfImporter 解析、驱动关系、章节化文本、确定性实体身份、管道接入的本体登记与确定性抽取、本体片段登记）仍有效。
+
+| 本文章节 | 状态 | 现行做法 |
+|---------|------|---------|
+| 一期 · 上传放行 | 已删除 | 知识库直传 glb/gltf 返回"3D 模型请在资产管理中上传"；文件校验迁到资产上传端点 `POST /api/asset/models/files`；配置键 `aaf.knowledge.model-max-size-bytes` 删除，统一用 `aaf.knowledge.document-import.max-model-bytes` |
+| 一期 · 原文件接口 | 已删除 | 知识库侧预览改用 `GET /api/asset/models/knowledge/{kbId}/documents/{docId}/file`，按知识库读权限授权 |
+| 一期 · 列表筛选 | 部分有效 | `fileCategory=MODEL_3D` 保留，命中派生文档；卡片计数改读 `GET /api/asset/models/knowledge/{kbId}/profiles` |
+| 一期 · 共享 ModelViewer | 部分有效 | `ModelViewer` 保留；`AssetPreviewDialog` 迁到 `features/asset` 并改读资产接口 |
+| 二期 · 导入器契约 | 已扩展 | `ModelStructure` 增 `nodeNames`；`ModelAssetProfile` 增 `expressionNames`、`partNodes`、`materialNames`；`GltfImporter` 增组成与显示名重载，当前 `gltf-importer/v3`（见 [NexusKB 技术设计 · 派生文档与结构化导入](../../../design/framework/engine/data-knowledge/nexus-knowledge-tech.md#派生文档与结构化导入)） |
+| 二期 · 管道接入第 6 步、资产概要列 | 已删除 | `asset_profile` 列删除，`publish(run)` 不再写概要；概要存 `asset_model.profile` |
+| 文档同步 | 已由 AAF-133 #13317 完成 | PRD 多模态矩阵写"GLB/glTF 经资产派生进入知识库，知识库不支持直传"；`nexus-knowledge-tech.md` 补派生来源与确定性抽取 |
 
 ## 参考文档
 
@@ -56,6 +71,8 @@ changelog:
 
 ### 上传放行（安全变更，已经人类确认）
 
+> ⚠️ 已被 AAF-133 替换，见[被 AAF-133 替换的章节](#被-aaf-133-替换的章节)。
+
 只改知识库上传服务，不改共享的 `UploadPolicy` / `UploadLimits`：其他上传入口（系统文件、URL、字节上传）继续拒收 GLB。
 
 - **位置**：`KnowledgeDocumentUploadService.upload` 对 glTF 扩展名（`.glb`、`.gltf`）的文件走模型分支，其他扩展名走原路径不变。
@@ -72,6 +89,8 @@ changelog:
 入库管道对**任何没有导入器的文件类型**抛 `NonRetryableTaskException`，失败原因固定为"暂不支持解析该文件类型"，不再按普通异常重试 3 次。这是永久的通用规则，不是 glTF 专用分支，二期无需删除。前端对"3D 资产 + 该失败原因"显示"解析待上线"。文档保持 FAILED 状态，二期上线后用现有重试接口 `POST /api/knowledge-bases/{id}/documents/{documentId}/retry` 重新入库。
 
 ### 原文件接口
+
+> ⚠️ 已被 AAF-133 替换，见[被 AAF-133 替换的章节](#被-aaf-133-替换的章节)。
 
 新增 `GET /api/knowledge-bases/{id}/documents/{documentId}/content`：
 
@@ -243,6 +262,8 @@ AAF-131 的 `GltfImporter` 声明片段：
 
 ### 资产概要列
 
+> ⚠️ 已被 AAF-133 替换：`asset_profile` 列已删除，见[被 AAF-133 替换的章节](#被-aaf-133-替换的章节)。
+
 `ai_knowledge_document` 增加 `asset_profile JSONB`（直接修改未部署的 v20，在 AAF-122 的 v20 改动合入之后），内容即 `ModelAssetProfile`。只供列表展示，不参与检索；精确属性过滤后置。
 
 ## 测试样本
@@ -250,6 +271,8 @@ AAF-131 的 `GltfImporter` 声明片段：
 `RobotExpressive.glb` 复制到 `apps/service/aaf-framework/src/test/resources/gltf/`，Java 单测不跨项目读取 `apps/webui/public`。
 
 ## 文档同步
+
+> ✅ 已由 AAF-133 #13317 按改写口径完成（GLB/glTF 经资产派生，知识库不支持直传），下列原文为历史记录。
 
 - 知识管理 PRD《知识资产生命周期与多模态》支持矩阵：新增 GLB/glTF 行为 `STRUCTURED`，locator 为"节点路径"；CAD 行保持 `METADATA`。
 - `nexus-knowledge-tech.md`：补充结构化导入器、确定性抽取与确定性消歧路径。

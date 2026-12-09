@@ -3,8 +3,8 @@ level: Practice
 layer: Product
 purpose: 定义知识从来源接入、解析加工、治理发布、档案退役到业务应用的统一生命周期与多模态质量合同
 status: draft
-version: 0.1.0
-date: 2026-09-02
+version: 0.2.0
+date: 2026-12-09
 author: AaronZZH
 tags:
   - 知识管理
@@ -37,6 +37,7 @@ gains:
   - 能区分解析完成、业务发布、归档冻结、来源撤销和审批销毁
   - 能用统一指标与 Gherkin 场景验收多模态知识闭环
 changelog:
+  - 2026-12-09 v0.2.0 | AAF-133 #13317：多模态矩阵新增 3D 模型（GLB、glTF）行，经资产派生进入知识库，知识库不支持直传
   - 2026-09-02 v0.1.0 | 定义来源权威、正交状态、多模态管道、治理档案、知识应用和质量验收合同
 ---
 
@@ -141,7 +142,7 @@ sourceIdentity = organizationId + sourceType + connectionId + sourceKey
 
 ### 多模态支持矩阵
 
-“当前”描述 2026-09-02 已核实的直接知识管道能力；“目标”是本篇待验收能力。
+“当前”描述 2026-09-02 已核实的直接知识管道能力（3D 模型行为 2026-12-09 补充，技术方案见 [3D 资产知识库技术方案](../../design/framework/engine/data-knowledge/asset-3d-knowledge-tech.md)）；“目标”是本篇待验收能力。
 
 | 内容形态 | 当前 | 分阶段目标 | 最小 locator | 关键降级规则 |
 |----------|------|------------|--------------|--------------|
@@ -157,6 +158,7 @@ sourceIdentity = organizationId + sourceType + connectionId + sourceKey
 | 视频 | 未接入 | MVP `METADATA`，增强 `STRUCTURED` | timecode、keyframe、画面 bbox 可选 | 首期不承诺场景理解；仅有 ASR 时不得描述为视频语义解析 |
 | 代码、压缩包 | 未接入 | MVP `METADATA`，增强 `STRUCTURED` | repo/commit 或包 hash、file、line range | 绝不执行不可信代码；加密包、压缩炸弹和路径穿越样本 `BLOCKED` |
 | CAD、NX、AutoCAD 图纸 | 未接入 | MVP `METADATA` | 原件修订、预览、文件级 locator | 首期不承诺几何、装配或工艺语义；深层理解后置 |
+| 3D 模型（GLB、glTF） | `STRUCTURED`（经资产派生） | 保持 `STRUCTURED` | 资产 stable_id + 派生修订号、节点路径 `{模型名}/{节点名}` | 只能在资产管理上传，知识库不支持直传；仅支持 GLB 与内嵌资源的 glTF，引用外部文件时解析失败、不进入知识库；派生文档在知识库侧只读，由资产维护 |
 
 支持矩阵按格式、版本、语言和租户策略版本化。连接器或解析 Adapter 必须固定版本，并通过安全、质量、性能和成本基准后接入；外部工具不是 AAF 真理源，且不得持久化超出处理合同的数据。
 

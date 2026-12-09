@@ -3,7 +3,7 @@ level: Practice
 layer: Model
 purpose: 3D 场景改为读取 asset_model 资产数据（方案 C：解析概要 + scene_config）、删除 scene3d manifest 的技术设计，供人类审核
 status: approved
-version: 0.3.0
+version: 0.4.0
 date: 2026-12-09
 author: AI/architect
 review_status: 方案 C 与 D22～D31 已获人类确认（D30 按人类决定改为场景受限读取），可进入开发
@@ -17,6 +17,7 @@ related:
   - tasks.md
   - ../AAF-130/design.md
 changelog:
+  - 2026-12-09 v0.4.0 | #13317：新增"实现偏差"一节（PartConfig.parent、部件上级规则、导入器 v3、页面上下文 pageContext、GlobalChatter panel、高亮与选中分离、角色级欢迎建议、技能 md 加载限制），D22～D31 结论不变
   - 2026-12-09 v0.3.0 | 人类确认 D22～D31，状态改 approved；D30 改为参照 AssetKnowledgeReadService 的场景受限读取（已登录 + 当前工作区 + PARSED，不要求 asset:model:read），新增场景专用文件接口 GET /api/scene3d/assets/{stableId}/file，user 可用、guest 未登录不可用；补充未导入演示配置时的展示规则与无资产空态（#S5）；更新接口表、D28 注释、前端改动点、测试影响与 #S3、#S5、#S7 验收点、风险说明
   - 2026-12-09 v0.2.0 | 按人类选定的方案 C 重写：新增 asset_model.scene_config（结构贴近 manifest，含部件/材质/动画/表情配置与可选供应商、总成），取代 display_names（删列删代码，不留兼容层）与原 D24 animation_behaviors、原 D25 part_attributes；D22～D25 重写为配置存储、解析概要、默认生成与对齐、编辑与校验，新增 D31 重入库触发范围；D28 改为 asset 模块组装清单；D30 权限码更正为 asset:model:read 并说明 guest 影响；任务与风险等级相应更新
   - 2026-12-09 v0.1.0 | 初版：对照 12-09 代码编写，决策编号接 design.md 的 D21 续编为 D22～D30，任务暂编 #S1～#S7
@@ -367,6 +368,8 @@ scene3d 对外 REST：
 
 ### 助理如何知道当前资产（D29）
 
+> 已按推荐 A 落地，实际通路与下文"现状"不同，见[实现偏差 · 页面上下文](#页面上下文d29)。
+
 现状：`ChatterPageSession` 只有 `agentSkill`、`threadStorageKey`、`toolkit`、`title`，没有页面上下文；`ai-awareness-store` 的 `collectContext` 没有调用方；`ForwardedPropsHttpAgent` 能向 AG-UI run 附加 `forwardedProps`，后端是否把它传到提示或 `ToolInvocation.context()` 尚未核实。
 
 - **推荐 A：页面会话携带资产上下文。** `ChatterPageSession` 增可选 `context: { label: string; value: string }[]`，3D 场景页传入 `当前 3D 资产 = {name}（assetId={stableId}）`；发送时作为 AG-UI `context` 或 `forwardedProps` 随 run 提交，后端拼入本轮系统提示。模型照此填写 `assetId`，工具仍做完整校验，上下文只是提示，不是授权。
@@ -462,3 +465,42 @@ scene3d 对外 REST：
 | D29 | 助理如何知道当前资产 | A 页面会话携带上下文，先核实 AG-UI 附加参数能否到达工具；工具 `assetId` + `DESCRIBE` |
 | D30 | 3D 场景页权限 | 不要求 `asset:model:read`；参照 `AssetKnowledgeReadService`，仅校验已登录 + 当前工作区 + PARSED，响应只含场景字段；新增场景文件接口；user 可用，guest 未登录不可用，跨工作区 404 |
 | D31 | 哪些配置变化触发知识库重入库 | 只有四组中文名进入派生文档并触发重入库；loop、holdOnFinish 与业务属性不进入、不触发 |
+
+## 实现偏差
+
+> 以代码为准（12-09 核对）。D22～D31 的结论不变，下表只记录实现细节与上文不同或上文未写的部分；逐任务记录见 [dev-log](dev-log.md)。
+
+### 场景配置与解析概要
+
+| 位置 | 上文 | 实际 |
+|------|------|------|
+| D22 `PartConfig` | 无上级字段 | 协调者决定增可选 `parent`，覆盖解析推算的上级部件；校验 key 在模型内、不指向自身、不成环，`reconcile` 清除失效 `parent` |
+| D23 `PartNode.parent` | 最近的祖先部件，跳过骨骼与无网格节点 | 最近的带网格祖先节点，或挂载在祖先骨骼上的部件（自身挂载骨骼除外）；按字面实现会让 RobotExpressive 全部部件成为顶层。RobotExpressive 中 `Foot.L/R`、`Hand.L/R` 仍为顶层，与旧 manifest 不同，可用 `parent` 配置覆盖 |
+| D23 导入器版本 | 升一版 | `GltfImporter.IMPORTER_VERSION = gltf-importer/v3` |
+| 概要计数 | — | 概要原有 `bones` 计数，`AssetModelVO` 另返回 `boneCount`，EntityDef 列表与资产卡片显示骨骼数 |
+| D24 默认词表 | — | 词表类 `am/domain/AssetSceneConfigDefaults` |
+| D25 文件导入 | 推荐 `importFile` | 已实现：通用 EntityDef `json` 字段可选 `importFile: {accept}`，浏览器端读取（≤1 MB、须为合法 JSON）后填入编辑器，随表单保存走后端校验；演示配置为测试资源 `apps/service/aaf-api/src/test/resources/gltf/RobotExpressive.scene-config.json` |
+| D25 更新语义 | 更新带 `sceneConfig` 时整体替换 | 同上；更新 DTO 的乐观锁字段名为 `expectedVersion`（见 [design.md 实现偏差](design.md#实现偏差)） |
+
+### 页面上下文（D29）
+
+- CHAT 模式 AG-UI 请求的 `forwardedProps.pageContext` 白名单只有 `assetId`（UUID 字符串）：其他键 WARN 后忽略，格式非法返回 400；非 CHAT 模式带该字段时 WARN 后忽略。
+- 服务端经 `AssetSceneApi.findManifest`（当前工作区 + PARSED）校验后映射为结构化输入变量 `currentAssetId`、`currentAssetName`，进入提示的"结构化输入变量"材料；资产不可读时 WARN 后忽略，不阻断对话（`AssistantAguiController.chatPageVariables`）。
+- 上下文只是提示：`scene_control` 的 `assetId` 仍为必填，不回退到页面资产；`InvocationContext` 未加字段。`DESCRIBE` 只返回清单摘要，不带 `clientCommand`。
+- 前端经 `useChatterPageSession({ …, pageContext: { assetId } })` 登记，由 GlobalChatter 透传到 `forwardedProps.pageContext`。
+
+### 前端
+
+- 3D 场景页不内嵌 `<Chatter>`：使用 Studio 全局单例 GlobalChatter 的 panel 布局（`useChatterLayoutPreference("panel")`），并以 `useChatterPageSession` 登记技能、独立线程 key `aaf:scene3d-thread-id`、`sceneControlToolkit`、标题与页面上下文；离开页面恢复普通助理（`apps/webui/src/app/studio/create/tools/scene3d/page.tsx`）。
+- 场景 store 的高亮（`highlighted`）与选中（`selected`）分离：助理指令写高亮，点选部件写选中；点部件或画布空白处清除高亮。
+- 无资产空态的"去资产管理上传"入口只对有资产创建权限的用户显示为链接。
+- 指令卡片识别 `DESCRIBE`，显示"读取场景信息"，不派发到画布。
+
+### 技能与欢迎建议
+
+- 技能 `system.skill.scene-3d-control` 的 md 已升 v3（去掉写死的场景与清单，改为读取 `currentAssetId` 并"先 DESCRIBE 再控制"）；`SkillMarkdownSourceSynchronizer` 只在技能表为空时导入，已有库需重建或手工更新。
+- 欢迎建议改为角色级字段 `ai_role.welcome_suggestions`（≤6 项），接口 `GET /api/system/chat/suggestions?skill=`：有 `skill` 时按技能锁定的角色取，否则取默认助理默认角色；删除硬编码建议表，访客建议不变。3D 场景角色种子带四条建议。
+
+### 指令下发通道
+
+`scene_control` 的指令经工具结果元数据 `clientCommand` 随本次运行的 AG-UI SSE 下发，契约见 [执行事件与投影 · 工具客户端指令](../../../design/framework/intelligent/runtime-event.md#工具客户端指令clientcommand)。

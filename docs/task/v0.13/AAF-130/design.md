@@ -3,8 +3,8 @@ level: Practice
 layer: Model
 purpose: AAF-130 知识图谱社区分层与 3D 场景对话控制演示的技术设计
 status: draft
-version: 1.3.1
-date: 2026-12-05
+version: 1.3.2
+date: 2026-12-09
 author: AaronZZH & Kiro
 tags:
   - AAF-130
@@ -17,6 +17,7 @@ related:
   - ../../../design/framework/engine/data-knowledge/nexus-knowledge-tech.md
   - ../../../design/framework/engine/data-knowledge/asset-3d-knowledge-tech.md
 changelog:
+  - 2026-12-09 v1.3.2 | #13016：新增"实现偏差"一节，记录以代码为准的偏差及被 AAF-133 替换的 3D 演示内容；决策正文不改
   - 2026-12-05 v1.3.1 | 按 architect 四审修订：角色按 code 插入并照企业运营助理挂载块同时挂到模板与默认副本（含 admin）；初始化器新增文档组；切换角色路径不可调用 scene_control；工具声明 inputSchema；技能 md 前置字段；解绑错误映射；fencing 用 fencingToken
   - 2026-12-05 v1.3.0 | 按 architect 三审修订：改为默认助理 + 内置角色 + 内置通用技能（技能锁定角色，删除专用助理）；种子未部署直接修改；文档入库改为管理员导入一次；租约改用 DistributedLeasePort；摘要拆为版本表；加权默认 0.1；上层输入摘要由子社区计算
   - 2026-12-05 v1.2.0 | 按 architect 复审修订
@@ -301,3 +302,37 @@ public final class SceneControlTool implements ContextAwareToolHandler {
 | 会话隔离 | 独立线程 key + 隐藏工具栏 | 全局线程共享会把页面状态带到其他对话 |
 | toolkit | 页面经 `Chatter` prop 注入 | 共享 runtime 不依赖演示功能 |
 | 3D 模型 | RobotExpressive.glb | CC0，自带骨骼、表情和动画 |
+
+## 实现偏差
+
+> 以代码为准（12-09 核对）。上文决策正文保留为审核记录；逐任务的细节偏差见 [dev-log](dev-log.md)。
+
+### 社区分层
+
+| 设计 | 实际 | 说明 |
+|------|------|------|
+| 手动重算 `POST /api/knowledge/bases/{id}/community/rebuild` | `POST /api/knowledge-bases/actions/rebuild-community`，body `{id}` | 控制器基址为 `/api/knowledge-bases`，EntityDef 单记录动作以 body 传 id |
+| 摘要与成员取全部当前事实 | 只取 `classification = 'CLASSIFIED'` 且客体为实体的事实 | 与 Neo4j 投影口径一致（AAF-122 后未归类事实不投影） |
+| 摘要幂等键 `…:{summaryInputDigest}:{promptDigest}` | 尾部追加 `:{generationId}` | 摘要版本被清理后同输入再现时避免与旧结算记录冲突 |
+| `CommunityRunResult.Outcome` 七项 | 另有 `SKIPPED_BACKOFF` | 退避状态存于 FAILED 代际行 |
+| 实体合并失效由后合入方补写 | 已在 `TrustedKnowledgeStore.markMergedEntityCommunitiesStale` 落地 | 败者与幸存者所属社区均置 STALE |
+
+跨模块合同已同步到 [NexusKB 技术设计 · 社区检索](../../../design/framework/engine/data-knowledge/nexus-knowledge-tech.md#社区检索community)。
+
+### 3D 场景演示
+
+以下内容已被 AAF-133 [3D 场景改为读取资产模型](../AAF-133/scene3d-from-asset-design.md) 替换，上文对应段落不再是现行合同：
+
+| 上文内容 | 现行做法 |
+|---------|---------|
+| 场景清单 `scene3d/robot/manifest.json`、`SceneManifestRegistry`、`GET /api/scene3d/scenes/{sceneId}/manifest` | 已删除；清单由资产模块按 `asset_model.profile` 与 `scene_config` 组装，经 `GET /api/scene3d/assets`、`/{stableId}/manifest`、`/{stableId}/file` 提供（D28、D30） |
+| `scene_control` 参数 `sceneId`、启动时加载清单白名单 | 改为 `assetId`（资产 stable_id），每次调用按当前工作区读取清单校验；新增只读动作 `DESCRIBE` |
+| 模型放 `apps/webui/public/models/scene3d/robot/` | 已删除；演示前在资产管理上传，再导入演示配置（D27） |
+| 页面右侧 `<Chatter … threadStorageKey toolkit hideToolbar />` | 页面不再内嵌 `<Chatter>`，改用全局单例 GlobalChatter 的 panel 布局：`useChatterLayoutPreference("panel")` + `useChatterPageSession`（技能、独立线程 key、toolkit、标题、`pageContext`） |
+
+另有两处未在上文记录的实现：
+
+- 场景 store 把"高亮"与"选中"分开：`scene_control` 的 HIGHLIGHT 写高亮，点选部件写选中；点部件或画布空白处清除高亮。
+- 欢迎建议改为角色级配置 `ai_role.welcome_suggestions`，`GET /api/system/chat/suggestions?skill=` 按技能锁定的角色（无技能时取默认助理默认角色）返回；访客建议不变。见 [AAF-133 scene3d 设计 · 实现偏差](../AAF-133/scene3d-from-asset-design.md#实现偏差)。
+
+工具结果经 `clientCommand` 下发前端的通道见 [执行事件与投影 · 工具客户端指令](../../../design/framework/intelligent/runtime-event.md#工具客户端指令clientcommand)；执行事件精简的落地状态见 [execution-events-review.md](execution-events-review.md#落地状态1209)。

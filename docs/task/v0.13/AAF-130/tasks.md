@@ -126,7 +126,7 @@ changelog:
     - 演示：`*.accept.test.tsx` 覆盖 3D Feature 全部 AC
     - 产出 `test-report.md`（AC 覆盖矩阵）
     verify: `pnpm acceptance:affected` 全绿
-16. [ ] #13016 文档同步（协调者）
+16. ✅ #13016 文档同步（协调者）（✅ 12-09 — architect）
     - `nexus-knowledge-tech.md` 社区检索改为已立项，GLOBAL 标为后续，链接本故事
     - `asset-3d-knowledge-tech.md` 补启用范围、检索模式、引擎决策与"默认助理 + 内置角色 + 内置技能"组合
     verify: 文档链接有效

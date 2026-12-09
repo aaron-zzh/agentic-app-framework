@@ -3,9 +3,11 @@ level: Practice
 layer: Model
 purpose: 定义执行事实、公共任务事件与 AG-UI 投影的三层事件契约，以及审计节点与重放恢复机制
 status: draft
-version: 1.1.1
-date: 2026-08-25
+version: 1.2.0
+date: 2026-12-09
 author: Kiro
+changelog:
+  - 2026-12-09 v1.2.0 | AAF-130 #13016：新增工具客户端指令 clientCommand 通道与工具事件产出精简（S1/S2/S3/S5）的实现态
 tags:
   - 执行事件
   - AG-UI
@@ -68,6 +70,19 @@ gains:
 | `EXECUTION_COMPLETED` / `_FAILED` / `_CANCELED` | `aaf.execution.completed` / `.failed` / `.canceled` | `RUN_FINISHED` / `RUN_ERROR` | 规范终态 |
 
 内部事件枚举实现态：✅ 已实现 · `ExecutionEventType.java:4-69`。公共命名实现态：⚠️ 部分实现 · 当前仍为 `aaf.message.*` 等命名（`AafAiTaskEventRegistry.java:7-69`），尚未全部收敛为上表目标语义。
+
+### 工具事件产出
+
+AgentScope 工具事件到 `ExecutionEvent` 的产出规则（AAF-130 执行事件精简 S2、S3、S5，依据见 [执行事件梳理](../../../task/v0.13/AAF-130/execution-events-review.md)）：
+
+| 源事件 | 产出 | 实现态 |
+|---|---|---|
+| 工具参数增量与参数完成 | 只有 `content.draft.upsert` 产出 `TOOL_CALL_ARGS_DELTA` / `TOOL_CALL_ARGS_COMPLETED`，其余工具不产出 | ✅ 已实现 · `AgentScopeEventMapper` |
+| 工具结果开始 | 不产出 `TOOL_RESULT_STARTED`；轨迹工具耗时取 `TOOL_CALL_STARTED` 至完成或失败 | ✅ 已实现 · `AgentScopeEventMapper`、`ExecutionTraceRecorder` |
+| 工具结果文本增量 | 不产出 `TOOL_RESULT_DELTA`，只在映射期缓冲失败预览 | ✅ 已实现 · `AgentScopeEventMapper` |
+| 逐事件日志 | 降为 TRACE，名为"[执行事件·已发布]"；日常排查以 `ExecutionTraceRecorder` 汇总为准 | ✅ 已实现 · `AssistantApplicationService.java:315-330` |
+
+落库与序号语义未变：`MESSAGE_DELTA`、`REASONING_DELTA` 仍是唯一不落库的类型；"仅实时"判定收敛（S4）、生命周期事件改仅实时（S6）、不落库事件的 sequence 规则（S7）均为 🎯 目标态，当前不得声称已执行。枚举值与公开类型名未删除。
 
 ## 任务专属审计节点
 
@@ -179,6 +194,28 @@ Snapshot 是持久事件折叠后的安全读模型，不产生新事实、不�
 - 工具原始参数（只公开安全摘要与引用）
 
 实现态：⚠️ 部分实现 · 公共 mapper 已按字段白名单输出（`ExecutionEventPublicMapper.java:97-163`）；内部 payload 的防敏只检查字段名与安全标量格式，未做内容级检测。**模型思维链已在更早的拦截点封堵**：`AgentScopeEventMapper` 将 AgentScope core 的 `THINKING_BLOCK_START/DELTA/END` 三类源事件直接映射为空（不产生 `ExecutionEvent`），思考内容从源头就不进入内部事件流，不依赖公共 mapper 或字段白名单二次过滤（`AgentScopeEventMapper.java:188`，AAF-106 #10603 落地）。
+
+### 工具客户端指令（clientCommand）
+
+工具需要前端执行展示指令时（如 `scene_control` 的 3D 场景指令），把紧凑 JSON 字符串放进工具结果元数据 `clientCommand`，经执行流到达前端：
+
+```text
+工具 ToolInvocationResult.metadata.clientCommand
+  → ToolResultEvidenceStore 元数据白名单（≤4096 字符，超长丢弃）
+  → TOOL_CALL_COMPLETED → ExecutionEventPublicMapper（同一键与上限）
+  → AafAiTaskEvent.ReferenceSafeData（ALLOWED_KEYS 含 clientCommand：非空、单行、≤4096 字符）
+  → AG-UI SSE：TOOL_CALL_END + TOOL_CALL_RESULT（content 含 clientCommand）
+  → 前端按工具名解析并复核后执行
+```
+
+| 契约 | 实现态 |
+|---|---|
+| 三处白名单使用同一键 `clientCommand` 与上限 4096 | ✅ 已实现 · `ToolResultEvidenceStore.java:44-68`、`ExecutionEventPublicMapper.java:25-28`、`AafAiTaskEvent.java:96-98` |
+| 内容只能由工具从受控数据（清单、已校验参数）生成，不得含用户资料、检索内容或正文 | ✅ 已实现 · `SceneControlTool.java:215-228`；其他工具接入时由代码审查守护 |
+| 只经本次运行的 AG-UI SSE 下发，不经全局 `/api/events/stream`（该通道只做通知，重连会重放，会让展示指令重复执行） | ✅ 已实现 |
+| 前端按 `toolCallId` 去重、不在渲染阶段执行，刷新后不重放历史指令 | ✅ 已实现 · 见 [AAF-130 设计 · 前端](../../../task/v0.13/AAF-130/design.md#前端) |
+
+`clientCommand` 不是授权凭据：前端执行前仍按页面当前资源复核（如只执行与当前资产一致的场景指令）。
 
 ## 实现态
 

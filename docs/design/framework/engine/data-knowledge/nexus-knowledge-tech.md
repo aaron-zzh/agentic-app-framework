@@ -3,8 +3,8 @@ level: Practice
 layer: Product
 purpose: 定义 NexusKB 可信知识架构的接口、数据模型、投影、检索、计费和迁移方案
 status: published
-version: 1.4.0
-date: 2026-12-07
+version: 1.5.0
+date: 2026-12-09
 author: AaronZZH
 tags:
   - NexusKB
@@ -20,6 +20,8 @@ dependencies:
 related:
   - ../../intelligent/cognition/cognition.md
   - ../../../../task/v0.13/AAF-122/design.md
+  - ../../../../task/v0.13/AAF-130/design.md
+  - ../../../../task/v0.13/AAF-133/design.md
 scope:
   includes:
     - 实际 REST、Java 组件与端口映射
@@ -30,6 +32,8 @@ scope:
     - 授权多库 weighted RRF 与纯图模式
     - v20 schema、v21 seed 及后续调整方案
     - 领域本体层的跨模块合同（AAF-122）
+    - 社区分层检索 LOCAL / DRIFT 的跨模块合同（AAF-130）
+    - 业务对象派生文档与结构化导入的跨模块合同（AAF-133）
   excludes:
     - 知识管理 UI 布局细节
     - 模型供应商协议细节
@@ -42,6 +46,7 @@ gains:
   - 能按当前事实或显式时间点执行证据支持的可信检索
   - 能验证多库检索不会越过 ACL 并能稳定融合结果
 changelog:
+  - 2026-12-09 v1.5.0 | AAF-130 #13016、AAF-133 #13317：社区检索改为已立项（LOCAL/DRIFT 已实现，GLOBAL 后续），补检索响应社区字段与手动重算入口；新增派生文档与结构化导入一节（派生来源接口、修订号来源键与撤回新建、processImported、确定性抽取、CONTAINS_MODEL 与"组成"章节）；本体层落地补实体/事实后台只读视图；确定性提及来源改指 AAF-133
   - 2026-12-07 v1.4.0 | AAF-122 #12219：补本体层（实体类型、关系类型、版本快照、候选、提案、回填）、抽取契约 v9、run 冻结本体版本、类型 ID 消歧与确定性分支、系统片段登记、事实键 v2、Neo4j 类型属性投影与只投影已归类事实、v20/v12/v108 本体落地清单；修正已过时的抽取/消歧组件签名与迁移文件名
   - 2026-11-04 v1.3.6 | 补社区（community）检索能力清单：定位全局层、global/local/drift 三种用法、PG 真理 + Neo4j GDS 计算投影的存储职责与前提门槛
   - 2026-08-02 v1.3.5 | 知识库默认图谱切换为独立 Nx Three.js 引擎，支持 2D/2.5D/3D、批量渲染、基础布局和节点卡片
@@ -70,8 +75,10 @@ v20 schema 与 v21 seed 已完成从旧 Neo4j 真理路径到可信知识基线�
 - 文档保留 uploader，run 创建时冻结 payer；`KnowledgeUsagePort` 统一预检、调用预留、供应商结果持久化和幂等结算。
 - Neo4j 当前 `FACT` 由 outbox 投影，支持状态、重建、直接事实优先与有界相邻事实候选；不提供直接图 CRUD。
 - 每个知识库有一份版本化领域本体（AAF-122）：抽取按 run 冻结的本体快照约束实体类型与关系类型，新类型先成为候选、达阈值后自动生效，结构性变更经提案审核，版本变化后异步回填实例。见[领域本体层](#领域本体层)。
+- 知识库可按库开启社区分层（AAF-130）：Neo4j GDS 计算社区，社区、摘要版本与代际存 PostgreSQL，检索按知识库配置走 LOCAL 或 DRIFT。见[社区检索](#社区检索community)。
+- 业务对象可在知识库中维护只读派生文档（AAF-133，首个提供方为 3D 模型资产）：知识库经派生来源接口拉取导入结果，走同一条代际入库流程。见[派生文档与结构化导入](#派生文档与结构化导入)。
 
-本版补齐 `mode=graph` 的 REST 与 WebUI 接线，复用现有可信图检索闭环。仍未实现且不得误标为当前合同的能力包括：知识专用 Reranker、通用路径/探索 API、外部 as-of API、历史 `FACT_ASSERTION` 图、Episode 投影和自动事实冲突裁决。
+本版补齐 `mode=graph` 的 REST 与 WebUI 接线，复用现有可信图检索闭环。仍未实现且不得误标为当前合同的能力包括：知识专用 Reranker、通用路径/探索 API、外部 as-of API、历史 `FACT_ASSERTION` 图、Episode 投影、社区 GLOBAL 汇总和自动事实冲突裁决。
 
 v20 schema 与 v21 seed 是直接替换，不保留旧 Neo4j 真理源、先删后建、逐条固定扣费或双写兼容分支。
 
@@ -138,6 +145,7 @@ flowchart LR
 | `GET /api/knowledge-bases/{id}/graph` | `KnowledgeBaseService.getGraph(Long)` | `GraphService.snapshot(UUID)` | 已实现；当前图展示快照，不是路径 API |
 | `GET /api/knowledge-bases/{id}/graph-projection/status` | `getGraphProjectionStatus(Long)` | `TrustedKnowledgeStore` checkpoint | 已实现；仅管理员 |
 | `POST /api/knowledge-bases/{id}/graph-projection/rebuild` | `rebuildGraphProjection(Long, String)` | `KnowledgeGraphProjectionService.rebuild(UUID, String)` | 已实现；仅管理员且要求幂等键 |
+| `POST /api/knowledge-bases/actions/rebuild-community`（body `{id}`） | `requestCommunityRebuild(Long)` | `TrustedKnowledgeStore.markCommunityStale` → `KnowledgeCommunityScheduler` | 已实现（AAF-130）；要求 UPDATE 与 `ADMIN_MAINTENANCE`，未开启社区时拒绝 |
 | 文档 batch/retry/delete/progress | `KnowledgeBaseService` 文档方法 | Queue → `KnowledgePipelineService` / revoke | 已实现；入库与撤销入口 |
 
 ### 前端知识可视化
@@ -163,7 +171,7 @@ flowchart LR
 | 组件 | 当前签名或职责 | 合同状态 |
 |------|----------------|----------|
 | `KnowledgeDocumentQueueService` | `enqueue(KnowledgeDocument)`，TaskHandler 消费后调用管道 | 已实现；业务模块持有异步身份与组织上下文 |
-| `KnowledgePipelineService` | `process(Long, Long, InputStream, String, Runnable)` | 已实现；代际 ECL/入库内部入口 |
+| `KnowledgePipelineService` | `process(Long, Long, InputStream, String, Runnable)`；`processImported(Long, Long, String, ImportSource, Runnable)` | 已实现；代际 ECL/入库内部入口，`process` 按文件名选导入器后委托 `processImported` |
 | `HybridSearchService` | `Response search(AuthorizedQuery)` | 已实现；授权三路融合与最终复核 |
 | `KnowledgeGraphProjectionService` | `searchFactKeys(String, Set<UUID>, SourceFilters, int)` / `rebuild(UUID, String)` | 已实现；只返回稳定 factKey |
 | `GraphService` | `GraphSnapshot snapshot(UUID)` | 已实现；当前投影展示读取 |
@@ -194,8 +202,12 @@ public record AuthorizedQuery(
 public record Response(
         List<Hit> hits,
         Set<UUID> searchedKnowledgeBaseIds,
-        Set<Channel> degradedChannels) {}
+        Set<Channel> degradedChannels,
+        List<CommunityContext> communities,
+        Map<UUID, CommunityStatus> communityStatuses) {}
 ```
+
+`communities` 与 `communityStatuses`（键为知识库 stable_id）由社区检索填写，语义见[社区检索](#社区检索community)；`AuthorizedKnowledgeBase` 另带 `communityEnabled`、`communitySearchMode`，由授权适配器从知识库读取，客户端与模型不能传入。
 
 `KnowledgeSearchDTO.mode` 在 API 层映射为：vector=`1/0/0`、keyword=`0/1/0`、graph=`0/0/1`、hybrid=`0.5/0.3/0.2`。graph 模式仍经过授权范围、投影 READY、来源过滤、PostgreSQL 双时态/证据复核和二次授权，不是直接暴露 Neo4j 查询。
 
@@ -246,7 +258,7 @@ base.stable_id
             → entity.id
 ```
 
-`source_key` 是来源系统内稳定键：上传文件使用对象存储 key，URL 使用规范化 URL，业务对象使用 `{resource}:{objectId}`。`source_uri` 仅用于展示，可变且不参与唯一性。
+`source_key` 是来源系统内稳定键：上传文件使用对象存储 key，URL 使用规范化 URL，业务对象使用 `{resource}:{objectId}`；业务对象派生文档带修订号，形如 `asset-model:{stableId}:r{revision}`（见[派生文档与结构化导入](#派生文档与结构化导入)）。`source_uri` 仅用于展示，可变且不参与唯一性。
 
 ### 稳定 ID
 
@@ -369,7 +381,7 @@ IMPORT
 
 - 文档内去重键为 `MentionKey(entityTypeId, normalizedAlias)`；精确别名匹配与候选召回的类型条件为 `entity_type_id = ?`。同名同类型复用，同名不同类型分开；父子类型不视为同一类型。
 - `entity_key = sha256("v2|" + entity_type_id + "|" + alias)`。本体回填把实体改挂到新类型后重算 `entity_key`，与已有实体冲突即合并（败者 `merged_into_id` 指向幸存者，`entity_key` 改写为 `merged:{id}`）。
-- 提及带 `ExtractionOrigin`。LLM 提及走上面的五步流程。确定性提及（结构化导入器产生，如 AAF-131 GLB）只做同类型、同规范化名称的精确匹配：命中一个直接复用，命中多个取 `created_at` 最早者并告警，未命中新建；不召回候选、不调用向量分档与消歧模型，不产生消歧计费。新建的确定性实体照常写实体向量。
+- 提及带 `ExtractionOrigin`。LLM 提及走上面的五步流程。确定性提及（结构化导入器产生，如 AAF-133 资产派生的 GLB，见[派生文档与结构化导入](#派生文档与结构化导入)）只做同类型、同规范化名称的精确匹配：命中一个直接复用，命中多个取 `created_at` 最早者并告警，未命中新建；不召回候选、不调用向量分档与消歧模型，不产生消歧计费。新建的确定性实体照常写实体向量。
 - `persist` 在消歧之前先做候选归一（仅 LLM 块）与关系约束校验，被约束拒绝的事实不参与消歧，避免为它们新建实体。
 
 ## 领域本体层
@@ -386,7 +398,7 @@ IMPORT
 ### 入库链路中的本体
 
 ```text
-导入 → 结构化文档：OntologyRegistrationPort.ensure（系统片段登记，调用点由 AAF-131 接入）
+导入 → 结构化文档：OntologyRegistrationPort.ensure（系统片段登记，管道在 fingerprint 前调用）
      → OntologyStore.currentSnapshot → ExtractionContract.forOntology → 指纹
      → beginRun（写 ontology_version_id、快照摘要与归一提示词快照）
      → 逐块 extract（LLM）或 prepareDeterministic（确定性）
@@ -409,7 +421,43 @@ IMPORT
 | 查询 | `KnowledgeFactQueryService`，`GET /api/knowledge-bases/{id}/facts` | 按实体类型（默认含子类型与重定向旧类型）与关系类型过滤当前断言，返回断言的本体版本号 |
 | 后台 | 六个 EntityDef 与 CRUD 资源 `knowledge.knowledge-ontology-version` 等 | 只读为主；提案可创建、通过、驳回；候选可驳回；PENDING/FAILED 回填可同步重试；动作要求知识库 UPDATE 与对象级授权 |
 
-回填提交前 PostgreSQL 检索读完整旧状态，提交后整体切换；Neo4j 追平前图通道按投影就绪判断降级。社区分层（AAF-130）的社区失效挂在回填实体合并步骤之后，由 AAF-122 与 AAF-130 中后合入的一方补写。
+回填提交前 PostgreSQL 检索读完整旧状态，提交后整体切换；Neo4j 追平前图通道按投影就绪判断降级。社区分层（AAF-130）的社区失效挂在回填实体合并步骤之后：`TrustedKnowledgeStore.markMergedEntityCommunitiesStale` 在回填事务内把败者与幸存者所属社区置 STALE。
+
+## 派生文档与结构化导入
+
+业务对象（首个提供方为 AAF-133 的 3D 模型资产）可以在知识库中维护**只读派生文档**：业务模块是真理源，知识库只保存派生副本，入库仍走本文的代际管道。完整设计见 [AAF-133 设计](../../../../task/v0.13/AAF-133/design.md)，本节只列跨模块合同。
+
+### 接口与依赖方向
+
+| 接口 | 位置 | 合同 |
+|------|------|------|
+| `KnowledgeDerivedDocumentApi` | `aaf-api` `module.knowledge.api`，业务模块调用 | `requireWritable` / `filterWritable` 校验写权限；`ensure` 让该库派生文档对齐到给定修订；`rename`、`revoke` 由系统执行（不要求写权限、不计费、记审计）；`list` / `listByObjects` 列出绑定；`requireReadable` / `listReadable` 供知识库侧预览授权 |
+| `KnowledgeDerivedSourceProvider` | 同上，业务模块实现 | `sourceKeyPrefix()`（如 `asset-model:`）、`managedBy()`（如"资产管理"）、`load(sourceKey)` 返回 `ImportResult`；来源不可用抛 `NonRetryableTaskException` |
+| `KnowledgeDerivedSourceRegistry` | `module.knowledge` | 启动时校验前缀唯一、以 `:` 结尾、不与文档库导入 `doc:` 互为前缀 |
+| `KnowledgePipelineService.processImported` + `ImportSource` | `aaf-framework` `engine.knowledge.pipeline` | 已有导入结果的入口；与 `process` 共用 fingerprint、本体登记、确定性抽取、完整性校验与发布 |
+
+- 依赖方向：业务模块 → `module.knowledge.api`；知识库不依赖业务模块，运行时按来源键前缀找到提供者。
+- 作用范围：派生接口只处理 `source_type = BUSINESS_OBJECT` 且来源键前缀已登记的文档，其他来源（含 `doc:`）一律拒绝。
+- 知识库侧只读：默认访问模式下派生文档的删除、重试、启停分块被拒，提示"由{managedBy}维护"；`KnowledgeDocumentVO.managedBy` 非空即派生文档。派生文档 `file_path` 为空、`source_document_id` 经 `DocumentSourceApi.register` 以当前操作者建档。
+
+### 修订号来源键与撤回新建
+
+文档处理任务 ID 为 `knowledge-document:{documentId}:{stableId}`，inbox 对已 COMPLETED 的同 ID 任务直接返回旧结果，**同一文档不能原地重新入库**。派生文档因此沿用"从文档库导入"的替换模式：
+
+- 来源键 `{prefix}{objectId}:r{revision}`，修订号由业务对象维护，内容变化时加一。
+- `ensure`：同来源键文档已存在（含 PENDING）只同步标题与大小；否则在执行租约内撤回该库同对象前缀的旧文档（`revokeAndDeleteDocument`），再新建 PENDING 文档并在提交后入队。旧文档正在处理时抛 `TaskExecutionInProgressException`，业务侧转 409。
+- 新修订即新文档、新任务 ID，绕开 inbox 去重，不改通用任务队列；同修订重复提交幂等。
+- 跨知识库按前缀查询使用 v20 部分索引 `idx_ai_knowledge_document_source_key_v20`（`text_pattern_ops`）。
+
+### 结构化导入与确定性抽取
+
+- `KnowledgeDocumentQueueService` 对命中提供者前缀的文档调用 `processImported(..., () -> provider.load(sourceKey), guard)`，不读存储文件。
+- 结构化导入结果带 `ModelStructure`（导入器版本、确定性三元组、资产概要、本体片段、节点名）。管道在 fingerprint 前 `OntologyRegistrationPort.ensure` 片段，fingerprint 追加 `ModelStructure.importerVersion`；所有分块不调用 LLM 抽取，三元组按证据句定位分块后经 `EntityExtractionService.prepareDeterministic` 分批构造 `ChunkFacts`，被接受数必须等于产出数，否则文档失败。确定性提及只做精确消歧（见[类型 ID 与确定性分支](#类型-id-与确定性分支)）。
+- glTF 导入器 `GltfImporter`（当前 `gltf-importer/v3`）的本体片段含 `MODEL`、`PART`、`BONE`、`MATERIAL`、`ANIMATION`、`EXPRESSION` 六个实体类型与 `PART_OF`、`USES_MATERIAL`、`DRIVES`、`HAS_EXPRESSION`、`CONTAINS_MODEL` 五个关系类型。导入器版本变化会改变全部 3D 派生文档的 fingerprint。
+- 组成重载 `importDocument(input, filename, List<ModelComponent>, ModelDisplayNames)`：有解析成功的直接子模型时，在常规章节后写"组成：{模型名}"一节，每个不同名子模型一句"{P} 包含子模型 {C}。"并生成 `({P}, MODEL) -CONTAINS_MODEL[包含]-> ({C}, MODEL)` 三元组；挂载说明行只写文本；与父同名不生成三元组。`ModelDisplayNames` 的部件、材质、动画、表情中文名写入句子与实体描述，实体名仍为 `{模型名}/{原名}`。
+- 业务侧追加的内容（如资产"模型说明"一节、证据 `attributes.assetId`）由提供者在 `load` 中组合，不改导入器契约。
+
+AAF-131 的知识库直传 GLB、`asset_profile` 列与知识库原文件接口已由 AAF-133 删除，3D 模型只能经资产派生进入知识库。
 
 ## 时态事实与图能力分工
 
@@ -787,19 +835,28 @@ score(candidate) = baseWeight(candidate.baseId)
 
 ### 社区检索（Community）
 
-社区是对当前三通道的**全局层补充**，不是第四种 `Channel`，也不替代 VECTOR/KEYWORD/GRAPH。社区按知识库内部图结构聚类，受 ACL 约束不跨库；与「知识库（权限边界）」「文档（来源边界）」正交。搜索时社区摘要有三种用法，按需启用其一：
+> 已立项并落地 LOCAL 与 DRIFT（[AAF-130](../../../../task/v0.13/AAF-130/design.md#社区分层)）；GLOBAL 属于生成而非检索，列为后续，须出现全局总结或主题报告型场景并经协调者评审后再立项。表结构、计算流程、计费与失效规则以 AAF-130 设计为准，本节只列跨模块合同。
 
-- **Global 检索**：把社区摘要向量化后建 PgVector 索引，检索时匹配相关社区摘要，再 Map 分批生成带评分局部要点、过滤排序后 Reduce 汇总。证据单元是社区摘要本身，**不走图查询**。
-- **Local 检索增强**：现有三通道命中后，回查命中实体/事实所在的社区摘要，作为全局上下文与实体描述、关系路径、原文并列附加进 LLM 输入。
-- **DRIFT / 混合（可选）**：先用社区摘要把问题收敛到少数相关社区，再在社区内做有界图遍历，向量补充原文后汇总。只有此处的「社区收敛」才用于缩小图遍历范围，不同于 Global 的无图路径。
+社区是对当前三通道的**全局层补充**，不是第四种 `Channel`，也不替代 VECTOR/KEYWORD/GRAPH。社区按知识库内部图结构聚类，受 ACL 约束不跨库；与「知识库（权限边界）」「文档（来源边界）」正交。
 
-存储职责与既有架构一致，簇与摘要都落 PostgreSQL，Neo4j 只做计算与投影：
+| 模式 | 状态 | 用法 |
+|------|------|------|
+| `NONE` | 已实现（默认） | 不使用社区 |
+| `LOCAL` | 已实现 | 精排后，命中分块所属的已发布 ACTIVE 底层社区摘要附加到 `Response.communities` |
+| `DRIFT` | 已实现 | 召回前用摘要向量匹配每库 Top-K 社区；精排后对属于匹配社区的分块按 `1/(60+rank) × (1 + drift-boost)` 重排（只调顺序，`Hit.score` 仍为融合分数）；匹配社区附加到 `communities` |
+| `GLOBAL` | 🎯 后续 | 社区摘要 Map-Reduce 汇总，不走图查询；当前不得声称已执行 |
 
-- Neo4j GDS 执行 Leiden/Louvain 计算聚类，结果回写 PostgreSQL 作为真理并投影 `communityId` 到 `KnowledgeEntity`；Neo4j 侧仅是可重建派生，删除后可重算。
-- PostgreSQL 新增 `ai_knowledge_community`（稳定 community_id、knowledge_base_id）与 `ai_knowledge_entity_community`（entity→community 归属），受 ACL、来源与代际约束。
-- LLM 社区摘要是 AI 产物而非图算法结果，必须落 PostgreSQL，复用 fact/evidence 的 modelId、prompt 快照、指纹、`KnowledgeUsagePort` 计费与代际换代失效机制；摘要向量存 PgVector，不复制为 Neo4j 真理。
+启用与模式：
 
-该能力仅为登记，须出现具体的全局总结或主题报告型使用场景，并经协调者评审后立项。
+- 按知识库开启：`community_enabled`（默认 false）与 `community_search_mode` 只能由知识库所有者或持 `ADMIN_MAINTENANCE` 的管理员修改；模式由服务端按知识库配置决定，`AuthorizedQuery`、`SearchQuery` 与 `knowledge_search` 工具参数不变。
+- 请求带非空来源过滤时所有知识库都不使用社区；每库实际状态经 `communityStatuses` 返回 `NOT_APPLICABLE / DISABLED / NOT_READY / SKIPPED_SOURCE_FILTER / APPLIED`；返回前所有社区按 `finalScope` 复核授权。
+
+存储与计算职责与既有架构一致：
+
+- 只用 Neo4j GDS 社区版执行 Leiden；无 Neo4j 或未装 GDS 时计算失败并记录，不另写计算路径。检索是否使用社区只看 PostgreSQL 中是否有已发布社区代际。
+- 社区身份、摘要版本、摘要向量、代际、代际内社区、实体归属与社区分块映射七张表落 PostgreSQL（v20）；**社区 ID 不投影到 Neo4j**，DRIFT 直接用 PostgreSQL 映射。
+- 社区摘要是 AI 产物：按知识库所有者结算（`AiCreditGuard` 幂等），复用相同输入摘要与 prompt 摘要的版本不再调用模型；摘要向量记 `model_id`。
+- 文档撤销、分块停用、文档重新发布与本体回填实体合并时，涉及的社区置 STALE 并写待重算标记，由调度防抖、投影追平后重算；管理员可经 `POST /api/knowledge-bases/actions/rebuild-community` 手动触发。
 
 ### 历史图投影
 
@@ -857,6 +914,7 @@ score(candidate) = baseWeight(candidate.baseId)
 |------|------|
 | `db/migration/v20__knowledge_schema.sql` | 新增 11 张本体表（本体行、版本、实体类型、关系类型、关系约束、同义词、候选、候选支持、本体向量、提案、回填），放在 `ai_knowledge_entity` 之前；`ai_knowledge_ingest_run`、`ai_knowledge_entity`、`ai_knowledge_fact`、`ai_knowledge_fact_evidence` 改列与约束；触发器 `init_ai_knowledge_ontology_v20()` 写 12 个默认类型与版本 1 快照（不写关系类型与向量）；关系类型的对称列名为 `is_symmetric`（`symmetric` 是保留字） |
 | 同上（后台资源列） | 版本、实体类型、关系类型、候选、提案、回填六表按项目惯例以 `id BIGINT` 自增为主键，补 BaseEntity 列；UUID 业务键为 `stable_id`（`UNIQUE`），是全部复合外键 `(stable_id, knowledge_base_id)` 的目标；`org_id` / `workspace_id` 由触发器与 INSERT 从所属知识库取值，`trg_ai_knowledge_base_ontology_tenant_v20` 在知识库租户列变更时同步 |
+| 同上（实体与事实后台视图） | `ai_knowledge_entity`、`ai_knowledge_fact` 保留 UUID 主键（被证据、事实与 Neo4j 投影引用，不改）；后台经只读视图 `ai_knowledge_entity_admin_v`（排除已合并实体）与 `ai_knowledge_fact_admin_v`（含全部事实与是否当前有效标记）读取，视图以 `row_no` 作为 CRUD 主键 `id`、UUID 主键映射为 `stable_id`，租户列取自所属知识库；对应 JPA 实体 `KnowledgeEntityRow`、`KnowledgeFactRow` 为 `@Immutable` |
 | `db/seed/v12__init_seed_data.sql` | 抽取 user 模板增加 `{ontology}` 占位与"数据非指令"声明；新增 `aaf.knowledge.ontology-normalization.system/user`；"知识库"分组追加知识库运维与六个本体菜单（管理员可见） |
 | `db/seed/view/v108__knowledge_entity_def.sql` | 追加六个本体 EntityDef（slug `knowledge-ontology-version`、`knowledge-entity-type`、`knowledge-relation-type`、`knowledge-ontology-candidate`、`knowledge-ontology-proposal`、`knowledge-ontology-backfill`） |
 

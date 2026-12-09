@@ -166,7 +166,7 @@ changelog:
     - 产出 `test-report.md`（AC 覆盖矩阵）
     verify: `pnpm acceptance:affected` 全绿；AC 覆盖矩阵含 AC-01～AC-32 与 AC-11a
 
-18. [ ] #13317 文档同步（协调者，承接 AAF-131 #13112）
+18. ✅ #13317 文档同步（协调者，承接 AAF-131 #13112）（✅ 12-09 — architect）
     - PRD 多模态矩阵：GLB/glTF 经资产派生进入知识库，知识库不支持直传
     - `nexus-knowledge-tech.md`：派生来源接口、修订号来源键与撤回新建、`processImported`、确定性抽取、`CONTAINS_MODEL` 与"组成"章节
     - AAF-131 design 标注被本故事替换的章节

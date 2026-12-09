@@ -3,8 +3,8 @@ level: Practice
 layer: Model
 purpose: AAF-133 3D 模型资产管理的技术设计：asset 模块与 asset_model 表、模型父子关系、知识库派生文档同步、AAF-131 知识库直存替换
 status: approved
-version: 0.4.0
-date: 2026-12-08
+version: 0.5.0
+date: 2026-12-09
 author: AI/architect
 review_status: D1～D14 已获人类批准（结论不变）；D15 方向 12-06 人类已确认；D16～D20 为 D15 的细化，待人类审核后开发父子关系部分
 tags:
@@ -21,6 +21,7 @@ related:
   - ../AAF-122/design.md
   - ../AAF-130/design.md
 changelog:
+  - 2026-12-09 v0.5.0 | #13317：以代码为准回写偏差——DDL 与 EntityDef 改 scene_config、D21 标为已被 scene3d D22 取代、动作端点改 /actions/* 带 body、更新 DTO 改 expectedVersion、权限码 read、上传权限表达式；新增"实现偏差"一节（同步结果走 warnings、VO 增字段、导入器 v3、BaseCrud 托管字段排除、release 时机）
   - 2026-12-08 v0.4.0 | 新增 D21 动画与表情中文显示名（人类已确认，本期不含部件与材质）：asset_model 增 display_names；解析时按内置词表补齐并对齐；创建/更新 DTO 收 displayNames、VO 返回；修改属于内容变化按 D14 重入库；GltfImporter 组成重载增显示名参数，ModelAssetProfile 增 expressionNames；EntityDef 表单增 displayNames 字段
   - 2026-12-07 v0.3.0 | 按 requirement v1.1.0 补模型父子关系：新增 D15（人类已确认）与细化决策 D16～D20；DDL 增 parent_id、mount_node、model_name、node_names 与同工作区复合外键；新增"模型父子关系"章节（层级校验与并发锁、挂载节点、组成章节与 CONTAINS_MODEL、组成变化重入库、删除约束、子模型列表）；GltfImporter 增组成重载并升 v2；接口、EntityDef、前端要点、同步清单与协调者事项相应更新；回答开放问题 11、12
   - 2026-12-07 v0.2.0 | 按 review.md 首轮评审修订：重入库改为"撤回旧派生文档 + 新建"，来源键带修订号（B1、D14）；派生接口限定已登记前缀并补权限，新增 D13 重入库计费主体（M1）；创建与替换共用文件校验并重读文件头（M2）；D7 标为需改写 AC-08/AC-14（M3）；解析移出事务（M4）；通用上传字段扩展 useFileUpload（M5）；m1～m9 全部处理
@@ -121,7 +122,7 @@ CREATE TABLE asset_model (
     name             VARCHAR(200) NOT NULL,
     description      VARCHAR(2000),
     tags             JSONB NOT NULL DEFAULT '[]'::jsonb,
-    display_names    JSONB NOT NULL DEFAULT '{}'::jsonb,
+    scene_config     JSONB NOT NULL DEFAULT '{}'::jsonb,
     file_id          BIGINT NOT NULL,
     file_path        VARCHAR(1000) NOT NULL,
     file_name        VARCHAR(255) NOT NULL,
@@ -150,7 +151,7 @@ CREATE TABLE asset_model (
     CONSTRAINT ck_asset_model_parse_status_v600 CHECK (parse_status IN ('PARSED', 'FAILED')),
     CONSTRAINT ck_asset_model_revision_v600 CHECK (derived_revision >= 1),
     CONSTRAINT ck_asset_model_tags_v600 CHECK (jsonb_typeof(tags) = 'array'),
-    CONSTRAINT ck_asset_model_display_names_v600 CHECK (jsonb_typeof(display_names) = 'object'),
+    CONSTRAINT ck_asset_model_scene_config_v600 CHECK (jsonb_typeof(scene_config) = 'object'),
     CONSTRAINT uk_asset_model_id_workspace_v600 UNIQUE (id, workspace_id),
     CONSTRAINT fk_asset_model_parent_v600 FOREIGN KEY (parent_id, workspace_id)
         REFERENCES asset_model (id, workspace_id) ON DELETE RESTRICT,
@@ -185,7 +186,7 @@ CREATE INDEX idx_asset_model_parent_v600
 - 不加 `file_id` 外键：文件模块以 `retain/release` 管理引用，与现有业务表一致，developer 核对现有表是否有外键惯例后再定。
 - 不建资产与知识库的关系表（D1）：绑定即"该知识库中存在来源键以 `asset-model:{stable_id}:` 开头的派生文档"。
 - `tags` 用 JSONB 字符串数组，与 `profile` 同为 JSON 映射；不参与检索与过滤。
-- `display_names`（D21）：动画与表情中文显示名 `{"animations":{"Wave":"挥手"},"expressions":{"Angry":"生气"}}`，键为解析得到的原名，只存有显示名的原名；修改计入派生修订。
+- `scene_config`：3D 场景配置（部件、材质、动画、表情的中文名与展示属性，可选供应商与总成），取代 D21 的 `display_names`，结构、默认值、校验与重入库范围见 [scene3d-from-asset-design.md](scene3d-from-asset-design.md#场景配置)（D22～D25、D31）。
 - 父子关系列（D15～D17）：
   - `workspace_id` 在本表定为 `NOT NULL`（资源为 `WORKSPACE_REQUIRED`），使复合外键 `(parent_id, workspace_id)` 在数据库层保证父子同工作区；`parent_id` 为空时 MATCH SIMPLE 不检查。developer 核实 BaseEntity 在插入前已填 `workspace_id`。
   - `uk_asset_model_id_workspace_v600` 只为满足复合外键目标唯一性。外键 `ON DELETE RESTRICT` 只防硬删；软删父模型由应用层"有子模型禁止删除"守护（见"模型父子关系 · 删除约束"）。
@@ -400,9 +401,9 @@ public record ModelStructure(
 | 方法与路径 | 权限 | 说明 |
 |-----------|------|------|
 | CRUD `/api/asset/models`（资源 `asset.asset-model`） | `asset:model:*`（CRUD catalog） | 列表、详情、创建、更新、删除，经 BaseCrud 安全与租户管线 |
-| `POST /api/asset/models/files`（multipart） | `asset:model:create` 或 `asset:model:update` | 上传并校验模型文件，返回 `AssetModelFileVO`；不建资产 |
-| `POST /api/asset/models/{id}/actions/reparse` | `asset:model:update` | 重新解析当前文件 |
-| `POST /api/asset/models/{id}/actions/resync` | `asset:model:update` | 可写绑定以新修订重新入库，返回跳过的知识库 |
+| `POST /api/asset/models/files`（multipart） | `hasPermission(null,'asset:model:create') or hasPermission(null,'asset:model:update')` | 上传并校验模型文件，返回 `AssetModelFileVO`；不建资产 |
+| `POST /api/asset/models/actions/reparse`（body `{id}`） | 登录 + 具名 UPDATE 命令（`requireEntity(id, UPDATE)`） | 重新解析当前文件，返回 `AssetModelVO`（含 `warnings`） |
+| `POST /api/asset/models/actions/resync`（body `{id}`） | 同上 | 可写绑定以新修订重新入库，跳过的知识库写入 `warnings` |
 | `GET /api/asset/models/{id}/file` | CRUD GET | 管理后台预览：返回模型文件 |
 | `GET /api/asset/models/knowledge/{knowledgeBaseId}/documents/{documentId}/file` | 登录即可，内部校验知识库读权限 | 知识库侧预览（AC-18、AC-19） |
 | `GET /api/asset/models/knowledge/{knowledgeBaseId}/profiles?documentIds=` | 同上 | 知识库卡片概要批量读取 |
@@ -417,21 +418,24 @@ public record AssetModelCreateDTO(
         List<@Size(max = 50) String> tags,
         Long parentId,
         @Size(max = 100) String mountNode,
-        List<Long> knowledgeBaseIds) {}
+        List<Long> knowledgeBaseIds,
+        JsonNode sceneConfig) {}
 
 /**
- * 除 parentId、mountNode 外字段可空：null 表示不改；knowledgeBaseIds 非 null 时为完整目标集合。version 为读取时的乐观锁版本。
+ * 除 parentId、mountNode 外字段可空：null 表示不改；knowledgeBaseIds 非 null 时为完整目标集合。expectedVersion 为读取时的乐观锁版本（实体引擎按详情 version 回传），不等返回 409。
  * parentId、mountNode 按提交值整体生效（null 即设为完整模型 / 清空挂载节点），EntityDef 表单总是提交这两个字段。
+ * sceneConfig 非 null 时整体替换，与库中当前值相同视为未提交（scene3d-from-asset-design D25）。
  */
 public record AssetModelUpdateDTO(
-        @NotNull Integer version,
+        @NotNull Integer expectedVersion,
         Long fileId,
         @Size(max = 200) String name,
         @Size(max = 2000) String description,
         List<@Size(max = 50) String> tags,
         Long parentId,
         @Size(max = 100) String mountNode,
-        List<Long> knowledgeBaseIds) {}
+        List<Long> knowledgeBaseIds,
+        JsonNode sceneConfig) {}
 
 /**
  * parentName 来自同页父模型批量查询；mountNodeValid 为挂载节点是否属于父模型当前 node_names，无挂载节点时为 null（D17）。
@@ -587,7 +591,7 @@ AssetModelFileService.resolveModelFile(fileId)（创建与替换共用）
 | 名称 | 更新 `name` | `rename(ref, name)`，系统执行、不重入库、记审计（D3、D6） |
 | 标签 | 更新 `tags` | 无（标签不进派生文本） |
 | 描述 | 更新 `description`，修订加一 | 可写绑定 `ensure(新修订)`：撤回旧文档并新建；不可写绑定保留旧文档，标记过期（D13） |
-| 动画/表情显示名（D21） | 更新 `display_names`，变化时修订加一 | 同"描述" |
+| 场景配置中文名（D21 已由 D22、D31 取代） | 更新 `scene_config`；仅四组中文名变化时修订加一，播放行为与业务属性只保存 | 中文名变化时同"描述"；其余无 |
 | 替换文件，`content_hash` 相同 | 不换文件、不解析 | 无（AC-12） |
 | 替换文件，内容不同 | 已在阶段一解析成功；retain 新文件、写新 profile，修订加一；`stable_id` 不变（AC-05） | 同"描述" |
 | 替换文件解析失败 | 拒绝本次替换（D11） | 无 |
@@ -784,6 +788,8 @@ new RelationTypeDecl(
 
 ## 动画与表情显示名（D21）
 
+> ⚠️ 已被替换：12-09 起 `display_names`、`AssetDisplayNames`、`AssetDisplayNameDefaults` 与 `displayNames` 字段已删除，由 `scene_config`（`AssetSceneConfig`、`AssetSceneConfigDefaults`）取代，覆盖部件、材质、动画、表情四组中文名与展示属性，见 [scene3d-from-asset-design.md](scene3d-from-asset-design.md)（D22～D25、D31）。本节保留为决策记录。
+
 > 12-08 人类已确认；本期只做动画与表情，不做部件与材质。
 
 - 存储：`asset_model.display_names`，资产值对象 `am/domain/AssetDisplayNames`；内置词表放常量类 `am/domain/AssetDisplayNameDefaults`，按原名大小写不敏感匹配，与前端 scene3d manifest 一致。
@@ -799,7 +805,7 @@ new RelationTypeDecl(
 | 动作 | 校验 |
 |------|------|
 | 资产列表、详情、创建、更新、删除 | CRUD catalog `asset:model:*` + 租户与工作区范围（BaseCrud）；跨工作区不可见（AC-07） |
-| `reparse`、`resync`、`files` | `@PreAuthorize` 对应按钮权限 + `requireEntity(id, UPDATE)` |
+| `reparse`、`resync`、`files` | `files`：`hasPermission(null,'asset:model:create') or hasPermission(null,'asset:model:update')`；`reparse`、`resync`：`isAuthenticated()` + 具名 UPDATE 命令内 `requireEntity(id, UPDATE)` |
 | 使用 fileId 创建或替换 | `resolveModelFile`：文件为当前操作者上传 + 重读文件头（M2） |
 | 绑定知识库、内容变化重入库 | 操作者对目标知识库 UPDATE；绑定时不满足即拒绝（AC-10）；重入库只作用于可写知识库，其余标记过期（D13） |
 | 改名、解绑、删除资产时撤回 | 系统执行，不要求对已绑定知识库仍有写权限（D6）；不产生费用；审计记录操作者、资产 stable_id、知识库 ID、动作与原因 |
@@ -812,7 +818,7 @@ new RelationTypeDecl(
 
 权限码与角色授权随 `v601__asset_seed.sql` 登记（m9）：
 
-- 菜单"资产管理 / 3D 模型"；按钮 `asset:model:query`、`create`、`update`、`delete`；动作复用 `update`，不单设权限码。
+- 菜单"资产管理 / 3D 模型"；按钮 `asset:model:read`（CRUD 读取段为 `read`，非 `query`）、`create`、`update`、`delete`；动作复用 `update`，不单设权限码。
 - 授予 `member`、`org_admin`、`admin`、`super_admin` 全部四个权限码，与知识库写权限的授予范围一致（以 `v21__knowledge_seed.sql:9-70` 的写法为准）。
 - `user`、`guest` 不授予：资产管理是管理后台功能，知识库使用者凭知识库读权限预览，不需要资产权限（AC-18）。
 
@@ -826,7 +832,7 @@ new RelationTypeDecl(
 | `name` | `text`，maxLength 200 | 创建可空，空则取模型标题 |
 | `description` | `textarea`，maxLength 2000 | 进入派生文档"模型说明" |
 | `tags` | `json`（字符串数组） | 本期最小方案；标签输入组件列为后续改进 |
-| `displayNames` | `json`，列表不显示 | 动画/表情中文名，键为原名（D21） |
+| `sceneConfig` | `json`（`importFile: {accept: ".json"}`），列表不显示 | 3D 场景配置，取代 `displayNames`（scene3d-from-asset-design D22、D25） |
 | `parent` | `relationship`，`relationTo="asset.asset-model"`，单选，`displayField="name"`，`writeKey="parentId"`，`excludeSelf=true`（#13310 新增通用参数） | 标签"父模型"，说明"为空表示完整模型"；选项按 CRUD 租户范围只列本工作区资产（AC-26）；不排除子孙，循环由服务端拒绝（D20） |
 | `mountNode` | `text`，maxLength 100 | 标签"挂载节点"，说明"父模型中的部件或骨骼名，可空"；服务端校验（D17）；`mountNodeValid=false` 时显示"挂载节点已失效"（形式由 designer 定） |
 | `parentName`、`mountNodeValid` | 只读 | 列表列与失效提示 |
@@ -834,7 +840,7 @@ new RelationTypeDecl(
 | `format`、`fileSize`、`contentHash`、`parseStatus`（dict `asset_parse_status`）、`parseMessage`、`partCount`、`materialCount`、`animationCount`、`updateTime` | 只读 | AC-04 |
 | `knowledgeBindings` | 只读（形式由 designer 定） | 每个知识库的同步状态、失败原因与"内容过期"标记 |
 
-- `actions`：`reparse`（single、sync、`/api/asset/models/{id}/actions/reparse`、formHeader）、`resync`（single、sync、`/api/asset/models/{id}/actions/resync`、formHeader、`confirmMessage` 提示费用、`visibleWhen: "$record.parseStatus === 'PARSED'"`）。
+- `actions`：`reparse`（single、sync、`/api/asset/models/actions/reparse`，请求体 `{id}`、formHeader）、`resync`（single、sync、`/api/asset/models/actions/resync`，请求体 `{id}`、formHeader、`confirmMessage` 提示费用、`visibleWhen: "$record.parseStatus === 'PARSED'"`）。EntityDef 动作只 POST 固定 endpoint、不替换 `{id}`，故路径不带 id。
 - `customViews`：`{key:"preview", label:"预览", icon:"box", component:"asset-model-preview", scope:"record"}`。
 - `listView`：列 name、parentName（"父模型"）、format、fileSize、partCount、materialCount、animationCount、parseStatus、updateTime；搜索 name；`filterableFields` 含 `parentId`（关系选项，操作符 `eq`）；快速筛选"解析失败"与"完整模型"（`{field:"parentId", operator:"isNull", values:[]}`，AC-24）。后端 CRUD 筛选 schema 登记 `parentId` 可筛选（`eq`、`isNull`，操作符已在 `CrudFilterOperator` 中）。
 
@@ -984,7 +990,7 @@ AAF-131 未完成任务的改写口径（由协调者改 AAF-131 tasks.md）：
 | 层级并发 | 工作区级 advisory 事务锁内重新校验（D16） | 消除互设父模型与删父挂父竞态，无死锁 |
 | 组成生成 | `GltfImporter` 组成重载 + `CONTAINS_MODEL`（D18） | 复用导入器确定性规则；新编码追加登记不冲突 |
 | 组成变化 | 只重入库直接父模型，按 D13（D19） | 影响面最小，复用修订号机制 |
-| 显示名 | 资产列 `display_names` + 内置词表补齐，经导入器可选参数写入派生文本（D21） | 实体身份不变；中文检索可命中；复用修订号重入库 |
+| 显示名 | 资产列 `display_names` + 内置词表补齐，经导入器可选参数写入派生文本（D21）；12-09 起由 `scene_config` 取代（scene3d-from-asset-design D22～D31） | 实体身份不变；中文检索可命中；复用修订号重入库 |
 
 ## 风险
 
@@ -1022,3 +1028,35 @@ AAF-131 未完成任务的改写口径（由协调者改 AAF-131 tasks.md）：
   - 通用组件改动评估：EntityDef 关系字段新增可选 `excludeSelf`、自引用单选与清空提交 null（#13310，🔶）。
   - 父模型样本 P：确认由 tester 按"测试与守护"中的结构准备内嵌资源 glTF（含 `RobotMount` 网格节点），不引入外部模型文件；AC-24 示例中的节点名按样本对齐。
   - `asset_model.workspace_id NOT NULL` 与复合外键属于本表特有约束，无需改 BaseEntity；如 BaseEntity 在插入时才回填工作区导致约束失败，developer 停下转 architect。
+
+## 实现偏差
+
+> 以代码为准（12-09 核对）。上文已就地修正 DDL、DTO、REST 表、EntityDef 动作与权限码；下表汇总全部偏差，逐任务细节见 [dev-log](dev-log.md)。3D 场景读取资产相关的偏差见 [scene3d-from-asset-design.md](scene3d-from-asset-design.md#实现偏差)。
+
+### 接口与视图
+
+| 位置 | 设计 | 实际 |
+|------|------|------|
+| 动作端点 | `POST /api/asset/models/{id}/actions/reparse`、`/resync` | `POST /api/asset/models/actions/reparse`、`/actions/resync`，请求体 `AssetModelActionDTO {id}`；EntityDef 动作不替换路径中的 `{id}` |
+| 乐观锁字段 | `AssetModelUpdateDTO.version` | `expectedVersion`，对齐实体引擎 `withExpectedVersion`；不等返回 409 `ASSET_MODEL_VERSION_CONFLICT` |
+| 同步结果 | `AssetSyncResultVO(asset, skippedKnowledgeBaseIds, parentSyncs)` | 未建该类型；创建、更新、`reparse`、`resync` 均返回 `AssetModelVO`，跳过的知识库、父模型内容过期与解析失败不同步以 `warnings` 文案返回；删除仍返回 `Result<Void>`，父模型过期提示不随响应返回 |
+| `AssetModelVO` 增字段 | — | `file`（`AssetModelFileVO`，表单回显）、`sceneConfig`、`boneCount`、`parent` 与 `knowledgeBases`（`ResourceRefDTO`，关系字段回显）、`syncStatus`（`AssetSyncStatus.summarize`）、`warnings` |
+| 上传端点权限 | `asset:model:create` 或 `asset:model:update` | 表达式 `hasPermission(null,'asset:model:create') or hasPermission(null,'asset:model:update')` |
+| 读取权限码 | `asset:model:query` | `asset:model:read` |
+| 派生接口 | — | `KnowledgeDerivedDocumentApi` 增 `listByObjects(providerPrefix, objectIds)`，列表页按当前页一次查询汇总同步状态 |
+| 关系选项 | — | `ResourceRefDTO` 增可选 `stableId`，知识库选项填写，供默认值按 stable_id 预选（AC-22）；知识库 `_options` 支持 `operation=UPDATE` 只列可写库 |
+
+### 导入器与场景配置
+
+| 位置 | 设计 | 实际 |
+|------|------|------|
+| `IMPORTER_VERSION` | `gltf-importer/v2` | `gltf-importer/v3`（scene3d #S1 部件、材质句式变化） |
+| `ModelDisplayNames` | `(animations, expressions)` | `(parts, materials, animations, expressions)` |
+| `ModelAssetProfile` | 末尾增 `expressionNames` | 另增 `partNodes`、`materialNames`（scene3d D23） |
+| 显示名（D21） | `display_names` 列与 `displayNames` 字段 | 已删除，由 `scene_config` 取代（scene3d D22） |
+
+### 框架与事务
+
+- `BaseCrudService.requireDeclaredAuthorizationChanges`：具名更新比对授权属性时排除持久化托管字段 `version`、`updateBy`、`updateByType`（授权管线中的查询可能触发 Hibernate 自动 flush 写入这些字段，不是调用方修改），其余未声明的变化仍 WARN 列出字段并拒绝（FORBIDDEN）。这是 framework 通用行为，资产的具名更新、`reparse`、`resync` 受其影响。
+- 文件引用：替换文件与删除时 `release` 在事务内执行（只删引用行并标记延期删除，不删存储对象，随事务回滚），与设计"提交后 release"不同。
+- 创建阶段一先 `enforce(CREATE)` 与知识库 `requireWritable`，再解析，无权请求不付解析成本。

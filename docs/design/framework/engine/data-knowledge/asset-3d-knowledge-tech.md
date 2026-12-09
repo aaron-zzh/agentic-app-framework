@@ -3,8 +3,8 @@ level: Practice
 layer: Model
 purpose: 基于 NexusKB 说明 3D 图纸、UE 资产与 CAD 文件的入库、向量化、社区分层与精准召回技术方案
 status: draft
-version: 0.2.0
-date: 2026-12-05
+version: 0.3.0
+date: 2026-12-09
 author: AaronZZH
 tags:
   - 3D
@@ -18,6 +18,8 @@ dependencies:
   - ./nexus-knowledge-tech.md
 related:
   - ../../../../prd/knowledge-management/knowledge-lifecycle-and-multimodal.md
+  - ../../../../task/v0.13/AAF-130/design.md
+  - ../../../../task/v0.13/AAF-133/design.md
 scope:
   includes:
     - 3D 图纸与 UE 资产入库流程
@@ -34,13 +36,24 @@ gains:
   - 能说明从提问到召回唯一 3D 资产的完整链路
   - 能按格式选择 CAD 解析工具并接入同一入库与召回链路
 changelog:
+  - 2026-12-09 v0.3.0 | AAF-130 #13016：补当前落地范围（GLB 经资产派生入库、社区启用范围与检索模式、GDS 社区版引擎决策、"默认助理 + 内置角色 + 内置技能"组合）；其余问答保持规划状态
   - 2026-12-05 v0.2.0 | 补社区计算选型（GDS 社区版及替代方案）与 CAD 文件处理方案
   - 2026-12-05 v0.1.0 | 初版：以问答形式整理 3D 数据入库、向量化与召回方案
 ---
 
 # 3D 资产知识库技术方案
 
-> 本方案为规划设计，当前代码尚未实现 3D 解析。入库管道、混合检索与重排复用 [NexusKB 技术设计](./nexus-knowledge-tech.md) 的现有能力，社区分层沿用其中「社区检索」一节的设计。
+> 本方案大部分为规划设计。已落地的部分见下方「当前落地范围」；入库管道、混合检索与重排复用 [NexusKB 技术设计](./nexus-knowledge-tech.md) 的现有能力，社区分层沿用其中[「社区检索」](./nexus-knowledge-tech.md#社区检索community)一节。UE 资产、CAD 解析、视觉向量与按结构化字段的精确过滤仍未实现。
+
+## 当前落地范围
+
+| 能力 | 落地方式 | 详细设计 |
+|------|---------|---------|
+| GLB / glTF 入库 | 模型在资产管理上传（`asset_model` 为真理源），按绑定知识库生成只读派生文档，由 `GltfImporter` 确定性生成部件、材质、动画、表情、组成等事实；知识库不再接受直传 | [AAF-133 设计](../../../../task/v0.13/AAF-133/design.md)、[派生文档与结构化导入](./nexus-knowledge-tech.md#派生文档与结构化导入) |
+| 社区启用范围 | 按知识库开启（`community_enabled`，默认关闭），只有知识库所有者或 `ADMIN_MAINTENANCE` 管理员可改；实体数少于 `aaf.knowledge.community.min-entities`（默认 50）跳过计算。演示知识库"3D 场景资产"在种子中开启 | [AAF-130 设计 · 启用范围与检索模式](../../../../task/v0.13/AAF-130/design.md#启用范围与检索模式) |
+| 检索模式 | 服务端按知识库配置 `NONE` / `LOCAL` / `DRIFT`；演示库用 `DRIFT`（社区摘要匹配后对成员分块加权，默认 `drift-boost=0.1`）；`GLOBAL` 列为后续 | 同上 |
+| 社区计算引擎 | 只用 Neo4j GDS 社区版 Leiden；无 Neo4j 或无 GDS 时计算失败并记录，不启用下文「GDS 不可用时的备选方案」中的任何一种 | [AAF-130 设计 · 计算引擎](../../../../task/v0.13/AAF-130/design.md#计算引擎) |
+| 对话控制 3D 场景 | 用户自己的**默认助理** + 内置角色 `system.role.scene-3d`（白名单只含 `scene_control`、绑定 3D 场景知识库）+ 内置通用技能 `system.skill.scene-3d-control`（RESTRICT）；3D 场景页传技能锁定该角色，普通对话的默认角色看不到该工具也不检索该知识库 | [AAF-130 设计 · 组合方式](../../../../task/v0.13/AAF-130/design.md#组合方式)；场景数据改读资产见 [3D 场景改为读取资产模型](../../../../task/v0.13/AAF-133/scene3d-from-asset-design.md) |
 
 ## 3D 数据入库过程
 
@@ -69,6 +82,8 @@ changelog:
 ### 用户提问后，从向量库里召回 3D 资产的完整链路是怎样的？有没有额外的过滤或重排机制？
 
 先做权限校验，只查用户有权访问的库。然后用问题匹配社区摘要，先锁定少数相关的资产群。再在社区内做向量、关键词、图谱三路并行召回，用加权 RRF 融合排序，取前 40 条交给 Rerank 模型精排，最后按来源和类型过滤，返回 TopK，并附上社区摘要做上下文。
+
+当前实现（DRIFT）与上述规划的差别：社区匹配不限定召回范围，三路召回照常在整个授权知识库上执行，只在精排后对属于匹配社区的分块加权；请求带来源过滤时不使用社区。
 
 ### 假设库里有 100 个相似的 3D 模型，用户问一个具体需求时，怎么保证能精准定位到唯一匹配的那个？
 

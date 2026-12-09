@@ -229,3 +229,13 @@
 - 同步 AgentScopeEventMapperTest、ExecutionTraceRecorderTest 断言
 
 > **注意**：枚举与 AafAiTaskEventRegistry 公开名未删；前端 use-copywriting.ts 隐藏列表中 af.tool.result_started/result_progress 已无来源，未改。依据 [execution-events-review.md](execution-events-review.md)。
+
+## #13016 文档同步
+
+✅ 12-09 — architect
+
+- nexus-knowledge-tech：社区改已立项，LOCAL/DRIFT 已实现，GLOBAL 后续
+- asset-3d-knowledge-tech：补落地范围、模式、GDS 决策与组合
+- runtime-event：增 clientCommand 通道与工具事件精简
+- design 增"实现偏差"；review 标 S1 已做、S4/S6/S7 未做
+- 只改文档，未编译、未测试
