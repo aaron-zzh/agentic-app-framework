@@ -32,6 +32,8 @@ export interface ChatterPageSession {
   title?: string
   /** 页面会话上下文（如当前 3D 资产），随 AG-UI run 的 forwardedProps.pageContext 提交 */
   pageContext?: ChatterPageContext
+  /** 空对话欢迎页的建议提问；缺省时使用通用建议 */
+  suggestions?: { prompt: string; title?: string; description?: string }[]
 }
 
 export interface ChatterPageConfig {

@@ -64,6 +64,7 @@ import { type AgentSuggestion, useAgentRunStore } from "@/features/livechat/runt
 import { SpeechOutput } from "@/features/livechat/voice/SpeechOutput"
 import { chatApi } from "@/lib/api/rest/ai"
 import { useAuthStore } from "@/lib/store/auth-store"
+import { useChatterStore } from "@/lib/store/chatter-store"
 import { useVoiceConfig } from "@/lib/store/voice-config"
 import { cn } from "@/lib/utils/cn"
 import { formatMessageTime } from "@/lib/utils/format-time"
@@ -712,7 +713,9 @@ function WelcomeScreen() {
   const [suggestions, setSuggestions] = useState<AgentSuggestion[]>(DEFAULT_SUGGESTIONS)
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
   const dynamicSuggestions = useAgentRunStore((s) => s.suggestions)
-  const fallback = isAuthenticated ? suggestions : GUEST_SUGGESTIONS
+  // 页面会话（如 3D 场景页）声明的建议优先于通用建议
+  const pageSuggestions = useChatterStore((s) => s.pageSession?.suggestions)
+  const fallback = isAuthenticated ? (pageSuggestions ?? suggestions) : GUEST_SUGGESTIONS
   const displayed = dynamicSuggestions.length > 0 ? dynamicSuggestions : fallback
 
   useEffect(() => {

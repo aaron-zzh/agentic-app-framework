@@ -149,6 +149,10 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<Result<?>> handleBusinessException(BusinessException e) {
         log.info("业务异常: code={}, message={}", e.getCode(), e.getMessage());
+        // 403 多来自框架授权管线中的若干校验点，DEBUG 下输出抛出位置便于定位
+        if (e.getHttpStatus() == HttpStatus.FORBIDDEN.value() && log.isDebugEnabled()) {
+            log.debug("业务异常 403 抛出位置", e);
+        }
         var httpStatus = HttpStatus.resolve(e.getHttpStatus());
         if (httpStatus == null) {
             httpStatus = HttpStatus.BAD_REQUEST;

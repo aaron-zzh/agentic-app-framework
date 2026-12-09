@@ -30,7 +30,8 @@ export function useChatterPageSession({
   threadStorageKey,
   toolkit,
   title,
-  pageContext
+  pageContext,
+  suggestions
 }: ChatterPageSession): void {
   const setPageSession = useChatterStore((s) => s.setPageSession)
   const assetId = pageContext?.assetId
@@ -41,8 +42,9 @@ export function useChatterPageSession({
       threadStorageKey,
       toolkit,
       title,
-      ...(assetId ? { pageContext: { assetId } } : {})
+      ...(assetId ? { pageContext: { assetId } } : {}),
+      ...(suggestions ? { suggestions } : {})
     })
     return () => setPageSession(null)
-  }, [agentSkill, threadStorageKey, toolkit, title, assetId, setPageSession])
+  }, [agentSkill, threadStorageKey, toolkit, title, assetId, suggestions, setPageSession])
 }

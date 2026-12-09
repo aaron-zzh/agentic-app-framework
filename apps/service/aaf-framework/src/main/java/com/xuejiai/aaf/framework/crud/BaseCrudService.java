@@ -1026,20 +1026,34 @@ public abstract class BaseCrudService<E extends BaseEntity, V, C, U, P extends P
         return plan.resultMapper().map(entity, command, actionResult);
     }
 
-    /** 防止 proposal 或授权后动作修改调用方未声明的授权属性。 */
+    /**
+     * 防止 proposal 或授权后动作修改调用方未声明的授权属性。
+     *
+     * <p>{@code version}、{@code updateBy}、{@code updateByType} 由持久化层在 flush 时写入（授权管线中的查询可能触发 Hibernate
+     * 自动 flush），不是调用方修改，不参与比较。
+     */
     private void requireDeclaredAuthorizationChanges(
             Map<String, Object> current, Map<String, Object> changed, Set<String> modifiedFields) {
         var undeclared = new LinkedHashSet<String>();
         var keys = new LinkedHashSet<>(current.keySet());
         keys.addAll(changed.keySet());
+        keys.removeAll(PERSISTENCE_MANAGED_ATTRIBUTES);
         keys.stream()
                 .filter(key -> !Objects.equals(current.get(key), changed.get(key)))
                 .filter(key -> !modifiedFields.contains(key))
                 .forEach(undeclared::add);
         if (!undeclared.isEmpty()) {
+            AUTHORIZATION_LOG.warn("具名更新修改了未声明的授权属性，已拒绝: entity={}, fields={}", entityName(), undeclared);
             throw exception(GlobalErrorCode.FORBIDDEN);
         }
     }
+
+    private static final org.slf4j.Logger AUTHORIZATION_LOG =
+            org.slf4j.LoggerFactory.getLogger(BaseCrudService.class);
+
+    /** 由持久化层（乐观锁、审计）维护、不由业务修改的授权属性。 */
+    private static final Set<String> PERSISTENCE_MANAGED_ATTRIBUTES =
+            Set.of("version", "updateBy", "updateByType");
 
     /**
      * 使用默认访问模式更新一条记录。
