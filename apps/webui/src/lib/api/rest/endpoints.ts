@@ -53,8 +53,8 @@ export const restEndpoints = {
     chatMessageFeedback: (threadId: string, aguiMessageId: string) =>
       `/system/chat/sessions/thread/${threadId}/messages/${encodeURIComponent(aguiMessageId)}/feedback`,
     chatMessages: "/system/chat/messages",
-    chatSuggestions: (agentId?: string) =>
-      `/system/chat/suggestions${agentId ? `?agentId=${agentId}` : ""}`,
+    chatSuggestions: (skill?: string) =>
+      `/system/chat/suggestions${skill ? `?skill=${encodeURIComponent(skill)}` : ""}`,
     generationHistory: "/aigc/history",
     imageGeneration: "/system/images/draw",
     tasks: "/ai/tasks",

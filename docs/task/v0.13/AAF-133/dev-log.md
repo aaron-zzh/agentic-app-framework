@@ -256,3 +256,14 @@
 - 非循环动画播完：holdOnFinish 停末帧，其余回到"停止"
 
 > **注意**：v111 为种子，已有库需重建或手工更新 sys_entity_def 后才显示导入按钮。
+## #S7 欢迎建议改为角色级配置
+
+✅ 12-09 — developer-service（按要求未编译、未运行测试、未 lint）
+
+- v2 ai_role 加 welcome_suggestions JSONB；Role/RoleVO/RoleCreateDTO 同步，≤6 项、prompt 非空 ≤100 字
+- 种子：generalist 写通用三条，scene-3d 写四条；v106 角色表单加 json 字段
+- 接口 GET /system/chat/suggestions?skill=：skill 经 roleByExplicitSkill 定位角色，否则默认助理默认角色
+- 删 WelcomeSuggestionService 硬编码表；前端删 pageSession.suggestions 与 SCENE_SUGGESTIONS，按 skill 查询
+- kiro 组无对应角色（种子无代码开发类 Role），未迁移，直接删除
+
+> **注意**：v2/v12/v106 均为改既有脚本，已有库需重建或手工补列与种子。技能无法唯一定位角色时接口与执行路由一致报错，前端静默回退兜底建议。

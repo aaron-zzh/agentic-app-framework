@@ -62,7 +62,7 @@ import { AgentRunStatus } from "@/features/livechat/components/AgentRunStatus"
 import { SubTaskActivityList } from "@/features/livechat/components/SubTaskActivityList"
 import { type AgentSuggestion, useAgentRunStore } from "@/features/livechat/runtime/agent-run-store"
 import { SpeechOutput } from "@/features/livechat/voice/SpeechOutput"
-import { chatApi } from "@/lib/api/rest/ai"
+import { chatApi, useWelcomeSuggestions } from "@/lib/api/rest/ai"
 import { useAuthStore } from "@/lib/store/auth-store"
 import { useChatterStore } from "@/lib/store/chatter-store"
 import { useVoiceConfig } from "@/lib/store/voice-config"
@@ -710,23 +710,14 @@ function SuggestionItem({ suggestion }: { suggestion: AgentSuggestion }) {
 
 /** 欢迎页——对话为空时显示 */
 function WelcomeScreen() {
-  const [suggestions, setSuggestions] = useState<AgentSuggestion[]>(DEFAULT_SUGGESTIONS)
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
   const dynamicSuggestions = useAgentRunStore((s) => s.suggestions)
-  // 页面会话（如 3D 场景页）声明的建议优先于通用建议
-  const pageSuggestions = useChatterStore((s) => s.pageSession?.suggestions)
-  const fallback = isAuthenticated ? (pageSuggestions ?? suggestions) : GUEST_SUGGESTIONS
+  // 页面会话锁定的技能决定欢迎建议所属角色；未锁定时取默认助理默认角色
+  const agentSkill = useChatterStore((s) => s.pageSession?.agentSkill)
+  const { data: roleSuggestions } = useWelcomeSuggestions(agentSkill, isAuthenticated)
+  const roleFallback = roleSuggestions?.length ? roleSuggestions : DEFAULT_SUGGESTIONS
+  const fallback = isAuthenticated ? roleFallback : GUEST_SUGGESTIONS
   const displayed = dynamicSuggestions.length > 0 ? dynamicSuggestions : fallback
-
-  useEffect(() => {
-    if (!isAuthenticated) return
-    chatApi
-      .getSuggestions()
-      .then((res) => {
-        if (res?.length > 0) setSuggestions(res)
-      })
-      .catch(() => {})
-  }, [isAuthenticated])
 
   return (
     <div className="flex flex-1 flex-col justify-center gap-3 px-4 pt-16">

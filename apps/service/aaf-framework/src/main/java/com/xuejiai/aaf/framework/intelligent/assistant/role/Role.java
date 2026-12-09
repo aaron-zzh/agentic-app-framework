@@ -57,6 +57,11 @@ public class Role extends BaseEntity {
     @Column(name = "knowledge_base_ids", columnDefinition = "jsonb")
     private String knowledgeBaseIds;
 
+    /** 对话欢迎页建议提问（JSON 对象数组：prompt 必填，title、description 可选）；为空表示未配置。 */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "welcome_suggestions", columnDefinition = "jsonb")
+    private String welcomeSuggestions;
+
     /** 状态：active / disabled（下架）。 */
     @Column(nullable = false, length = 16)
     private String status = STATUS_ACTIVE;

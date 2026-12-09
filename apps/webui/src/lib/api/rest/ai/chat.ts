@@ -59,6 +59,13 @@ export interface GuestSession {
   threadId: string
 }
 
+/** 欢迎页建议提问（后端角色 welcome_suggestions 一项） */
+export interface WelcomeSuggestion {
+  prompt: string
+  title?: string
+  description?: string
+}
+
 /** 匿名客服公开请求：不经过登录拦截器，只携带 HttpOnly visitor cookie。 */
 async function guestRequest<T>(path: string, init: RequestInit): Promise<T> {
   const response = await fetch(buildApiUrl(path), {
@@ -138,9 +145,11 @@ export const chatApi = {
   sendMessage: (params: SendMessageParams) =>
     backendApi.post<ChatMessageVO>(restEndpoints.ai.chatMessages, params),
 
-  /** 获取欢迎页建议问题 */
-  getSuggestions: (agentId?: string) =>
-    backendApi.get<{ prompt: string; label?: string }[]>(restEndpoints.ai.chatSuggestions(agentId)),
+  /** 获取欢迎页建议问题：有 skill 时取技能锁定角色的建议，否则取默认助理默认角色的建议 */
+  getSuggestions: (params?: { skill?: string }) =>
+    backendApi.get<WelcomeSuggestion[]>(restEndpoints.ai.chatSuggestions(params?.skill), {
+      showError: false
+    }),
 
   /**
    * 提交消息反馈（点赞/点踩，AAF-114 #11412）。
@@ -162,10 +171,21 @@ export const chatKeys = {
   all: ["chat"] as const,
   sessions: ["chat", "sessions"] as const,
   messages: (sessionId: string) => ["chat", "messages", sessionId] as const,
-  credits: (threadId: string, runId: string) => ["chat", "credits", threadId, runId] as const
+  credits: (threadId: string, runId: string) => ["chat", "credits", threadId, runId] as const,
+  suggestions: (skill: string) => ["chat", "suggestions", skill] as const
 }
 
 const KEYS = chatKeys
+
+/** 欢迎页建议：按技能（可空）解析角色后取其配置，空列表由调用方回退兜底 */
+export function useWelcomeSuggestions(skill: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: KEYS.suggestions(skill ?? ""),
+    queryFn: () => chatApi.getSuggestions(skill ? { skill } : undefined),
+    enabled,
+    retry: false
+  })
+}
 
 /** 会话列表 */
 export function useChatSessions(options?: { enabled?: boolean }) {

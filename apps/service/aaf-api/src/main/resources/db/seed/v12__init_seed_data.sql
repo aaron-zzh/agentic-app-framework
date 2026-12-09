@@ -1886,12 +1886,13 @@ INSERT INTO ai_role (
 -- 默认用户模板的中立通用 Role：不限定具体领域职能，作为兜底入口按用户意图动态路由到其他 Role/Skill；
 -- "平台向导"改为普通非默认 Role，避免默认 Role 的命名限定了其"应覆盖任意任务"的定位。
 INSERT INTO ai_role (
-    id, code, name, description, skill_ids, tool_whitelist, status, visibility, owner_id,
+    id, code, name, description, skill_ids, tool_whitelist, welcome_suggestions, status, visibility, owner_id,
     category_id, create_time, update_time, deleted
 ) VALUES (
     4, 'system.role.generalist', '通用助理',
     '不限定具体领域，按用户意图动态路由到其他角色或技能；无匹配意图时提供通用协助',
     '[]', '["context.load"]',
+    '[{"prompt":"帮我生成一段营销文案"},{"prompt":"用 AI 写一篇博客文章"},{"prompt":"如何用 AI 提升工作效率？"}]',
     'active', 'SYSTEM', NULL,
     (SELECT id FROM ai_role_category WHERE code = 'system.role-category.general' AND deleted = FALSE),
     CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE
@@ -2096,7 +2097,7 @@ SET name = EXCLUDED.name,
 -- 3D 场景知识库见 v21（stable_id 0302），只绑定在本角色上。挂载到默认用户模板见下方「3D 场景角色挂载」。
 -- 必须位于上方 sequence 同步之后：使用生成 ID，避免与显式 ID 的系统角色冲突。
 INSERT INTO ai_role (
-    code, name, description, skill_ids, tool_whitelist, knowledge_base_ids, status, visibility, owner_id,
+    code, name, description, skill_ids, tool_whitelist, knowledge_base_ids, welcome_suggestions, status, visibility, owner_id,
     category_id, create_time, update_time, deleted
 )
 SELECT 'system.role.scene-3d', '3D 场景',
@@ -2104,6 +2105,7 @@ SELECT 'system.role.scene-3d', '3D 场景',
        '[{"skillKey":"system.skill.scene-3d-control","activationMode":"ON_DEMAND"}]'::jsonb,
        '["scene_control"]',
        '["00000000-0000-0000-0000-000000000302"]'::jsonb,
+       '[{"prompt":"让机器人挥手，并高亮挥手动作带动的部件"},{"prompt":"这个模型由哪些部件组成？"},{"prompt":"切换成生气的表情"},{"prompt":"复位场景"}]'::jsonb,
        'active', 'SYSTEM', NULL, category.id, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE
 FROM ai_role_category category
 WHERE category.code = 'system.role-category.general' AND category.deleted = FALSE
@@ -2113,6 +2115,7 @@ SET name = EXCLUDED.name,
     skill_ids = EXCLUDED.skill_ids,
     tool_whitelist = EXCLUDED.tool_whitelist,
     knowledge_base_ids = EXCLUDED.knowledge_base_ids,
+    welcome_suggestions = EXCLUDED.welcome_suggestions,
     status = EXCLUDED.status,
     visibility = EXCLUDED.visibility,
     category_id = EXCLUDED.category_id,

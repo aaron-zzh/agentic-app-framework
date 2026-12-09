@@ -29,14 +29,6 @@ import { isSceneAssetUnavailable, useSceneAssets, useSceneManifest } from "@/lib
 const SCENE_SKILL = "system.skill.scene-3d-control"
 const SCENE_THREAD_STORAGE_KEY = "aaf:scene3d-thread-id"
 const SCENE_CHATTER_TITLE = "3D 场景助理"
-
-/** 3D 场景助理欢迎页建议：引导对话控制画面与结构问答（模块级常量，引用稳定） */
-const SCENE_SUGGESTIONS = [
-  { prompt: "让机器人挥手，并高亮挥手动作带动的部件" },
-  { prompt: "这个模型由哪些部件组成？" },
-  { prompt: "切换成生气的表情" },
-  { prompt: "复位场景" }
-]
 /** URL 中记录当前资产 stable_id 的参数名 */
 const ASSET_PARAM = "asset"
 
@@ -60,8 +52,7 @@ export default function Scene3dToolPage() {
     threadStorageKey: SCENE_THREAD_STORAGE_KEY,
     toolkit: sceneControlToolkit,
     title: SCENE_CHATTER_TITLE,
-    pageContext: { assetId },
-    suggestions: SCENE_SUGGESTIONS
+    pageContext: { assetId }
   })
 
   const hasAssets = (assets.data?.length ?? 0) > 0

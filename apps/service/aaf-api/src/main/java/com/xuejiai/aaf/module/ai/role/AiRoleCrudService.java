@@ -1,5 +1,7 @@
 package com.xuejiai.aaf.module.ai.role;
 
+import java.util.EnumSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -22,6 +24,8 @@ import lombok.RequiredArgsConstructor;
  *
  * <p>管理端只创建 SYSTEM / PUBLIC 角色，私有角色由用户经 {@code /api/ai/my/roles} 维护。管理员可以查看私有角色用于审查，
  * 但对私有角色只能调整状态（下架或恢复），不能改写内容或删除。
+ *
+ * <p>另提供按 code 读取欢迎页建议的只读方法，供对话欢迎页使用。
  *
  * @author AaronZZH & Kiro
  */
@@ -64,6 +68,7 @@ public class AiRoleCrudService
         entity.setSkillIds(RoleSkillBindingJson.write(dto.skillBindings()));
         entity.setToolWhitelist(dto.toolWhitelist());
         entity.setKnowledgeBaseIds(RoleKnowledgeBaseJson.write(dto.knowledgeBaseIds()));
+        entity.setWelcomeSuggestions(RoleWelcomeSuggestionJson.write(dto.welcomeSuggestions()));
         entity.setVisibility(level);
         entity.setCategoryId(dto.categoryId());
         entity.setStatus(statusOrActive(dto.status()));
@@ -95,6 +100,7 @@ public class AiRoleCrudService
         entity.setSkillIds(RoleSkillBindingJson.write(dto.skillBindings()));
         entity.setToolWhitelist(dto.toolWhitelist());
         entity.setKnowledgeBaseIds(RoleKnowledgeBaseJson.write(dto.knowledgeBaseIds()));
+        entity.setWelcomeSuggestions(RoleWelcomeSuggestionJson.write(dto.welcomeSuggestions()));
         entity.setCategoryId(dto.categoryId());
         entity.setStatus(statusOrActive(dto.status()));
     }
@@ -151,10 +157,23 @@ public class AiRoleCrudService
         copy.setSkillIds(source.getSkillIds());
         copy.setToolWhitelist(source.getToolWhitelist());
         copy.setKnowledgeBaseIds(source.getKnowledgeBaseIds());
+        copy.setWelcomeSuggestions(source.getWelcomeSuggestions());
         copy.setVisibility(RoleVisibilityLevel.PUBLIC);
         copy.setCategoryId(categoryId);
         copy.setStatus(Role.STATUS_ACTIVE);
         return RoleVO.from(roleRepository.save(copy));
+    }
+
+    /**
+     * 按角色 code 读取欢迎页建议；角色不存在或未配置时返回空列表。
+     *
+     * <p>code 必须来自调用方已按可见性解析过的助理定义（如当前用户默认助理的已发布角色），本方法不再做可见性判断。
+     */
+    public List<RoleWelcomeSuggestion> welcomeSuggestions(String roleCode) {
+        return roleRepository
+                .findByCodeAndVisibilityIn(roleCode, EnumSet.allOf(RoleVisibilityLevel.class))
+                .map(role -> RoleWelcomeSuggestionJson.read(role.getWelcomeSuggestions()))
+                .orElse(List.of());
     }
 
     /** 管理端只允许创建 SYSTEM / PUBLIC。 */
@@ -192,6 +211,11 @@ public class AiRoleCrudService
                                                         dto.knowledgeBaseIds())))
                         && RoleSkillBindingJson.read(entity.getSkillIds())
                                 .equals(dto.skillBindings())
+                        && RoleWelcomeSuggestionJson.read(entity.getWelcomeSuggestions())
+                                .equals(
+                                        RoleWelcomeSuggestionJson.read(
+                                                RoleWelcomeSuggestionJson.write(
+                                                        dto.welcomeSuggestions())))
                         && dto.visibility() == RoleVisibilityLevel.PRIVATE;
         if (!unchanged) {
             throw new BusinessException(GlobalErrorCode.FORBIDDEN, "管理端不能修改用户的私有角色内容，只能调整状态");

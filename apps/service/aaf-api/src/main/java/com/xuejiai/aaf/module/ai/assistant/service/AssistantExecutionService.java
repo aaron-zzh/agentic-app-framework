@@ -401,6 +401,18 @@ public class AssistantExecutionService implements ProgrammaticAssistantTaskPort 
                 .toList();
     }
 
+    /**
+     * 欢迎页角色解析：有 skill 时按技能锁定规则（{@link #roleByExplicitSkill}，与执行路由同一实现）定位角色，
+     * 否则取当前用户默认助理的默认角色；返回角色 code。技能无法唯一定位角色时与执行路由一致 fail closed。
+     */
+    public String welcomeRoleKey(String skillCode) {
+        var definition = resolveAssistant(null, identity());
+        var skillKey = normalize(skillCode);
+        return skillKey == null
+                ? definition.defaultRole().key()
+                : roleByExplicitSkill(definition, skillKey, systemOnDemandSkillKeys()).key();
+    }
+
     private ExecutionStream start(
             AssistantExecutionRequest request,
             RunIdentity runIdentity,

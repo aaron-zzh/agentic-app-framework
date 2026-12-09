@@ -7,6 +7,7 @@ import com.xuejiai.aaf.framework.intelligent.assistant.model.SkillBinding;
 import com.xuejiai.aaf.framework.intelligent.assistant.role.RoleVisibilityLevel;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -36,7 +37,11 @@ public record RoleCreateDTO(
         @Schema(description = "状态：active / disabled，缺省为 active")
                 @Pattern(regexp = "active|disabled")
                 String status,
-        @Schema(description = "角色分类 ID，只能是系统分类；为空表示未分类") Long categoryId) {
+        @Schema(description = "角色分类 ID，只能是系统分类；为空表示未分类") Long categoryId,
+        @Schema(description = "欢迎页建议提问，最多 6 项，每项 prompt 非空且不超过 100 字")
+                @Size(max = RoleWelcomeSuggestionJson.MAX_ITEMS)
+                @Valid
+                List<RoleWelcomeSuggestion> welcomeSuggestions) {
 
     public RoleCreateDTO {
         skillBindings = SkillBinding.copyOf(skillBindings, "skillBindings");

@@ -17,9 +17,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.xuejiai.aaf.common.model.Result;
 import com.xuejiai.aaf.framework.security.OperatorContext;
+import com.xuejiai.aaf.module.ai.assistant.service.AssistantExecutionService;
 import com.xuejiai.aaf.module.ai.chat.service.ChatService;
 import com.xuejiai.aaf.module.ai.chat.service.IntentService;
-import com.xuejiai.aaf.module.ai.chat.service.WelcomeSuggestionService;
 import com.xuejiai.aaf.module.ai.chat.vo.ChatMessageSendDTO;
 import com.xuejiai.aaf.module.ai.chat.vo.ChatMessageVO;
 import com.xuejiai.aaf.module.ai.chat.vo.ChatSessionCreateDTO;
@@ -29,6 +29,8 @@ import com.xuejiai.aaf.module.ai.chat.vo.ConversationCreditSummaryVO;
 import com.xuejiai.aaf.module.ai.chat.vo.IntentClassifyDTO;
 import com.xuejiai.aaf.module.ai.chat.vo.IntentResult;
 import com.xuejiai.aaf.module.ai.chat.vo.MessageFeedbackDTO;
+import com.xuejiai.aaf.module.ai.role.AiRoleCrudService;
+import com.xuejiai.aaf.module.ai.role.RoleWelcomeSuggestion;
 import com.xuejiai.aaf.module.chat.message.service.MessageFeedbackService;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -52,7 +54,8 @@ public class ChatController {
     private final ChatService chatService;
     private final IntentService intentService;
     private final OperatorContext operatorContext;
-    private final WelcomeSuggestionService welcomeSuggestionService;
+    private final AssistantExecutionService assistantExecutionService;
+    private final AiRoleCrudService roleService;
     private final MessageFeedbackService messageFeedbackService;
 
     @Operation(summary = "意图识别")
@@ -173,9 +176,10 @@ public class ChatController {
     }
 
     @GetMapping("/suggestions")
-    @Operation(summary = "获取欢迎页建议问题")
-    public Result<List<java.util.Map<String, String>>> getSuggestions(
-            @RequestParam(required = false, defaultValue = "default") String agentId) {
-        return Result.success(welcomeSuggestionService.getWelcomeSuggestions(agentId));
+    @Operation(summary = "获取欢迎页建议问题：有 skill 时取技能锁定角色的配置，否则取默认助理默认角色的配置")
+    public Result<List<RoleWelcomeSuggestion>> getSuggestions(
+            @RequestParam(required = false) String skill) {
+        return Result.success(
+                roleService.welcomeSuggestions(assistantExecutionService.welcomeRoleKey(skill)));
     }
 }
