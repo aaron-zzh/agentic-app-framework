@@ -26,10 +26,7 @@ final class RoleWelcomeSuggestionJson {
             throw new BusinessException(
                     GlobalErrorCode.BAD_REQUEST, "欢迎建议最多 %d 项".formatted(MAX_ITEMS));
         }
-        var normalized =
-                suggestions.stream()
-                        .map(RoleWelcomeSuggestionJson::normalize)
-                        .toList();
+        var normalized = suggestions.stream().map(RoleWelcomeSuggestionJson::normalize).toList();
         return JsonUtils.toJsonString(normalized);
     }
 

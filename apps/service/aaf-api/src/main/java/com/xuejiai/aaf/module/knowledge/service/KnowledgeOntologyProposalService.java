@@ -115,7 +115,8 @@ public class KnowledgeOntologyProposalService
                         .findByStableId(proposalId)
                         .map(KnowledgeOntologyProposal::getId)
                         .orElseThrow(() -> new IllegalStateException("提案写入后不可见: " + proposalId));
-        return getByIdWithAccess(primaryId, "detail", CrudOperation.GET, AccessMode.ADMIN_MAINTENANCE);
+        return getByIdWithAccess(
+                primaryId, "detail", CrudOperation.GET, AccessMode.ADMIN_MAINTENANCE);
     }
 
     @Override

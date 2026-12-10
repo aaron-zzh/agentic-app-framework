@@ -193,7 +193,9 @@ public final class ToolResultEvidenceStore {
         if (!CLIENT_COMMAND_KEY.equals(key)) {
             return true;
         }
-        if (value instanceof String text && !text.isBlank() && text.length() <= CLIENT_COMMAND_MAX_LENGTH) {
+        if (value instanceof String text
+                && !text.isBlank()
+                && text.length() <= CLIENT_COMMAND_MAX_LENGTH) {
             return true;
         }
         log.warn("工具客户端指令为空或超过 {} 字符，已丢弃", CLIENT_COMMAND_MAX_LENGTH);

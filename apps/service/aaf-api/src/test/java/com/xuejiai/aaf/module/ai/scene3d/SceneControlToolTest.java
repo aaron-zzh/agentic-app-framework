@@ -81,7 +81,8 @@ class SceneControlToolTest {
         animations.put("Walking", concat(legs, List.of("Arm.L", "Arm.R")));
         animations.put("Running", concat(legs, List.of("Arm.L", "Arm.R")));
         animations.put(
-                "Dance", List.of("Torso", "Shoulder.L", "Arm.L", "Shoulder.R", "Arm.R", "Leg.L", "Leg.R"));
+                "Dance",
+                List.of("Torso", "Shoulder.L", "Arm.L", "Shoulder.R", "Arm.R", "Leg.L", "Leg.R"));
         animations.put("Wave", List.of("Shoulder.R", "Arm.R", "Hand.R"));
         animations.put("Punch", List.of("Torso", "Shoulder.R", "Arm.R", "Hand.R"));
         animations.put("ThumbsUp", List.of("Arm.R", "Hand.R"));
@@ -89,7 +90,8 @@ class SceneControlToolTest {
         animations.put("No", List.of("Head"));
         animations.put("Jump", legs);
         animations.put(
-                "WalkJump", List.of("Leg.L", "LowerLeg.L", "Leg.R", "LowerLeg.R", "Arm.L", "Arm.R"));
+                "WalkJump",
+                List.of("Leg.L", "LowerLeg.L", "Leg.R", "LowerLeg.R", "Arm.L", "Arm.R"));
         animations.put("Sitting", List.of("Torso", "Leg.L", "LowerLeg.L", "Leg.R", "LowerLeg.R"));
         animations.put("Standing", List.of("Torso", "Leg.L", "LowerLeg.L", "Leg.R", "LowerLeg.R"));
         animations.put("Death", List.of("Torso", "Head", "Leg.L", "Leg.R"));

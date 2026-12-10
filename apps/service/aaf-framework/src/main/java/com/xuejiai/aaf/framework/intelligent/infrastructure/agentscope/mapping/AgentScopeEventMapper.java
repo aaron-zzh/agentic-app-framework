@@ -92,9 +92,8 @@ public final class AgentScopeEventMapper {
      * <p>全部 31 项已落地显式映射（AAF-104 #10403 第二增量补齐最后 8 项：{@code TEXT_BLOCK_END}、{@code
      * TOOL_CALL_DELTA/END}、{@code TOOL_RESULT_START/TEXT_DELTA}、{@code USER_CONFIRM_RESULT}、{@code
      * EXTERNAL_EXECUTION_RESULT}、{@code REQUIRE_EXTERNAL_EXECUTION}）。文本与工具流式事件的 payload 统一携带 {@code
-     * replyId}（及 {@code blockId}/{@code toolCallId}），供 AG-UI 投影层按官方约定聚合还原；工具入参增量只为
-     * {@code content.draft.upsert} 产出（白名单正文预览），{@code TOOL_RESULT_START/TEXT_DELTA} 不产出事件，后者仅在
-     * 映射期缓冲供失败预览。
+     * replyId}（及 {@code blockId}/{@code toolCallId}），供 AG-UI 投影层按官方约定聚合还原；工具入参增量只为 {@code
+     * content.draft.upsert} 产出（白名单正文预览），{@code TOOL_RESULT_START/TEXT_DELTA} 不产出事件，后者仅在 映射期缓冲供失败预览。
      */
     public Optional<ExecutionEvent> map(
             AgentEvent source,

@@ -58,10 +58,7 @@ export interface AssetModelPreviewProps {
 }
 
 /** 按场景配置取中文名，未配置时回退原名。 */
-function displayName(
-  group: Record<string, { name?: string }> | undefined,
-  name: string
-): string {
+function displayName(group: Record<string, { name?: string }> | undefined, name: string): string {
   return group?.[name]?.name ?? name
 }
 

@@ -959,7 +959,10 @@ public class OntologyStore {
     @Transactional(readOnly = true)
     public Optional<ProposalRow> findProposal(UUID proposalId) {
         return jdbcTemplate
-                .query(PROPOSAL_SELECT + " WHERE stable_id = ?", (rs, rowNum) -> proposal(rs), proposalId)
+                .query(
+                        PROPOSAL_SELECT + " WHERE stable_id = ?",
+                        (rs, rowNum) -> proposal(rs),
+                        proposalId)
                 .stream()
                 .findFirst();
     }
@@ -969,7 +972,8 @@ public class OntologyStore {
     public Optional<ProposalRow> lockProposal(Long knowledgeBaseId, UUID proposalId) {
         return jdbcTemplate
                 .query(
-                        PROPOSAL_SELECT + " WHERE stable_id = ? AND knowledge_base_id = ? FOR UPDATE",
+                        PROPOSAL_SELECT
+                                + " WHERE stable_id = ? AND knowledge_base_id = ? FOR UPDATE",
                         (rs, rowNum) -> proposal(rs),
                         proposalId,
                         knowledgeBaseId)

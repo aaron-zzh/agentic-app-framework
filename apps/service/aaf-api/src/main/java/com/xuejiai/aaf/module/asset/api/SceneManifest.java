@@ -40,7 +40,11 @@ public record SceneManifest(
 
     /** loop、holdOnFinish 来自配置，缺项按不循环、不停在末帧；drivesParts 为随之运动的部件 key。 */
     public record Animation(
-            String key, String name, boolean loop, boolean holdOnFinish, List<String> drivesParts) {}
+            String key,
+            String name,
+            boolean loop,
+            boolean holdOnFinish,
+            List<String> drivesParts) {}
 
     /** 表情（morph target）。 */
     public record Expression(String key, String name) {}

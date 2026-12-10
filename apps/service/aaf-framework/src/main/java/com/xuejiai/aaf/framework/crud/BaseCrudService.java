@@ -1029,8 +1029,8 @@ public abstract class BaseCrudService<E extends BaseEntity, V, C, U, P extends P
     /**
      * 防止 proposal 或授权后动作修改调用方未声明的授权属性。
      *
-     * <p>{@code version}、{@code updateBy}、{@code updateByType} 由持久化层在 flush 时写入（授权管线中的查询可能触发 Hibernate
-     * 自动 flush），不是调用方修改，不参与比较。
+     * <p>{@code version}、{@code updateBy}、{@code updateByType} 由持久化层在 flush 时写入（授权管线中的查询可能触发
+     * Hibernate 自动 flush），不是调用方修改，不参与比较。
      */
     private void requireDeclaredAuthorizationChanges(
             Map<String, Object> current, Map<String, Object> changed, Set<String> modifiedFields) {
@@ -1043,7 +1043,8 @@ public abstract class BaseCrudService<E extends BaseEntity, V, C, U, P extends P
                 .filter(key -> !modifiedFields.contains(key))
                 .forEach(undeclared::add);
         if (!undeclared.isEmpty()) {
-            AUTHORIZATION_LOG.warn("具名更新修改了未声明的授权属性，已拒绝: entity={}, fields={}", entityName(), undeclared);
+            AUTHORIZATION_LOG.warn(
+                    "具名更新修改了未声明的授权属性，已拒绝: entity={}, fields={}", entityName(), undeclared);
             throw exception(GlobalErrorCode.FORBIDDEN);
         }
     }

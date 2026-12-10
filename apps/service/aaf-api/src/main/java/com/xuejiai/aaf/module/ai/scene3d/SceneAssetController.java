@@ -51,15 +51,20 @@ public class SceneAssetController {
     @GetMapping("/{stableId}/manifest")
     public Result<SceneManifest> manifest(@PathVariable String stableId) {
         return Result.success(
-                assetSceneApi.findManifest(parse(stableId)).orElseThrow(SceneAssetController::notFound));
+                assetSceneApi
+                        .findManifest(parse(stableId))
+                        .orElseThrow(SceneAssetController::notFound));
     }
 
     @Operation(summary = "获取 3D 场景用模型文件")
     @GetMapping("/{stableId}/file")
     public ResponseEntity<Resource> file(@PathVariable String stableId) {
-        var file = assetSceneApi.openFile(parse(stableId)).orElseThrow(SceneAssetController::notFound);
+        var file =
+                assetSceneApi.openFile(parse(stableId)).orElseThrow(SceneAssetController::notFound);
         var disposition =
-                ContentDisposition.inline().filename(file.fileName(), StandardCharsets.UTF_8).build();
+                ContentDisposition.inline()
+                        .filename(file.fileName(), StandardCharsets.UTF_8)
+                        .build();
         var response =
                 ResponseEntity.ok()
                         .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())

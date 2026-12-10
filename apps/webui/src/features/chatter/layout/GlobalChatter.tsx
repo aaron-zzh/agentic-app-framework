@@ -209,7 +209,11 @@ export function GlobalChatter({ availableModes = [], projectContext }: GlobalCha
         dragProps={dialogDragProps}
         availableModes={availableModes}
         fixedTitle={
-          projectContext ? "项目 Assistant" : pageSession ? (pageSession.title ?? "AI 助理") : undefined
+          projectContext
+            ? "项目 Assistant"
+            : pageSession
+              ? (pageSession.title ?? "AI 助理")
+              : undefined
         }
       />
     )

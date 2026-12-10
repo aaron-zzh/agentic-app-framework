@@ -28,8 +28,8 @@ import tools.jackson.databind.JsonNode;
  *
  * <p>parts、materials、animations、expressions 四组的键为解析得到的原名（部件为 {@link
  * ModelAssetProfile.PartNode#name()}，材质为 {@link ModelAssetProfile#materialNames()} 的元素，动画为 {@link
- * ModelAssetProfile#animationDrivenParts()} 的键，表情为 {@link ModelAssetProfile#expressionNames()} 的元素）；
- * suppliers、assemblies 两组的键为业务编号，不受解析结果约束。各组按插入顺序保存。
+ * ModelAssetProfile#animationDrivenParts()} 的键，表情为 {@link ModelAssetProfile#expressionNames()}
+ * 的元素）； suppliers、assemblies 两组的键为业务编号，不受解析结果约束。各组按插入顺序保存。
  */
 public record AssetSceneConfig(
         Map<String, PartConfig> parts,
@@ -143,9 +143,7 @@ public record AssetSceneConfig(
         return fromJson(submitted).checkedAgainst(profile);
     }
 
-    /**
-     * 只做结构校验的解析：顶层与各项只允许 D22 列出的字段，类型、长度、项数与总大小合规；不校验键是否属于解析结果。 null 或 JSON null 视为空配置。
-     */
+    /** 只做结构校验的解析：顶层与各项只允许 D22 列出的字段，类型、长度、项数与总大小合规；不校验键是否属于解析结果。 null 或 JSON null 视为空配置。 */
     public static AssetSceneConfig fromJson(JsonNode submitted) {
         if (submitted == null || submitted.isNull()) {
             return EMPTY;
@@ -238,16 +236,31 @@ public record AssetSceneConfig(
                         }
                         if (!partNameSet.contains(part.parent())) {
                             throw invalid(
-                                    PARTS + "." + key + ".parent 引用的 " + part.parent() + " 不在当前模型中");
+                                    PARTS
+                                            + "."
+                                            + key
+                                            + ".parent 引用的 "
+                                            + part.parent()
+                                            + " 不在当前模型中");
                         }
                     }
                     if (part.supplier() != null && !suppliers.containsKey(part.supplier())) {
                         throw invalid(
-                                PARTS + "." + key + ".supplier 引用的 " + part.supplier() + " 不在 suppliers 中");
+                                PARTS
+                                        + "."
+                                        + key
+                                        + ".supplier 引用的 "
+                                        + part.supplier()
+                                        + " 不在 suppliers 中");
                     }
                     if (part.assembly() != null && !assemblies.containsKey(part.assembly())) {
                         throw invalid(
-                                PARTS + "." + key + ".assembly 引用的 " + part.assembly() + " 不在 assemblies 中");
+                                PARTS
+                                        + "."
+                                        + key
+                                        + ".assembly 引用的 "
+                                        + part.assembly()
+                                        + " 不在 assemblies 中");
                     }
                 });
         var cyclic = cyclicPart(profile, parts);
@@ -264,8 +277,8 @@ public record AssetSceneConfig(
     }
 
     /**
-     * 解析后对齐（D24）：四组按 profile 中的原名顺序，每个原名写入一项——保留已有配置，缺失的按词表生成默认配置；移除不存在的原名。
-     * suppliers、assemblies 原样保留，不做级联清理；部件 parent 在新概要中失效（不存在、指向自身或形成循环）时清除，回退推算值。
+     * 解析后对齐（D24）：四组按 profile 中的原名顺序，每个原名写入一项——保留已有配置，缺失的按词表生成默认配置；移除不存在的原名。 suppliers、assemblies
+     * 原样保留，不做级联清理；部件 parent 在新概要中失效（不存在、指向自身或形成循环）时清除，回退推算值。
      */
     public AssetSceneConfig reconcile(ModelAssetProfile profile) {
         return new AssetSceneConfig(
@@ -277,7 +290,10 @@ public record AssetSceneConfig(
                                         PartConfig.named(
                                                 AssetSceneConfigDefaults.part(name).orElse(null))),
                         profile),
-                aligned(materials, materialNames(profile), name -> new MaterialConfig(null, null, null)),
+                aligned(
+                        materials,
+                        materialNames(profile),
+                        name -> new MaterialConfig(null, null, null)),
                 aligned(animations, animationNames(profile), AssetSceneConfigDefaults::animation),
                 aligned(
                         expressions,
@@ -475,7 +491,9 @@ public record AssetSceneConfig(
             Map<String, PartConfig> aligned, ModelAssetProfile profile) {
         var names = new HashSet<>(partNames(profile));
         var result = new LinkedHashMap<String, PartConfig>();
-        aligned.forEach((key, part) -> result.put(key, part.parent() == null ? part : part.withoutParent()));
+        aligned.forEach(
+                (key, part) ->
+                        result.put(key, part.parent() == null ? part : part.withoutParent()));
         aligned.forEach(
                 (key, part) -> {
                     if (part.parent() == null

@@ -22,7 +22,9 @@ public interface AssetSceneApi {
     /** 打开场景用模型文件；条件同 {@link #findManifest}，不满足时为空。调用方负责关闭流。 */
     Optional<SceneModelFile> openFile(UUID stableId);
 
-    /** @param parentStableId 父模型 stable_id；完整模型为 null */
+    /**
+     * @param parentStableId 父模型 stable_id；完整模型为 null
+     */
     record SceneAssetSummary(UUID stableId, String name, UUID parentStableId) {}
 
     /** 场景文件流；scene3d 不依赖 asset 的 service 包，故不直接返回资产管理侧的文件内容类型。 */

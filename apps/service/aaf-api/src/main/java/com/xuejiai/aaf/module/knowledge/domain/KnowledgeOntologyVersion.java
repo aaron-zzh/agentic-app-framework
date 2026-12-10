@@ -22,7 +22,8 @@ import lombok.Setter;
 /**
  * 知识库本体版本（后台只读视图）。
  *
- * <p>CRUD 主键为 {@code id}；UUID 列 {@code stable_id} 是业务键，映射为 {@link #stableId}。版本由本体服务经 JDBC 写入，JPA 只读。
+ * <p>CRUD 主键为 {@code id}；UUID 列 {@code stable_id} 是业务键，映射为 {@link #stableId}。版本由本体服务经 JDBC 写入，JPA
+ * 只读。
  */
 @Getter
 @Setter

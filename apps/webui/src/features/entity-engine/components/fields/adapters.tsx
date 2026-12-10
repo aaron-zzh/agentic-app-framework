@@ -98,7 +98,10 @@ function DependentRelationshipInput({
   }, [watch, getValues, setValue, dependencyName, rel.name, rel.hasMany])
 
   return (
-    <RelationshipInputView {...props} optionParams={relationshipOptionParams(rel, dependencyValue)} />
+    <RelationshipInputView
+      {...props}
+      optionParams={relationshipOptionParams(rel, dependencyValue)}
+    />
   )
 }
 

@@ -22,7 +22,8 @@ import com.xuejiai.aaf.module.asset.domain.AssetSceneConfig;
  * @param knowledgeBases 绑定知识库关系字段回显（id、名称），与 knowledgeBaseIds 同序
  * @param syncStatus 全部绑定的同步状态汇总，取值见 {@link AssetSyncStatus}（字典 {@code asset_sync_status}）
  * @param warnings 写操作结果的提示（如因无写权限未重入库的知识库，D13）；只在创建、更新与动作的响应中出现，读取时为 null
- * @param sceneConfig 3D 场景配置（AAF-133 D22）：parts、materials、animations、expressions 四组按解析结果每个原名一项，中文名缺失的回退原名；另含可选的 suppliers、assemblies
+ * @param sceneConfig 3D 场景配置（AAF-133 D22）：parts、materials、animations、expressions
+ *     四组按解析结果每个原名一项，中文名缺失的回退原名；另含可选的 suppliers、assemblies
  */
 public record AssetModelVO(
         Long id,

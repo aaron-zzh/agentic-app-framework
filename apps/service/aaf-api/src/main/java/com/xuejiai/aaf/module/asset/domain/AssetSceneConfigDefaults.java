@@ -107,7 +107,9 @@ public final class AssetSceneConfigDefaults {
         var lower = name.strip().toLowerCase(Locale.ROOT);
         for (var suffix : SIDE_SUFFIXES) {
             if (lower.length() > suffix.getKey().length() && lower.endsWith(suffix.getKey())) {
-                var base = trimSeparators(lower.substring(0, lower.length() - suffix.getKey().length()));
+                var base =
+                        trimSeparators(
+                                lower.substring(0, lower.length() - suffix.getKey().length()));
                 var word = PARTS.get(base);
                 if (word != null) {
                     return Optional.of(suffix.getValue() + word);

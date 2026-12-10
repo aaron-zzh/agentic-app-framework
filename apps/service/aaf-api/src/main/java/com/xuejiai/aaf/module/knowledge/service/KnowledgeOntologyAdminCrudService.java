@@ -23,9 +23,10 @@ import com.xuejiai.aaf.framework.security.OperatorContext;
 /**
  * 本体后台资源的公共读取入口。
  *
- * <p>本体资源（含实体、事实只读列表）只服务管理后台，读取与选择器一律走 {@link AccessMode#ADMIN_MAINTENANCE}：要求 {@code system:knowledge-base:read}
- * 与知识库维护模式权限，保留与知识库一致的租户范围。资源未声明个人范围，若按 DEFAULT 读取会让同组织普通成员看到他人私有知识库的本体，因此不提供 DEFAULT
- * 读取路径。写动作另需知识库对象级 UPDATE 授权，见 {@link #requireActionTarget(Long)}。
+ * <p>本体资源（含实体、事实只读列表）只服务管理后台，读取与选择器一律走 {@link AccessMode#ADMIN_MAINTENANCE}：要求 {@code
+ * system:knowledge-base:read} 与知识库维护模式权限，保留与知识库一致的租户范围。资源未声明个人范围，若按 DEFAULT
+ * 读取会让同组织普通成员看到他人私有知识库的本体，因此不提供 DEFAULT 读取路径。写动作另需知识库对象级 UPDATE 授权，见 {@link
+ * #requireActionTarget(Long)}。
  */
 @Transactional(readOnly = true)
 public abstract class KnowledgeOntologyAdminCrudService<E extends BaseEntity, V, C, U>

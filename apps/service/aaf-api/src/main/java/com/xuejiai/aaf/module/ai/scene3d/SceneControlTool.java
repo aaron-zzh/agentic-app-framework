@@ -94,7 +94,12 @@ public final class SceneControlTool implements ContextAwareToolHandler {
     public Map<String, Object> inputSchema() {
         var properties = new LinkedHashMap<String, Object>();
         properties.put(
-                "assetId", Map.of("type", "string", "description", "3D 资产 stable_id（会话结构化输入变量 currentAssetId）"));
+                "assetId",
+                Map.of(
+                        "type",
+                        "string",
+                        "description",
+                        "3D 资产 stable_id（会话结构化输入变量 currentAssetId）"));
         properties.put(
                 "action",
                 Map.of(
@@ -136,7 +141,8 @@ public final class SceneControlTool implements ContextAwareToolHandler {
     @Override
     public Mono<ToolInvocationResult> invoke(ToolInvocation invocation) {
         Objects.requireNonNull(invocation, "invocation 不能为空");
-        return Mono.fromCallable(() -> control(invocation)).subscribeOn(Schedulers.boundedElastic());
+        return Mono.fromCallable(() -> control(invocation))
+                .subscribeOn(Schedulers.boundedElastic());
     }
 
     private ToolInvocationResult control(ToolInvocation invocation) {
@@ -258,15 +264,21 @@ public final class SceneControlTool implements ContextAwareToolHandler {
                                         SceneManifest.Assembly::name,
                                         (left, right) -> left));
         var text = new StringBuilder();
-        text.append("资产 ").append(manifest.assetId()).append("（").append(manifest.name()).append("）");
+        text.append("资产 ")
+                .append(manifest.assetId())
+                .append("（")
+                .append(manifest.name())
+                .append("）");
         text.append("\n部件：");
         for (var part : manifest.parts()) {
             text.append(part.key()).append("=").append(part.name());
             if (part.supplier() != null) {
-                text.append("，供应商 ").append(suppliers.getOrDefault(part.supplier(), part.supplier()));
+                text.append("，供应商 ")
+                        .append(suppliers.getOrDefault(part.supplier(), part.supplier()));
             }
             if (part.assembly() != null) {
-                text.append("，总成 ").append(assemblies.getOrDefault(part.assembly(), part.assembly()));
+                text.append("，总成 ")
+                        .append(assemblies.getOrDefault(part.assembly(), part.assembly()));
             }
             text.append("；");
         }
@@ -281,9 +293,11 @@ public final class SceneControlTool implements ContextAwareToolHandler {
                                         .append(String.join(",", a.drivesParts()))
                                         .append("；"));
         text.append("\n表情：");
-        manifest.expressions().forEach(e -> text.append(e.key()).append("=").append(e.name()).append("；"));
+        manifest.expressions()
+                .forEach(e -> text.append(e.key()).append("=").append(e.name()).append("；"));
         text.append("\n材质：");
-        manifest.materials().forEach(m -> text.append(m.key()).append("=").append(m.name()).append("；"));
+        manifest.materials()
+                .forEach(m -> text.append(m.key()).append("=").append(m.name()).append("；"));
         return text.toString();
     }
 

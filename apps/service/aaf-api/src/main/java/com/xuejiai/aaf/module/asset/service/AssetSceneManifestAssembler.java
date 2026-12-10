@@ -24,7 +24,8 @@ public final class AssetSceneManifestAssembler {
 
     public static SceneManifest assemble(AssetModel asset) {
         var profile = asset.getProfile();
-        var config = asset.getSceneConfig() == null ? AssetSceneConfig.empty() : asset.getSceneConfig();
+        var config =
+                asset.getSceneConfig() == null ? AssetSceneConfig.empty() : asset.getSceneConfig();
         var parts = parts(profile, config);
         return new SceneManifest(
                 asset.getStableId(),
@@ -89,7 +90,9 @@ public final class AssetSceneManifestAssembler {
                             result.add(
                                     new SceneManifest.Animation(
                                             key,
-                                            nameOr(animation == null ? null : animation.name(), key),
+                                            nameOr(
+                                                    animation == null ? null : animation.name(),
+                                                    key),
                                             animation != null && animation.loop(),
                                             animation != null && animation.holdOnFinish(),
                                             drives == null ? List.of() : List.copyOf(drives)));
@@ -104,7 +107,8 @@ public final class AssetSceneManifestAssembler {
                         key -> {
                             var expression = config.expressions().get(key);
                             return new SceneManifest.Expression(
-                                    key, nameOr(expression == null ? null : expression.name(), key));
+                                    key,
+                                    nameOr(expression == null ? null : expression.name(), key));
                         })
                 .toList();
     }
@@ -116,7 +120,9 @@ public final class AssetSceneManifestAssembler {
                         (key, supplier) ->
                                 result.add(
                                         new SceneManifest.Supplier(
-                                                key, nameOr(supplier.name(), key), supplier.region())));
+                                                key,
+                                                nameOr(supplier.name(), key),
+                                                supplier.region())));
         return List.copyOf(result);
     }
 
@@ -136,7 +142,8 @@ public final class AssetSceneManifestAssembler {
                                         new SceneManifest.Assembly(
                                                 key,
                                                 nameOr(assembly.name(), key),
-                                                List.copyOf(members.getOrDefault(key, List.of())))));
+                                                List.copyOf(
+                                                        members.getOrDefault(key, List.of())))));
         return List.copyOf(result);
     }
 

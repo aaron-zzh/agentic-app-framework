@@ -23,8 +23,8 @@ import lombok.Setter;
 /**
  * 本体回填（后台只读视图）。
  *
- * <p>CRUD 主键为 {@code id}；UUID 列 {@code stable_id} 映射为 {@link #stableId}，即回填任务载荷中的 backfillId。状态由回填服务经
- * JDBC 维护；手动重试经动作端点重新投递任务。
+ * <p>CRUD 主键为 {@code id}；UUID 列 {@code stable_id} 映射为 {@link #stableId}，即回填任务载荷中的
+ * backfillId。状态由回填服务经 JDBC 维护；手动重试经动作端点重新投递任务。
  */
 @Getter
 @Setter

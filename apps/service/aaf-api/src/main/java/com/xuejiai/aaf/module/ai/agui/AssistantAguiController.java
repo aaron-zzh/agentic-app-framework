@@ -829,7 +829,10 @@ public class AssistantAguiController {
         };
 
         abstract RunPlan plan(
-                JsonNode props, UserInput input, Map<String, Object> pageVariables, Validator validator);
+                JsonNode props,
+                UserInput input,
+                Map<String, Object> pageVariables,
+                Validator validator);
     }
 
     /** 最后一条 user 消息解析结果：正文与已上传图片附件。 */
@@ -849,7 +852,8 @@ public class AssistantAguiController {
      *
      * <ul>
      *   <li>{@code forwardedProps} —— 本次 run 的一次性调用参数（`mode`、`request`、`assistantId`、
-     *       `taskModelSelection`、`teamId`/`teamVersion`，CHAT 可选 `pageContext.assetId`）。单向 client→server，不回写
+     *       `taskModelSelection`、`teamId`/`teamVersion`，CHAT 可选 `pageContext.assetId`）。单向
+     *       client→server，不回写
      *   <li>{@code state} —— 线程级共享状态（页面感知上下文等）。双向语义，可被 `STATE_SNAPSHOT` 回吐； 服务端当前不消费，不得把调用参数放这里
      *   <li>{@code tools} / {@code context} —— 协议可选字段，标准客户端会发；AAF 不接受前端提供的工具与上下文，
      *       声明出来只为让"接收但不消费"成为显式契约，而不是靠全局忽略未知字段兜住

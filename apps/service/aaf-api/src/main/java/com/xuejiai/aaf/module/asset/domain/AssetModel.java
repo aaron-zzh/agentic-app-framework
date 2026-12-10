@@ -132,9 +132,7 @@ public class AssetModel extends BaseEntity {
         derivedRevision = Math.incrementExact(derivedRevision == null ? 1 : derivedRevision);
     }
 
-    /**
-     * 记录解析成功：写入概要、模型名与节点名，清空失败原因；场景配置按新概要对齐（保留仍存在的原名的已有配置、移除不存在的、按词表补默认配置）。
-     */
+    /** 记录解析成功：写入概要、模型名与节点名，清空失败原因；场景配置按新概要对齐（保留仍存在的原名的已有配置、移除不存在的、按词表补默认配置）。 */
     public void markParsed(ModelAssetProfile profile, String modelName, List<String> nodeNames) {
         this.profile = Objects.requireNonNull(profile, "profile");
         this.modelName = Objects.requireNonNull(modelName, "modelName");

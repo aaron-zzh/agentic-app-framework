@@ -11,8 +11,8 @@ import java.util.Map;
  * @param bboxMax 模型根空间包围盒最大点（x, y, z），无网格时为 null
  * @param animationDrivenParts 动画名 → 被驱动的部件节点名（清洗后，含模型内重名下标）；含全部动画，按动画下标顺序
  * @param expressionNames 表情名（清洗后，按小写去重），按首次出现顺序；动画名即 animationDrivenParts 的键
- * @param partNodes 部件节点，按节点下标顺序；名称与 animationDrivenParts 中的部件名同一清洗规则（重名追加 #下标）；
- *     旧版本导入器产出的概要缺此项时为 null，读取方按空列表处理
+ * @param partNodes 部件节点，按节点下标顺序；名称与 animationDrivenParts 中的部件名同一清洗规则（重名追加 #下标）； 旧版本导入器产出的概要缺此项时为
+ *     null，读取方按空列表处理
  * @param materialNames 材质名（清洗后），按材质下标顺序；缺项处理同 partNodes
  */
 public record ModelAssetProfile(

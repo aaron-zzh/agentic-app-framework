@@ -44,8 +44,8 @@ public class KnowledgeEntityTypeController
     /**
      * 选择器选项。
      *
-     * <p>附加查询参数 {@code knowledgeBaseId}（知识库 Long id 或 stable_id）时只列该知识库的实体类型；
-     * 方法签名须与基类一致以保持唯一 {@code GET /_options}，附加参数从请求读取。
+     * <p>附加查询参数 {@code knowledgeBaseId}（知识库 Long id 或 stable_id）时只列该知识库的实体类型； 方法签名须与基类一致以保持唯一
+     * {@code GET /_options}，附加参数从请求读取。
      */
     @Override
     @Operation(summary = "选择器选项", description = "knowledgeBaseId 有值时只返回该知识库的实体类型")
