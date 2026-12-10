@@ -56,6 +56,7 @@ export type FieldDef =
   | CodeField
   | UploadField
   | SwitchField
+  | TagsField
   | MoneyField
   | QuantityField
   | FormulaField
@@ -208,6 +209,15 @@ export interface UploadField extends BaseFieldDef {
 
 export interface SwitchField extends BaseFieldDef {
   type: "switch"
+}
+
+/** 标签字段：值为字符串数组，回车或逗号添加、点 × 删除；去重并去掉首尾空白。 */
+export interface TagsField extends BaseFieldDef {
+  type: "tags"
+  /** 标签个数上限 */
+  maxItems?: number
+  /** 单个标签长度上限 */
+  maxLength?: number
 }
 
 export interface MoneyField extends BaseFieldDef {

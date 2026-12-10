@@ -22,6 +22,7 @@ import {
   RelationCell,
   RichTextCell,
   SwitchCell,
+  TagsCell,
   TextCell,
   UploadCell
 } from "./cells"
@@ -40,6 +41,7 @@ import {
   SignatureInput,
   SubtableInput,
   SwitchInput,
+  TagsInput,
   TextareaInput,
   TextInput,
   UploadInput
@@ -65,6 +67,7 @@ export function registerDefaultComponents(): void {
   registerFieldType("cascader", CascaderInput)
   registerFieldType("subtable", SubtableInput)
   registerFieldType("json", JsonInput)
+  registerFieldType("tags", TagsInput)
 
   // 列表单元格组件
   registerCellType("text", TextCell)
@@ -78,6 +81,7 @@ export function registerDefaultComponents(): void {
   registerCellType("richText", RichTextCell)
   registerCellType("upload", UploadCell)
   registerCellType("json", JsonCell)
+  registerCellType("tags", TagsCell)
   registerCellType("code", CodeCell)
   registerCellType("switch", SwitchCell)
   registerCellType("money", MoneyCell)

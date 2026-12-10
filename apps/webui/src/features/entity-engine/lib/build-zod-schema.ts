@@ -78,6 +78,12 @@ function buildBaseSchema(field: DataFieldDef): z.ZodTypeAny {
       return z.unknown().refine((value) => typeof value !== "string" || isValidJsonText(value), {
         message: "JSON 格式无效"
       })
+    case "tags": {
+      // 未填写时服务端可能返回 null
+      let s = z.array(z.string())
+      if (field.maxItems) s = s.max(field.maxItems)
+      return s.nullable()
+    }
     case "number": {
       let s = z.number()
       if (field.min !== undefined) s = s.min(field.min)

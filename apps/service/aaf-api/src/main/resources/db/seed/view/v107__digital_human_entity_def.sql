@@ -21,7 +21,7 @@ VALUES
         {"type":"number","name":"version","label":"版本号","readOnly":true},
         {"type":"text","name":"name","label":"名称","required":true},
         {"type":"textarea","name":"description","label":"描述","rows":3},
-        {"type":"json","name":"tags","label":"标签","valueType":"object"},
+        {"type":"tags","name":"tags","label":"标签"},
         {"type":"text","name":"avatarImageUrl","label":"形象 URL","required":true},
         {"type":"json","name":"appearance","label":"外观配置","valueType":"object"},
         {"type":"json","name":"voiceConfig","label":"音色配置","valueType":"object","required":true},

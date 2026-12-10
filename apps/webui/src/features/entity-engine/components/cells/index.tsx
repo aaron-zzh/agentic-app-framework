@@ -34,6 +34,30 @@ export function BadgeCell({ value, field }: CellProps<string>) {
   )
 }
 
+/** 标签单元格：最多显示 3 个徽章，其余以 +N 表示 */
+const MAX_VISIBLE_TAGS = 3
+
+export function TagsCell({ value }: CellProps<unknown>) {
+  const tags = Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : []
+  if (tags.length === 0) return <span className="text-muted-foreground">—</span>
+  const hidden = tags.length - MAX_VISIBLE_TAGS
+  return (
+    <span className="flex flex-wrap items-center gap-1" title={tags.join("、")}>
+      {tags.slice(0, MAX_VISIBLE_TAGS).map((tag) => (
+        <span
+          key={tag}
+          className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-secondary-foreground text-xs"
+        >
+          {tag}
+        </span>
+      ))}
+      {hidden > 0 && <span className="text-muted-foreground text-xs">+{hidden}</span>}
+    </span>
+  )
+}
+
 /** 复选框单元格 */
 export function CheckCell({ value }: CellProps<boolean>) {
   return <span>{value ? "✓" : "—"}</span>
