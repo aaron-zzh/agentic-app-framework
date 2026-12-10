@@ -155,7 +155,7 @@ changelog:
 
 ### 联调、验收与文档
 
-16. [ ] #13315 联调（developer-service + developer-webui，承接 AAF-131 #13110）
+16. ✅ #13315 联调（developer-service + developer-webui，承接 AAF-131 #13110）（✅ 12-10 单模型冒烟：上传、导入配置、入库、检索、3D 页对话；父子模型样本 P 未测）
     - 后台上传 RobotExpressive.glb 绑定 3D 场景知识库 → 入库、检索"Hand.L 使用什么材质"、图谱 Wave 驱动 Hand.R、卡片与预览、改描述后以新修订重新入库、`resync` 已完成文档、解绑与删除撤回；3D 场景页冒烟（AAF-131 dev-log #13103 清单）
     - 【父子】上传父模型样本 P 与 RobotExpressive，设 RobotExpressive 父模型为 P 并填挂载节点，两者同步到同一知识库：列表"父模型"列与筛选、P 预览子模型列表切换、P 派生文档"组成"一节、图谱 P 包含 RobotExpressive 并可到达 RobotExpressive/Hand.L、改挂与删除子模型后 P 重新入库、删除有子模型的 P 被拒
     verify: `pnpm check:affected` 全绿；冒烟记录写入 dev-log

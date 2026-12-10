@@ -104,7 +104,11 @@ export function ViewSettingsSheet({
   const [draft, setDraft] = useState<ViewSettings>(() => loadSettings(entity.slug))
   const [search, setSearch] = useState("")
 
-  const allFields = entity.fields.filter((f): f is DataFieldDef => "name" in f)
+  // 字段可按 displayModes 拆成同名的创建/编辑两条（如 asset-model 的 file），列表设置按 name 只保留首条
+  const allFields = entity.fields.filter(
+    (f, index, fields): f is DataFieldDef =>
+      "name" in f && fields.findIndex((other) => "name" in other && other.name === f.name) === index
+  )
   const filterableFieldNames = useMemo(
     () => new Set(filterCapabilities?.map((capability) => capability.field) ?? []),
     [filterCapabilities]

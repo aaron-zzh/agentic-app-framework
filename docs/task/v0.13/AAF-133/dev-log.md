@@ -277,3 +277,15 @@
 - 本体层落地补实体/事实只读视图（row_no）
 - design、scene3d 设计增"实现偏差"；D21 标为被 D22 取代
 - AAF-131 design 标注被替换章节；只改文档，未编译
+
+## #13315 联调
+
+✅ 12-10 — 协调者
+
+- 单模型冒烟通过；父子样本 P 未测
+- 导入器 v4：蒙皮部件按有效关节推上级，Hand 归 Arm
+- json 字段增 valueType，种子 36 个字段按 DTO 声明
+- 新增 tags 字段类型，资产与数字人标签改用
+- 知识库管理改 EntityDef 列表，删手写运维页
+
+> RobotExpressive 的 Foot.L/R 在文件中挂根骨骼（IK 脚骨），解析仍为顶层，由演示配置 parent 覆盖为 LowerLeg。

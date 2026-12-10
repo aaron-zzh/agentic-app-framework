@@ -239,3 +239,23 @@
 - runtime-event：增 clientCommand 通道与工具事件精简
 - design 增"实现偏差"；review 标 S1 已做、S4/S6/S7 未做
 - 只改文档，未编译、未测试
+
+## #13013 演示联调
+
+✅ 12-10 — 协调者
+
+- 人工冒烟通过：上传 GLB、导入配置、对话控制
+- DESCRIBE 结果无 clientCommand，卡片改按只读显示
+- 删排查用 console.warn
+
+## #13014 社区联调
+
+⏳ 12-10 — 协调者
+
+- 本地 Neo4j 装 GDS 2.22，compose 增 NEO4J_PLUGINS
+- 算出 2 层 15 社区，摘要与向量齐全
+- LOCAL 检索每次附 4～7 社区摘要（DEBUG 日志确认）
+- v21 3D 库默认开社区，模式 DRIFT；topK 默认 3→5
+- 评测集未做，待数据量上来后补
+
+> S4 已修：仅实时判定收敛到 LiveOnlyExecutionEvents，由事件存储统一跳过；原判定挂在只处理 ASSISTANT 事件的分支，AGENT 产生的 contentDelta 一直落库。

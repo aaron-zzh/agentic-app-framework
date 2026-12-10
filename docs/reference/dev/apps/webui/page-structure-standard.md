@@ -3,10 +3,11 @@ level: Practice
 layer: Model
 purpose: 规范 WebUI 工作区路由、页面 View 与应用壳层的职责边界
 status: published
-version: 1.4.0
-date: 2026-12-09
+version: 1.5.0
+date: 2026-12-10
 author: AaronZZH
 changelog:
+  - 2026-12-10 | 字段表补 json `valueType` 与 `tags` 字段类型；json 字段必须按后端 DTO 类型声明 valueType
   - 2026-12-09 | 新增「字段与筛选声明」（colSpan、dependsOn、json importFile、defaultActive 等）；单记录动作允许固定端点 + 请求体 id
   - 2026-10-10 | 新增 EntityDef 声明式自定义视图 customViews，特定界面挂在实体下切换，收窄手写页例外
   - 2026-10-10 | 新增「管理后台页面」：admin 页面统一由 sys_entity_def 驱动，动作在 actions 声明
@@ -217,12 +218,15 @@ useChatterLayoutPreference("panel")
 | `dependsOn {field, param}` | `relationship` | 选项随另一字段的值过滤；依赖值变化时清空当前选择 |
 | `uploadEndpoint` | `upload` | 专用 multipart 上传端点，跳过 OSS 直传 |
 | `height`、`importFile {accept}` | `json` | 编辑器高度；"从文件导入"在浏览器读本地 JSON 填入编辑器，不上传文件 |
+| `valueType: "object" \| "string"` | `json` | 提交形态：后端 DTO 为对象、列表或 `JsonNode` 时声明 `object`，为 `String` 时声明 `string`；未声明时按初始值推断，新建（初始为空）会按文本提交 |
+| `maxItems`、`maxLength` | `tags` | 标签字段（值为字符串数组）的个数上限与单个标签长度上限 |
 | `defaultActive` | 快速筛选 | 列表首次打开且 URL 无筛选条件时自动套用 |
 
 规则：
 
 - 只读字段（`readOnly`）不参与表单校验；可选字段允许后端返回 null
 - 新属性先加类型与 schema，再在种子中使用；禁止在种子里写类型未声明的属性
+- 可编辑的 `json` 字段必须声明 `valueType`；字符串数组优先用 `tags` 字段，不用 `json`
 
 ### 自定义视图
 
