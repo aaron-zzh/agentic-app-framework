@@ -453,7 +453,7 @@ IMPORT
 
 - `KnowledgeDocumentQueueService` 对命中提供者前缀的文档调用 `processImported(..., () -> provider.load(sourceKey), guard)`，不读存储文件。
 - 结构化导入结果带 `ModelStructure`（导入器版本、确定性三元组、资产概要、本体片段、节点名）。管道在 fingerprint 前 `OntologyRegistrationPort.ensure` 片段，fingerprint 追加 `ModelStructure.importerVersion`；所有分块不调用 LLM 抽取，三元组按证据句定位分块后经 `EntityExtractionService.prepareDeterministic` 分批构造 `ChunkFacts`，被接受数必须等于产出数，否则文档失败。确定性提及只做精确消歧（见[类型 ID 与确定性分支](#类型-id-与确定性分支)）。
-- glTF 导入器 `GltfImporter`（当前 `gltf-importer/v3`）的本体片段含 `MODEL`、`PART`、`BONE`、`MATERIAL`、`ANIMATION`、`EXPRESSION` 六个实体类型与 `PART_OF`、`USES_MATERIAL`、`DRIVES`、`HAS_EXPRESSION`、`CONTAINS_MODEL` 五个关系类型。导入器版本变化会改变全部 3D 派生文档的 fingerprint。
+- glTF 导入器 `GltfImporter`（当前 `gltf-importer/v4`）的本体片段含 `MODEL`、`PART`、`BONE`、`MATERIAL`、`ANIMATION`、`EXPRESSION` 六个实体类型与 `PART_OF`、`USES_MATERIAL`、`DRIVES`、`HAS_EXPRESSION`、`CONTAINS_MODEL` 五个关系类型。导入器版本变化会改变全部 3D 派生文档的 fingerprint。
 - 组成重载 `importDocument(input, filename, List<ModelComponent>, ModelDisplayNames)`：有解析成功的直接子模型时，在常规章节后写"组成：{模型名}"一节，每个不同名子模型一句"{P} 包含子模型 {C}。"并生成 `({P}, MODEL) -CONTAINS_MODEL[包含]-> ({C}, MODEL)` 三元组；挂载说明行只写文本；与父同名不生成三元组。`ModelDisplayNames` 的部件、材质、动画、表情中文名写入句子与实体描述，实体名仍为 `{模型名}/{原名}`。
 - 业务侧追加的内容（如资产"模型说明"一节、证据 `attributes.assetId`）由提供者在 `load` 中组合，不改导入器契约。
 

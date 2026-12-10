@@ -1050,7 +1050,7 @@ AAF-131 未完成任务的改写口径（由协调者改 AAF-131 tasks.md）：
 
 | 位置 | 设计 | 实际 |
 |------|------|------|
-| `IMPORTER_VERSION` | `gltf-importer/v2` | `gltf-importer/v3`（scene3d #S1 部件、材质句式变化） |
+| `IMPORTER_VERSION` | `gltf-importer/v2` | `gltf-importer/v4`（v3：scene3d #S1 部件、材质句式变化；v4：蒙皮部件上级改按有效关节推算） |
 | `ModelDisplayNames` | `(animations, expressions)` | `(parts, materials, animations, expressions)` |
 | `ModelAssetProfile` | 末尾增 `expressionNames` | 另增 `partNodes`、`materialNames`（scene3d D23） |
 | 显示名（D21） | `display_names` 列与 `displayNames` 字段 | 已删除，由 `scene_config` 取代（scene3d D22） |

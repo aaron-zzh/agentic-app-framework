@@ -475,8 +475,8 @@ scene3d 对外 REST：
 | 位置 | 上文 | 实际 |
 |------|------|------|
 | D22 `PartConfig` | 无上级字段 | 协调者决定增可选 `parent`，覆盖解析推算的上级部件；校验 key 在模型内、不指向自身、不成环，`reconcile` 清除失效 `parent` |
-| D23 `PartNode.parent` | 最近的祖先部件，跳过骨骼与无网格节点 | 最近的带网格祖先节点，或挂载在祖先骨骼上的部件（自身挂载骨骼除外）；按字面实现会让 RobotExpressive 全部部件成为顶层。RobotExpressive 中 `Foot.L/R`、`Hand.L/R` 仍为顶层，与旧 manifest 不同，可用 `parent` 配置覆盖 |
-| D23 导入器版本 | 升一版 | `GltfImporter.IMPORTER_VERSION = gltf-importer/v3` |
+| D23 `PartNode.parent` | 最近的祖先部件，跳过骨骼与无网格节点 | 最近的带网格祖先节点，或挂载在祖先骨骼上的部件（自身挂载骨骼除外）；按字面实现会让 RobotExpressive 全部部件成为顶层。蒙皮部件（节点树上直接挂在场景根下）改从有效关节的最近公共祖先骨骼起向上查找。RobotExpressive 中 `Hand.L/R` 解析为 `Arm.L/R` 的下级；`Foot.L/R` 在文件中挂在根骨骼 `Bone` 下（IK 脚骨，不经过腿骨），解析结果仍为顶层，由演示配置的 `parent` 覆盖为 `LowerLeg.L/R` |
+| D23 导入器版本 | 升一版 | `GltfImporter.IMPORTER_VERSION = gltf-importer/v4`（v4：蒙皮部件改从有效关节的最近公共祖先骨骼查找上级） |
 | 概要计数 | — | 概要原有 `bones` 计数，`AssetModelVO` 另返回 `boneCount`，EntityDef 列表与资产卡片显示骨骼数 |
 | D24 默认词表 | — | 词表类 `am/domain/AssetSceneConfigDefaults` |
 | D25 文件导入 | 推荐 `importFile` | 已实现：通用 EntityDef `json` 字段可选 `importFile: {accept}`，浏览器端读取（≤1 MB、须为合法 JSON）后填入编辑器，随表单保存走后端校验；演示配置为测试资源 `apps/service/aaf-api/src/test/resources/gltf/RobotExpressive.scene-config.json` |

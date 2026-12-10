@@ -53,7 +53,7 @@ import tools.jackson.databind.JsonNode;
 public class GltfImporter implements DocumentImporter {
 
     /** 导入器版本：解析算法、文本句式或本体片段变化时递增，结构化文档的 fingerprint 随之变化。 */
-    public static final String IMPORTER_VERSION = "gltf-importer/v3";
+    public static final String IMPORTER_VERSION = "gltf-importer/v4";
 
     /** 节点上限：按每节点约百字与 {@code maxCharacters=200_000} 对齐。 */
     static final int MAX_MODEL_NODES = 2000;
@@ -167,13 +167,11 @@ public class GltfImporter implements DocumentImporter {
     }
 
     /**
-     * 带组成与显示名的导入：在常规章节之后写"组成：{模型名}"一节，并为每个不同名的子模型生成一条 ({模型名}, MODEL)
-     * -CONTAINS_MODEL[包含]-> ({子模型名}, MODEL) 确定性三元组。 挂载节点不属于本模型当前部件或骨骼名时，省略该子模型的挂载说明行（AAF-133
-     * D17）。
+     * 带组成与显示名的导入：在常规章节之后写"组成：{模型名}"一节，并为每个不同名的子模型生成一条 ({模型名}, MODEL) -CONTAINS_MODEL[包含]-> ({子模型名},
+     * MODEL) 确定性三元组。 挂载节点不属于本模型当前部件或骨骼名时，省略该子模型的挂载说明行（AAF-133 D17）。
      *
      * @param components 解析成功的直接子模型，按调用方给定顺序输出；为空时与原入口输出一致
-     * @param displayNames 部件、材质、动画与表情的中文显示名，键为原名；可空。有显示名的项在文本中写作"挥手（{模型名}/Wave）"，
-     *     实体名不变，实体描述带上中文名
+     * @param displayNames 部件、材质、动画与表情的中文显示名，键为原名；可空。有显示名的项在文本中写作"挥手（{模型名}/Wave）"， 实体名不变，实体描述带上中文名
      */
     public ImportResult importDocument(
             InputStream input,
@@ -386,7 +384,7 @@ public class GltfImporter implements DocumentImporter {
                             bboxMax,
                             profileDriven,
                             List.copyOf(expressionNames.values()),
-                            partNodes(),
+                            partNodes(effectiveJoints),
                             List.copyOf(materialNames.values()));
             long totalCharacters = sections.stream().mapToLong(s -> s.content().length()).sum();
             return new ImportResult(
@@ -1028,7 +1026,8 @@ public class GltfImporter implements DocumentImporter {
         }
 
         /** 概要中的部件节点（D23），按节点下标升序。 */
-        private List<ModelAssetProfile.PartNode> partNodes() {
+        private List<ModelAssetProfile.PartNode> partNodes(
+                Map<Integer, Set<Integer>> effectiveJoints) {
             var partSet = new HashSet<>(parts);
             // 挂载骨骼 → 挂载在其上的部件（同一骨骼多个部件时取下标最小者）
             var mountedParts = new LinkedHashMap<Integer, Integer>();
@@ -1040,7 +1039,7 @@ public class GltfImporter implements DocumentImporter {
             }
             var result = new ArrayList<ModelAssetProfile.PartNode>(parts.size());
             for (var part : parts) {
-                var parent = parentPart(part, partSet, mountedParts);
+                var parent = parentPart(part, partSet, mountedParts, effectiveJoints.get(part));
                 result.add(
                         new ModelAssetProfile.PartNode(
                                 partNames.get(part),
@@ -1057,11 +1056,29 @@ public class GltfImporter implements DocumentImporter {
 
         /**
          * 上级部件：沿祖先节点向上，遇到带网格节点即为上级；遇到骨骼时取挂载在该骨骼上的部件，自身挂载骨骼除外。 每一步都在更高层的祖先上取得上级，不会成环。
+         *
+         * <p>蒙皮部件在节点树上通常直接挂在场景根下，改从有效关节的最近公共祖先骨骼起向上查找（含该骨骼本身）；
+         * 没有有效关节或没有公共祖先时退回节点树。
          */
         private Integer parentPart(
-                int part, Set<Integer> partSet, Map<Integer, Integer> mountedParts) {
+                int part,
+                Set<Integer> partSet,
+                Map<Integer, Integer> mountedParts,
+                Set<Integer> joints) {
+            var anchor = joints == null ? -1 : commonAncestor(joints);
+            if (anchor >= 0) {
+                for (var bone = anchor; bone >= 0; bone = model.parent(bone)) {
+                    var mounted = mountedParts.get(bone);
+                    if (mounted != null && mounted != part) {
+                        return mounted;
+                    }
+                }
+                return null;
+            }
             var own = mountOf(part);
-            for (var ancestor = model.parent(part); ancestor >= 0; ancestor = model.parent(ancestor)) {
+            for (var ancestor = model.parent(part);
+                    ancestor >= 0;
+                    ancestor = model.parent(ancestor)) {
                 if (partSet.contains(ancestor)) {
                     return ancestor;
                 }
@@ -1073,6 +1090,36 @@ public class GltfImporter implements DocumentImporter {
                 }
             }
             return null;
+        }
+
+        /** 节点集合的最近公共祖先（含节点自身）；集合为空或不在同一棵树上时为 -1。 */
+        private int commonAncestor(Set<Integer> targets) {
+            if (targets.isEmpty()) {
+                return -1;
+            }
+            var first = targets.iterator().next();
+            for (var candidate = first; candidate >= 0; candidate = model.parent(candidate)) {
+                var shared = true;
+                for (var target : targets) {
+                    if (!isSelfOrAncestor(candidate, target)) {
+                        shared = false;
+                        break;
+                    }
+                }
+                if (shared) {
+                    return candidate;
+                }
+            }
+            return -1;
+        }
+
+        private boolean isSelfOrAncestor(int ancestor, int node) {
+            for (var current = node; current >= 0; current = model.parent(current)) {
+                if (current == ancestor) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /**
