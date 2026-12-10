@@ -413,8 +413,8 @@ items (group_title, title, path, icon, sort_order, visible) AS (
     ('AI 创作',  'AIGC 任务',  '/studio/assets/history',       'wand-2',            3,  true),
     -- 知识库
     ('知识库',   '知识库',     '/studio/knowledge',           'database',          0,  true),
-    -- 知识库运维：管理员可见（member/guest 按路径白名单只绑定 /studio/knowledge）；本体管理子菜单见下方
-    ('知识库',   '知识库运维', '/admin/knowledge',            'database-zap',      1,  true),
+    -- 知识库管理（EntityDef 知识库列表，运维看板为记录级自定义视图）：管理员可见（member/guest 按路径白名单只绑定 /studio/knowledge）；本体管理子菜单见下方
+    ('知识库',   '知识库管理', '/module/knowledge-base',      'database-zap',      1,  true),
     -- 会员中心
     ('会员中心', '积分流水',   '/module/wallet-transaction',  'receipt',           1,  true),
     ('会员中心', '订阅套餐',   '/module/subscription-plan',   'credit-card',       2,  true),

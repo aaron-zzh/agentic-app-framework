@@ -36,7 +36,6 @@ import com.xuejiai.aaf.module.knowledge.enums.KnowledgeFileCategory;
 import com.xuejiai.aaf.module.knowledge.service.KnowledgeBaseService;
 import com.xuejiai.aaf.module.knowledge.vo.BatchImportProgressVO;
 import com.xuejiai.aaf.module.knowledge.vo.CreateKnowledgeBaseRequest;
-import com.xuejiai.aaf.module.knowledge.vo.KnowledgeBaseMaintenancePageDTO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeBaseMaintenanceVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeBaseStatsVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeBaseUpdateDTO;
@@ -144,14 +143,6 @@ public class KnowledgeBaseController
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "不支持的 CRUD 访问模式");
         }
         return true;
-    }
-
-    @Operation(summary = "后台运维知识库列表")
-    @PreAuthorize("hasAnyRole('ORG_ADMIN', 'ADMIN', 'SUPER_ADMIN')")
-    @GetMapping("/maintenance")
-    public Result<PageResult<KnowledgeBaseMaintenanceVO>> maintenancePage(
-            @Valid KnowledgeBaseMaintenancePageDTO request) {
-        return Result.success(knowledgeBaseService.pageMaintenance(request));
     }
 
     @Operation(summary = "后台运维知识库详情")

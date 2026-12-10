@@ -5,15 +5,12 @@ import static com.xuejiai.aaf.common.exception.ExceptionUtil.exception;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,7 +56,6 @@ import com.xuejiai.aaf.module.knowledge.repository.KnowledgeBaseRepository;
 import com.xuejiai.aaf.module.knowledge.repository.KnowledgeDocumentRepository;
 import com.xuejiai.aaf.module.knowledge.vo.BatchImportProgressVO;
 import com.xuejiai.aaf.module.knowledge.vo.CreateKnowledgeBaseRequest;
-import com.xuejiai.aaf.module.knowledge.vo.KnowledgeBaseMaintenancePageDTO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeBaseMaintenanceVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeBaseStatsVO;
 import com.xuejiai.aaf.module.knowledge.vo.KnowledgeBaseUpdateDTO;
@@ -91,18 +87,6 @@ public class KnowledgeBaseService
                 CreateKnowledgeBaseRequest,
                 KnowledgeBaseUpdateDTO,
                 PageParam> {
-
-    private static final Set<String> MAINTENANCE_SORT_FIELDS =
-            Set.of(
-                    "id",
-                    "name",
-                    "visibility",
-                    "status",
-                    "ownerId",
-                    "orgId",
-                    "workspaceId",
-                    "createTime",
-                    "updateTime");
 
     private static final int MAX_LIBRARY_IMPORT_DOCUMENTS = 20;
     private static final int MAX_LIBRARY_FILENAME_BASE_LENGTH = 196;
@@ -149,6 +133,9 @@ public class KnowledgeBaseService
         return new KnowledgeBaseVO(
                 entity.getId(),
                 entity.getStableId(),
+                entity.getOwnerId(),
+                entity.getOrgId(),
+                entity.getWorkspaceId(),
                 entity.getName(),
                 entity.getDescription(),
                 entity.getAiSummary(),
@@ -328,60 +315,9 @@ public class KnowledgeBaseService
         }
     }
 
-    /** 后台运维分页；绕过个人与记录范围，但始终保留租户范围。 */
-    public PageResult<KnowledgeBaseMaintenanceVO> pageMaintenance(
-            KnowledgeBaseMaintenancePageDTO request) {
-        var decision = enforce(CrudOperation.QUERY, AccessMode.ADMIN_MAINTENANCE);
-        var pageable =
-                request.toPageable(
-                        Sort.by(Sort.Order.desc("createTime"), Sort.Order.desc("id")),
-                        MAINTENANCE_SORT_FIELDS);
-        var page =
-                knowledgeBaseRepository.findAll(
-                        Specification.allOf(
-                                decision.scopeSpecification(), buildMaintenanceSpec(request)),
-                        pageable);
-        return new PageResult<>(
-                page.getContent().stream().map(this::toMaintenanceVO).toList(),
-                page.getTotalElements());
-    }
-
-    /** 后台运维详情；使用与分页相同的 ADMIN_MAINTENANCE 安全模式。 */
+    /** 后台运维详情；ADMIN_MAINTENANCE 安全模式（绕过个人与记录范围，保留租户范围）。 */
     public KnowledgeBaseMaintenanceVO getMaintenance(Long id) {
         return toMaintenanceVO(requireEntity(id, CrudOperation.GET, AccessMode.ADMIN_MAINTENANCE));
-    }
-
-    private Specification<KnowledgeBase> buildMaintenanceSpec(
-            KnowledgeBaseMaintenancePageDTO request) {
-        return (root, query, criteriaBuilder) -> {
-            var predicates = new ArrayList<jakarta.persistence.criteria.Predicate>();
-            if (request.getName() != null && !request.getName().isBlank()) {
-                predicates.add(
-                        criteriaBuilder.like(
-                                criteriaBuilder.lower(root.get("name")),
-                                "%" + request.getName().trim().toLowerCase(Locale.ROOT) + "%"));
-            }
-            if (request.getOrgId() != null) {
-                predicates.add(criteriaBuilder.equal(root.get("orgId"), request.getOrgId()));
-            }
-            if (request.getWorkspaceId() != null) {
-                predicates.add(
-                        criteriaBuilder.equal(root.get("workspaceId"), request.getWorkspaceId()));
-            }
-            if (request.getOwnerId() != null) {
-                predicates.add(criteriaBuilder.equal(root.get("ownerId"), request.getOwnerId()));
-            }
-            if (request.getVisibility() != null && !request.getVisibility().isBlank()) {
-                predicates.add(
-                        criteriaBuilder.equal(
-                                root.get("visibility"), request.getVisibility().trim()));
-            }
-            if (request.getStatus() != null) {
-                predicates.add(criteriaBuilder.equal(root.get("status"), request.getStatus()));
-            }
-            return criteriaBuilder.and(
-                    predicates.toArray(jakarta.persistence.criteria.Predicate[]::new));
-        };
     }
 
     private KnowledgeBaseMaintenanceVO toMaintenanceVO(KnowledgeBase entity) {

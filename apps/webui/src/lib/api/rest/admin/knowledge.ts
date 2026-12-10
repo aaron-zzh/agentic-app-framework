@@ -12,7 +12,7 @@ import type {
   KnowledgeDocument
 } from "@/lib/types/knowledge"
 import { backendApi } from "../backend-client"
-import { buildQuery, type ListParams, type PageResult } from "../crud"
+import type { PageResult } from "../crud"
 
 const MAINTENANCE_PATH = "/knowledge-bases/maintenance"
 const KNOWLEDGE_PATH = "/knowledge-bases"
@@ -42,15 +42,6 @@ export interface KnowledgeBaseMaintenance {
   updateTime: string
 }
 
-export interface KnowledgeMaintenanceListParams extends ListParams {
-  name?: string
-  orgId?: number
-  workspaceId?: number
-  ownerId?: number
-  visibility?: KnowledgeBaseVisibility
-  status?: KnowledgeBaseStatus
-}
-
 export interface GraphProjectionStatus {
   knowledgeBaseId: string
   projectionKind: string
@@ -65,11 +56,6 @@ export interface GraphProjectionStatus {
 }
 
 export const adminKnowledgeApi = {
-  list: (params: KnowledgeMaintenanceListParams = {}) =>
-    backendApi.get<PageResult<KnowledgeBaseMaintenance>>(
-      `${MAINTENANCE_PATH}${buildQuery(params)}`
-    ),
-
   get: (id: number) => backendApi.get<KnowledgeBaseMaintenance>(`${MAINTENANCE_PATH}/${id}`),
 
   stats: (id: number) => backendApi.get<KnowledgeBaseStats>(`${MAINTENANCE_PATH}/${id}/stats`),
@@ -101,20 +87,11 @@ export const adminKnowledgeApi = {
 
 const adminKnowledgeKeys = {
   all: ["admin", "knowledge"] as const,
-  list: (params: KnowledgeMaintenanceListParams) => ["admin", "knowledge", "list", params] as const,
   detail: (id: number) => ["admin", "knowledge", id] as const,
   stats: (id: number) => ["admin", "knowledge", id, "stats"] as const,
   documents: (id: number) => ["admin", "knowledge", id, "documents"] as const,
   projection: (id: number) => ["admin", "knowledge", id, "projection"] as const,
   vectorProjection: (id: number) => ["admin", "knowledge", id, "vector-projection"] as const
-}
-
-/** 查询组织范围内的知识库运维列表。 */
-export function useAdminKnowledgeList(params: KnowledgeMaintenanceListParams = {}) {
-  return useQuery({
-    queryKey: adminKnowledgeKeys.list(params),
-    queryFn: () => adminKnowledgeApi.list(params)
-  })
 }
 
 /** 查询知识库运维详情。 */

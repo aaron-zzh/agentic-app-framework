@@ -11,10 +11,16 @@ import java.util.UUID;
  * @param aiSummaryUpdatedAt 涵盖主题最近生成时间，只读；尚未生成时为 null
  * @param communityEnabled 是否计算图谱社区
  * @param communitySearchMode 社区检索模式：NONE / LOCAL / DRIFT
+ * @param ownerId 归属用户 ID
+ * @param orgId 所属组织 ID
+ * @param workspaceId 所属工作空间 ID；组织共享知识库为 null
  */
 public record KnowledgeBaseVO(
         Long id,
         UUID stableId,
+        Long ownerId,
+        Long orgId,
+        Long workspaceId,
         String name,
         String description,
         String aiSummary,

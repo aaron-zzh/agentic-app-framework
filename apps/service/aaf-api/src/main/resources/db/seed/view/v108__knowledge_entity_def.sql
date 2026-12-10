@@ -12,12 +12,12 @@ VALUES (
       "kind": "code",
       "resource": "knowledge.knowledge-base",
       "accessMode": "admin-maintenance",
-      "label": "知识库运维",
-      "labelPlural": "知识库运维",
+      "label": "知识库管理",
+      "labelPlural": "知识库管理",
       "icon": "database",
       "group": "knowledge",
       "groupLabel": "知识库",
-      "description": "知识库运维：统计、向量与图投影重建、失败文档重试、社区配置",
+      "description": "知识库管理：归属与范围查看、社区配置与重算；运维视图含统计、向量与图投影重建、失败文档重试",
       "access": {"read": true, "create": false, "update": true, "delete": false},
       "fields": [
         {"type":"number","name":"id","label":"ID","readOnly":true},
@@ -31,6 +31,9 @@ VALUES (
             {"label":"系统公共","value":"SYSTEM_PUBLIC"}
           ]},
         {"type":"text","name":"scopeCode","label":"授权范围编码","readOnly":true},
+        {"type":"number","name":"ownerId","label":"归属用户 ID","readOnly":true},
+        {"type":"number","name":"orgId","label":"组织 ID","readOnly":true},
+        {"type":"number","name":"workspaceId","label":"工作空间 ID","readOnly":true},
         {"type":"text","name":"embeddingModel","label":"Embedding 模型","readOnly":true},
         {"type":"text","name":"chunkStrategy","label":"分块策略","readOnly":true},
         {"type":"number","name":"chunkSize","label":"分块大小","readOnly":true},
@@ -48,10 +51,10 @@ VALUES (
         {"type":"date","name":"updateTime","label":"更新时间","readOnly":true,"includeTime":true}
       ],
       "listView": {
-        "columns": ["name","visibility","scopeCode","documentCount","status","communityEnabled","updateTime"],
+        "columns": ["id","name","visibility","ownerId","orgId","workspaceId","documentCount","status","communityEnabled","updateTime"],
         "defaultSort": "updateTime:desc",
         "searchableFields": ["name"],
-        "filterableFields": ["visibility","status"]
+        "filterableFields": ["visibility","status","ownerId","orgId","workspaceId"]
       },
       "actions": [
         {"key":"rebuild-community","label":"重算社区","type":"single","execution":"sync",
@@ -305,7 +308,7 @@ VALUES (
         {"type":"text","name":"sourceCode","label":"涉及项编码","required":true,"maxLength":48,"readOnlyWhen":"$record.id != null"},
         {"type":"text","name":"targetCode","label":"目标项编码","maxLength":48,"readOnlyWhen":"$record.id != null",
           "description":"合并的目标项，或调整父类型时的新父类型；留空表示改为根类型"},
-        {"type":"json","name":"payload","label":"变更内容","readOnlyWhen":"$record.id != null",
+        {"type":"json","name":"payload","label":"变更内容","valueType":"object","readOnlyWhen":"$record.id != null",
           "description":"重命名填 name/definition/inverseName；修改约束填 subjectTypeCodes/objectTypeCodes/allowsEntityObject/allowsLiteralObject/symmetric/inverseName"},
         {"type":"textarea","name":"reason","label":"理由","required":true,"rows":3,"maxLength":1000,"readOnlyWhen":"$record.id != null"},
         {"type":"json","name":"impact","label":"影响范围","readOnly":true},
