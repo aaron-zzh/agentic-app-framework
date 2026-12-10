@@ -3,10 +3,11 @@ level: Practice
 layer: Model
 purpose: 定义 AAF 不可违背的架构约束，作为代码实现和 AI 生成的硬性边界
 status: published
-version: 1.2.0
-date: 2026-12-06
+version: 1.3.0
+date: 2026-12-09
 author: AaronZZH
 changelog:
+  - 2026-12-09 | v1.3.0 登记 asset 与 knowledge、scene3d 的模块边界及对应 ArchUnit 规则
   - 2026-12-06 | v1.2.0 登记 workbench 模块边界、文档引擎实体归属、v700-v799 号段、文档引擎 ArchUnit 规则与 @aaf/sense-ui 前端包边界
 scope:
   includes:
@@ -58,6 +59,8 @@ aaf-auto-dev → aaf-framework → aaf-common
 - 每个业务包独立，不共享数据库表（跨包通过 service 接口或事件通信）
 - 工作台 `module.workbench` 分 `doc`（文档业务）、`ui`（Sense-UI 组件目录与生成，原 `module.ui` 并入后删除）、`dsl`（Magic 指令校验与助理工具）三个子包；其他业务包只能通过 `framework.engine.document` 的 `DocEngine` / `DocConsumerPort` 接口使用文档引擎，禁止访问引擎 repository
 - 前端共享包 `packages/sense-ui`（`@aaf/sense-ui`）禁止依赖 `apps/*`；`src/core` 与 `src/motion` 禁止导入 react、three
+- 资产模块 `module.asset` 是 3D 模型的真理源，经 `KnowledgeDerivedDocumentApi` 向知识库写派生文档；`module.knowledge` 禁止依赖 `module.asset`
+- `module.ai.scene3d` 只经 `module.asset.api.AssetSceneApi` 读取资产，按当前工作区 + 解析成功授权，不得使用 `runIgnoring` 绕过租户，也不得访问 asset 的 repository
 
 ## 决策树：一段逻辑放哪个模块？
 
@@ -166,4 +169,12 @@ noClasses().that().resideInPackage("..common..")
 // 文档引擎不依赖业务模块
 noClasses().that().resideInPackage("..framework.engine.document..")
     .should().dependOnClassesThat().resideInPackage("..module..")
+
+// 知识库不依赖资产模块（资产单向写派生文档）
+noClasses().that().resideInPackage("..module.knowledge..")
+    .should().dependOnClassesThat().resideInPackage("..module.asset..")
+
+// 3D 场景只经 AssetSceneApi 读资产
+noClasses().that().resideInPackage("..module.ai.scene3d..")
+    .should().dependOnClassesThat().resideInPackage("..module.asset.repository..")
 ```

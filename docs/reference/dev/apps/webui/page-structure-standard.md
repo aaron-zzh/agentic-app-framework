@@ -3,10 +3,11 @@ level: Practice
 layer: Model
 purpose: 规范 WebUI 工作区路由、页面 View 与应用壳层的职责边界
 status: published
-version: 1.3.0
-date: 2026-10-10
+version: 1.4.0
+date: 2026-12-09
 author: AaronZZH
 changelog:
+  - 2026-12-09 | 新增「字段与筛选声明」（colSpan、dependsOn、json importFile、defaultActive 等）；单记录动作允许固定端点 + 请求体 id
   - 2026-10-10 | 新增 EntityDef 声明式自定义视图 customViews，特定界面挂在实体下切换，收窄手写页例外
   - 2026-10-10 | 新增「管理后台页面」：admin 页面统一由 sys_entity_def 驱动，动作在 actions 声明
   - 2026-08-13 | 统一页面 View 到 sections，并明确 layouts 应用壳层
@@ -199,7 +200,29 @@ useChatterLayoutPreference("panel")
 - 动作的权限与数据范围以后端为准（`@PreAuthorize`、CRUD catalog、`ADMIN_MAINTENANCE` 访问模式）；EntityDef 只是 UI 元数据，前端隐藏按钮不构成授权
 - 不得在页面里为单个动作手写按钮加专用 hook；需要新动作时先加后端端点，再补 EntityDef 的 `actions`
 - 内置 EntityDef 种子放在 `apps/service/aaf-api/src/main/resources/db/seed/view/`，命名 `v{序号}__{领域}_entity_def.sql`
+- 单记录动作的 `endpoint` 也可以是固定路径（如 `/api/asset/models/actions/reparse`），记录 ID 由请求体 `{id}` 传入；同一实体的多个动作优先用这种写法，避免 `{id}` 路径与 CRUD 路由冲突
 - 接入方法见 [如何扩展类型化 CRUD 资源并接入 EntityDef](../../../../guide/development/entity-extension.md)
+
+### 字段与筛选声明
+
+表单字段、关系选项和快速筛选的可选属性，含义以 `lib/types/entity/field.ts`、`lib/types/entity/views.ts` 的类型注释为准，种子 JSON 的校验以 `features/entity-editor/entity-def-schema.ts` 为准。常用属性：
+
+| 属性 | 适用 | 说明 |
+|------|------|------|
+| `colSpan: "full"` | 全部字段 | 在两列表单中占满整行 |
+| `clearWhenHidden` | 全部字段 | `visibleWhen` 为假时以 null 提交 |
+| `writeKey` | `relationship`、`upload` | 写入 DTO 的字段名（关系 ID、上传结果 fileId） |
+| `excludeSelf` | `relationship` | 编辑时从选项中去掉当前记录，用于自引用（如父模型） |
+| `optionParams` | `relationship` | 选项请求的固定查询参数 |
+| `dependsOn {field, param}` | `relationship` | 选项随另一字段的值过滤；依赖值变化时清空当前选择 |
+| `uploadEndpoint` | `upload` | 专用 multipart 上传端点，跳过 OSS 直传 |
+| `height`、`importFile {accept}` | `json` | 编辑器高度；"从文件导入"在浏览器读本地 JSON 填入编辑器，不上传文件 |
+| `defaultActive` | 快速筛选 | 列表首次打开且 URL 无筛选条件时自动套用 |
+
+规则：
+
+- 只读字段（`readOnly`）不参与表单校验；可选字段允许后端返回 null
+- 新属性先加类型与 schema，再在种子中使用；禁止在种子里写类型未声明的属性
 
 ### 自定义视图
 

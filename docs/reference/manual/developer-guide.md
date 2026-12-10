@@ -211,6 +211,8 @@ public class CustomerService extends BaseCrudService<Customer, CustomerVO, Custo
 | 删除 | `crm:customer:delete` | 删除按钮、AI 删除 |
 | 导出 | `crm:customer:export` | 导出接口 |
 
+具名更新（proposal、授权后动作）只允许改动声明过的字段：执行后若有未声明的授权属性发生变化，`BaseCrudService` 记 WARN（列出字段）并返回 403。`version`、`updateBy`、`updateByType` 由持久化层在 flush 时写入（乐观锁与审计），不参与比较。遇到这类 403 时先看 WARN 中的字段，通常是业务代码在动作里顺带改了未声明的属性。
+
 AI 业务动作接入：
 
 ```java
