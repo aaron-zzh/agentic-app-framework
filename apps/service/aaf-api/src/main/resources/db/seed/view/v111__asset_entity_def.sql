@@ -47,7 +47,7 @@ VALUES (
          "optionParams":{"operation":"UPDATE"},
          "defaultValue":["00000000-0000-0000-0000-000000000302"],
          "description":"只列出你有写权限的知识库。移除知识库后保存，会从该知识库撤回派生文档"},
-        {"type":"json","name":"sceneConfig","label":"3D 场景配置","importFile":{"accept":".json"},"colSpan":"full","height":360,
+        {"type":"json","name":"sceneConfig","label":"3D 场景配置","valueType":"object","importFile":{"accept":".json"},"colSpan":"full","height":360,
          "description":"部件、材质、动画、表情的中文名与演示属性；可点“从文件导入”导入配置文件，留空则按词表自动生成。"},
         {"type":"select","name":"syncStatus","label":"同步状态","dictType":"asset_sync_status","readOnly":true,"displayModes":["edit"]},
         {"type":"json","name":"knowledgeBindings","label":"知识库同步明细","readOnly":true,"hidden":true,

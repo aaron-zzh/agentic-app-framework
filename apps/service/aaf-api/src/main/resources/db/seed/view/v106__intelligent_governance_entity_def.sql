@@ -198,7 +198,7 @@ VALUES
           "readOnlyWhen":"$record.visibility === 'PRIVATE'"},
         {"type":"json","name":"knowledgeBaseIds","label":"关联知识库（stable_id 数组，最多 5 个）",
           "readOnlyWhen":"$record.visibility === 'PRIVATE'"},
-        {"type":"json","name":"welcomeSuggestions","label":"欢迎建议","height":120,
+        {"type":"json","name":"welcomeSuggestions","label":"欢迎建议","valueType":"object","height":120,
           "description":"欢迎页建议提问，每项含 prompt（必填，≤100 字），可选 title、description；最多 6 项",
           "readOnlyWhen":"$record.visibility === 'PRIVATE'"},
         {"type":"number","name":"categoryId","label":"角色分类 ID（系统分类）",

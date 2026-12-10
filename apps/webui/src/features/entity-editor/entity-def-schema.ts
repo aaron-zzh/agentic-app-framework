@@ -179,7 +179,13 @@ export const entityDefJsonSchema = {
           },
           description: "json 字段显示“从文件导入”按钮，浏览器端读取本地 JSON 文件填入编辑器"
         },
-        height: { type: "number", description: "json 字段编辑器高度（像素），缺省 240" }
+        height: { type: "number", description: "json 字段编辑器高度（像素），缺省 240" },
+        valueType: {
+          type: "string",
+          enum: ["object", "string"],
+          description:
+            "json 字段提交形态：object 提交解析后的值，string 提交文本；未声明时按初始值推断"
+        }
       }
     },
     EntityAction: {

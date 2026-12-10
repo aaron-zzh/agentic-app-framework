@@ -40,10 +40,16 @@ export function JsonInput({ name, value, onChange, error, disabled, field }: Fie
   const [importError, setImportError] = useState<string | null>(null)
   const lastEmittedRef = useRef<unknown>(value)
   const importFile = field.type === "json" ? field.importFile : undefined
-  const editorHeight = field.type === "json" ? (field.height ?? DEFAULT_EDITOR_HEIGHT) : DEFAULT_EDITOR_HEIGHT
-  // 首个非空值决定回写形态：字符串契约保持文本，对象/数组契约回写解析值
+  const editorHeight =
+    field.type === "json" ? (field.height ?? DEFAULT_EDITOR_HEIGHT) : DEFAULT_EDITOR_HEIGHT
+  // 回写形态：字段声明 valueType 时以声明为准；否则首个非空值决定（字符串契约保持文本，对象/数组契约回写解析值）
+  const declaredValueType = field.type === "json" ? field.valueType : undefined
   const keepStringRef = useRef<boolean | null>(
-    value === "" || value === undefined || value === null ? null : typeof value === "string"
+    declaredValueType
+      ? declaredValueType === "string"
+      : value === "" || value === undefined || value === null
+        ? null
+        : typeof value === "string"
   )
 
   useEffect(() => {

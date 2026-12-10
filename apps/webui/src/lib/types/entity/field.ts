@@ -176,6 +176,11 @@ export interface JsonField extends BaseFieldDef {
   importFile?: JsonImportFileOptions
   /** 编辑器高度（像素），缺省 240 */
   height?: number
+  /**
+   * 提交形态：`object` 回写解析后的对象/数组，`string` 回写 JSON 文本。
+   * 未声明时按记录初始值推断，新建（初始为空）时按文本提交；后端 DTO 为对象/数组类型的字段须声明 `object`。
+   */
+  valueType?: "object" | "string"
 }
 
 /** json 字段文件导入配置。 */
