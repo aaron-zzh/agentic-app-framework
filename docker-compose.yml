@@ -49,6 +49,9 @@ services:
     container_name: aaf-neo4j
     environment:
       NEO4J_AUTH: neo4j/${NEO4J_PASSWORD}
+      # 社区计算（AAF-130）依赖 GDS：启动时装入 /plugins，并放行 gds.* 过程
+      NEO4J_PLUGINS: '["graph-data-science"]'
+      NEO4J_dbms_security_procedures_unrestricted: "gds.*"
     ports:
       - "7474:7474"   # Browser UI
       - "7687:7687"   # Bolt
