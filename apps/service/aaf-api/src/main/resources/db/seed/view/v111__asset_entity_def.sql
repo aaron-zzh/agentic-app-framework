@@ -40,7 +40,7 @@ VALUES (
          "visibleWhen":"$record.mountNodeValid === false",
          "description":"父模型更换文件后已找不到该节点，请修改或清空挂载节点"},
         {"type":"text","name":"parentName","label":"父模型","readOnly":true,"hidden":true},
-        {"type":"json","name":"tags","label":"标签","height":72,
+        {"type":"json","name":"tags","label":"标签","valueType":"object","height":72,
          "description":"JSON 数组，如 [\"机器人\"]"},
         {"type":"relationship","name":"knowledgeBases","label":"同步到知识库","relationTo":"knowledge.knowledge-base",
          "hasMany":true,"writeKey":"knowledgeBaseIds","displayField":"name",

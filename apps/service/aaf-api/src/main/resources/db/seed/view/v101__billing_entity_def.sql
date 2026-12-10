@@ -42,7 +42,8 @@ VALUES
         {
           "type": "json",
           "name": "perks",
-          "label": "等级权益"
+          "label": "等级权益",
+          "valueType": "string"
         },
         {
           "type": "number",
@@ -128,7 +129,8 @@ VALUES
         {
           "type": "json",
           "name": "ext",
-          "label": "扩展配置"
+          "label": "扩展配置",
+          "valueType": "string"
         },
         {
           "type": "date",
@@ -220,7 +222,7 @@ VALUES
           ]
         },
         {"type": "number", "name": "sort", "label": "排序"},
-        {"type": "json", "name": "ext", "label": "扩展配置"},
+        {"type": "json", "name": "ext", "label": "扩展配置", "valueType": "string"},
         {
           "type": "date",
           "name": "createTime",

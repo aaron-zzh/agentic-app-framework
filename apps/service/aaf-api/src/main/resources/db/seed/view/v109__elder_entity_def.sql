@@ -175,7 +175,7 @@ VALUES (
         {"type":"relationship","name":"elder","label":"长者","relationTo":"elder.profile.elder","writeKey":"elderId","required":true},
         {"type":"text","name":"medicationName","label":"药品名称","required":true,"maxLength":200,"description":"仅录入人提供的信息，系统不提供用药建议"},
         {"type":"textarea","name":"dosageInstructions","label":"剂量说明","required":true,"maxLength":500,"rows":3},
-        {"type":"json","name":"reminderTimes","label":"每日提醒时间点","required":true,"description":"HH:mm 字符串数组，如 [\"08:00\",\"20:00\"]"},
+        {"type":"json","name":"reminderTimes","label":"每日提醒时间点","valueType":"object","required":true,"description":"HH:mm 字符串数组，如 [\"08:00\",\"20:00\"]"},
         {"type":"date","name":"startDate","label":"生效日期","required":true},
         {"type":"date","name":"endDate","label":"结束日期"},
         {"type":"select","name":"status","label":"状态","required":true,"dictType":"elder_medication_plan_status"},

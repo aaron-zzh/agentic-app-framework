@@ -25,7 +25,7 @@ VALUES (
             {"label":"S3 兼容存储","value":"S3"},
             {"label":"阿里云 OSS","value":"OSS"}
           ]},
-        {"type":"json","name":"config","label":"存储配置","required":true},
+        {"type":"json","name":"config","label":"存储配置","valueType":"string","required":true},
         {"type":"text","name":"credentialRef","label":"凭证引用","readOnly":true},
         {"type":"checkbox","name":"credentialConfigured","label":"凭证已配置","readOnly":true},
         {"type":"checkbox","name":"master","label":"主配置","readOnly":true},
