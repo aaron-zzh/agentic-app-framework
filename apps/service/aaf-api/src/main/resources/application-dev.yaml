@@ -38,6 +38,7 @@ logging:
     com.xuejiai.aaf.module.system: DEBUG
     com.xuejiai.aaf.module.channel: DEBUG
     com.xuejiai.aaf.config.GlobalExceptionHandler: DEBUG # 403 输出抛出位置
+    com.xuejiai.aaf.framework.crud.enforcement.CrudEnforcementService: DEBUG # 403 输出逐层拒绝原因
     org.springframework.web.context.request.async: WARN
     org.springframework.context.support.PostProcessorRegistrationDelegate: ERROR
 

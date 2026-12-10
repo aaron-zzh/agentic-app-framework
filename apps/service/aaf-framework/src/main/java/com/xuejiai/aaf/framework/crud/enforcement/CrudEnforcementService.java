@@ -391,8 +391,30 @@ public final class CrudEnforcementService {
         if (decision != null && decision.challengeId() != null) {
             throw new AuthorizationChallengeRequiredException(decision.challengeId());
         }
+        if (DENY_LOG.isDebugEnabled()) {
+            // 排查用：逐层列出拒绝原因（decision 为 null 表示授权服务异常或续权不确定）
+            DENY_LOG.debug(
+                    "CRUD 授权未通过: orgId={}, workspaceId={}, layers={}",
+                    OrgContext.getCurrentOrgId(),
+                    OrgContext.getCurrentWorkspaceId(),
+                    decision == null
+                            ? "decision=null"
+                            : decision.layerDecisions().stream()
+                                    .map(
+                                            layer ->
+                                                    layer.layer()
+                                                            + "="
+                                                            + layer.effect()
+                                                            + "("
+                                                            + layer.reason()
+                                                            + ")")
+                                    .toList());
+        }
         throw exception(GlobalErrorCode.FORBIDDEN);
     }
+
+    private static final org.slf4j.Logger DENY_LOG =
+            org.slf4j.LoggerFactory.getLogger(CrudEnforcementService.class);
 
     private CrudDataAuthorizationConstraint requireCrudDataConstraint(
             AuthorizationDecision decision, String resourceKey) {
