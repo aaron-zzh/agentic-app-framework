@@ -82,7 +82,7 @@ AgentScope 工具事件到 `ExecutionEvent` 的产出规则（AAF-130 执行事�
 | 工具结果文本增量 | 不产出 `TOOL_RESULT_DELTA`，只在映射期缓冲失败预览 | ✅ 已实现 · `AgentScopeEventMapper` |
 | 逐事件日志 | 降为 TRACE，名为"[执行事件·已发布]"；日常排查以 `ExecutionTraceRecorder` 汇总为准 | ✅ 已实现 · `AssistantApplicationService.java:315-330` |
 
-落库与序号语义未变：`MESSAGE_DELTA`、`REASONING_DELTA` 仍是唯一不落库的类型；"仅实时"判定收敛（S4）、生命周期事件改仅实时（S6）、不落库事件的 sequence 规则（S7）均为 🎯 目标态，当前不得声称已执行。枚举值与公开类型名未删除。
+"仅实时"判定已收敛到 `LiveOnlyExecutionEvents`（S4），由 `JpaExecutionEventStoreAdapter` 统一跳过：`MESSAGE_DELTA`、`REASONING_DELTA` 与 `content.draft.upsert` 正文预览参数事件不落库。生命周期事件改仅实时（S6）、不落库事件的 sequence 规则（S7）均为 🎯 目标态，当前不得声称已执行。枚举值与公开类型名未删除。
 
 ## 任务专属审计节点
 

@@ -459,46 +459,10 @@ public final class AssistantApplicationService implements AssistantCommandPort {
                 fixedIntent);
     }
 
+    /** 助理编排只为 ASSISTANT 事件写库（AGENT 事件已在 Harness 写过）；仅实时事件由事件存储统一跳过。 */
     static boolean shouldPersistEvent(ExecutionEvent event) {
         return event.type() != ExecutionEventType.EXECUTION_PROMOTED
-                && event.ownerType() == OwnerType.ASSISTANT
-                && !isLiveOnlyContentDraftPreview(event);
-    }
-
-    private static boolean isLiveOnlyContentDraftPreview(ExecutionEvent event) {
-        var values = event.payload().values();
-        if (!"content.draft.upsert".equals(values.get("toolName"))
-                || !"CONTENT_DRAFT".equals(values.get("previewKind"))) {
-            return false;
-        }
-        return switch (event.type()) {
-            case TOOL_CALL_ARGS_DELTA ->
-                    isOnlyPreviewPayload(
-                                    values,
-                                    Set.of(
-                                            "replyId",
-                                            "toolCallId",
-                                            "toolName",
-                                            "previewKind",
-                                            "contentDelta"))
-                            && values.get("contentDelta") instanceof String;
-            case TOOL_CALL_ARGS_COMPLETED ->
-                    isOnlyPreviewPayload(
-                                    values,
-                                    Set.of(
-                                            "replyId",
-                                            "toolCallId",
-                                            "toolName",
-                                            "previewKind",
-                                            "contentPreviewCompleted"))
-                            && Boolean.TRUE.equals(values.get("contentPreviewCompleted"));
-            default -> false;
-        };
-    }
-
-    private static boolean isOnlyPreviewPayload(
-            Map<String, Object> values, Set<String> allowedKeys) {
-        return !values.isEmpty() && allowedKeys.containsAll(values.keySet());
+                && event.ownerType() == OwnerType.ASSISTANT;
     }
 
     private Flux<ExecutionEvent> executeNode(
