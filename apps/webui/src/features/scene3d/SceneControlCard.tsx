@@ -130,14 +130,7 @@ function CommandCard({ toolCallId, result, isError }: SceneControlCardProps) {
   useEffect(() => {
     if (!command) return
     const outcome = useSceneStore.getState().applyCommand(toolCallId, command)
-    if (outcome === "not-mounted") {
-      setSkipped(true)
-      console.warn("[scene_control] 场景未加载或不是当前资产，指令未执行", {
-        toolCallId,
-        commandAssetId: command.assetId,
-        mountedAssetId: useSceneStore.getState().mountedAssetId
-      })
-    }
+    if (outcome === "not-mounted") setSkipped(true)
   }, [toolCallId, command])
 
   const status = !hasResult
@@ -152,12 +145,6 @@ function CommandCard({ toolCallId, result, isError }: SceneControlCardProps) {
   // 未执行时展示原因：工具报错显示错误信息，否则为结果格式无法识别
   const failureReason =
     hasResult && !command ? (isError ? describeResult(result) : "工具结果格式无法识别") : null
-
-  useEffect(() => {
-    if (hasResult && !command) {
-      console.warn("[scene_control] 指令未执行", { toolCallId, isError, result })
-    }
-  }, [hasResult, command, toolCallId, isError, result])
 
   return (
     <CardShell
