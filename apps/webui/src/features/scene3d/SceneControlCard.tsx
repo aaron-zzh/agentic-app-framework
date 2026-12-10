@@ -44,6 +44,24 @@ function readAction(args: unknown): string | null {
   return typeof action === "string" ? action : null
 }
 
+/**
+ * 结果是否为只读查询：执行成功且不带 clientCommand。
+ * 助理事件流不下发工具参数，只能据结果识别 DESCRIBE；带 clientCommand 或失败的结果仍走指令卡片。
+ */
+function isReadOnlyResult(result: unknown): boolean {
+  let value: unknown = result
+  if (typeof result === "string") {
+    try {
+      value = JSON.parse(result)
+    } catch {
+      return false
+    }
+  }
+  if (typeof value !== "object" || value === null) return false
+  const record = value as { resultState?: unknown; clientCommand?: unknown }
+  return record.resultState === "SUCCESS" && record.clientCommand === undefined
+}
+
 /** 指令的参数摘要，用于卡片副标题。 */
 function describeCommand(command: SceneCommand): string {
   switch (command.action) {
@@ -157,7 +175,7 @@ function CommandCard({ toolCallId, result, isError }: SceneControlCardProps) {
 }
 
 export function SceneControlCard({ toolCallId, args, result, isError }: SceneControlCardProps) {
-  if (readAction(args) === DESCRIBE_ACTION) {
+  if (readAction(args) === DESCRIBE_ACTION || (!isError && isReadOnlyResult(result))) {
     return <DescribeCard result={result} isError={isError} />
   }
   return <CommandCard toolCallId={toolCallId} result={result} isError={isError} />
