@@ -13,13 +13,16 @@ import com.xuejiai.aaf.framework.intelligent.agent.port.ToolInvocationPort.ToolI
 import com.xuejiai.aaf.framework.intelligent.agent.port.ToolInvocationPort.ToolInvocationResult;
 import com.xuejiai.aaf.framework.intelligent.assistant.application.BuiltinControlToolProfile;
 import com.xuejiai.aaf.module.ai.aigc.realtime.service.RealtimeKnowledgeSearchService;
+import com.xuejiai.aaf.module.ai.aigc.realtime.service.RealtimeKnowledgeSearchService.SearchCommunity;
 import com.xuejiai.aaf.module.ai.aigc.realtime.service.RealtimeKnowledgeSearchService.SearchResponse;
 import com.xuejiai.aaf.module.ai.aigc.realtime.service.RealtimeKnowledgeSearchService.SearchScope;
 
+import lombok.extern.slf4j.Slf4j;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 /** 文字对话的角色知识库按需检索工具：检索范围只取 InvocationContext 中服务端冻结的知识库，不接受模型指定知识库或文档。 */
+@Slf4j
 @Component
 public final class KnowledgeSearchToolHandler implements ContextAwareToolHandler {
 
@@ -112,6 +115,14 @@ public final class KnowledgeSearchToolHandler implements ContextAwareToolHandler
                         "assistant-knowledge-search",
                         requireQuery(arguments.get("query")),
                         optionalTopK(arguments.get("topK")));
+        if (log.isDebugEnabled()) {
+            // 排查用：确认社区检索（LOCAL/DRIFT）是否附加了社区摘要
+            log.debug(
+                    "[knowledge_search] results={}, communities={}, degraded={}",
+                    response.results().size(),
+                    response.communities().stream().map(SearchCommunity::title).toList(),
+                    response.degradedChannels());
+        }
         if (response.results().isEmpty() && response.communities().isEmpty()) {
             return result(
                     new SearchResponse(
