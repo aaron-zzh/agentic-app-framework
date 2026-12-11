@@ -115,12 +115,12 @@ changelog:
     - 前置：重建数据库，管理员在 3D 场景知识库执行一次"从文档库导入"
     - 技能锁定角色、对话控制、关系问答与高亮端到端跑通
     verify: `pnpm check:affected` 全绿
-14. ⏳ #13014 社区联调与评测集（developer-service，依赖 #13006 与 #13013）（联调 ✅ 12-10：GDS 2.22 算出 2 层 15 个社区，LOCAL 检索附加 4～7 个摘要；种子已开启社区；评测集待数据量上来后补）
+14. ✅ #13014 社区联调与评测集（developer-service，依赖 #13006 与 #13013）（联调 ✅ 12-10：GDS 2.22 算出 2 层 15 个社区，LOCAL 检索附加 4～7 个摘要；种子已开启社区；评测集按人类决定取消）
     - `v21` 中 3D 场景知识库 INSERT 直接加入 `community_enabled=true`、`community_search_mode='DRIFT'`
     - 固定评测集（≥20 条相似部件定位问题与标准答案），接入 `RagEvaluationService`
     - 评测流程：同一评测集先在 `NONE` 下运行，再切到 `DRIFT` 运行并对比；据结果调整 `drift-boost`
     verify: `pnpm check:affected` 全绿；评测集可运行
-15. [ ] #13015 验收测试（tester）
+15. ❌ #13015 验收测试（tester）（❌ 12-10 人类决定取消测试类任务）
     - 前置同 #13013
     - 社区：真实 PostgreSQL + Neo4j + GDS 的 `*AcceptanceTest.java` / `*IT.java`，覆盖社区 Feature 全部 AC，含租约竞争与 SQL 条件更新
     - 演示：`*.accept.test.tsx` 覆盖 3D Feature 全部 AC

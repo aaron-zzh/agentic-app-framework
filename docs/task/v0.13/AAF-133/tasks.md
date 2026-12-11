@@ -124,7 +124,7 @@ changelog:
     - 【父子】字段 `parent`（自引用 relationship、`writeKey=parentId`、`excludeSelf`）、`mountNode`、只读 `parentName`、`mountNodeValid`；列表"父模型"列、`filterableFields` 含 `parentId`、快速筛选"完整模型"（`parentId isNull`）
     verify: 种子可加载、动作端点与权限一致；默认预选 3D 场景知识库；`parseStatus` 字典只含 PARSED/FAILED；【父子】父模型字段与筛选配置字段名与后端 VO、筛选 schema 一致
 
-12. [ ] #13314 资产派生入库单测（developer-service，依赖 #13306、#13318）
+12. ❌ #13314 资产派生入库单测（developer-service，依赖 #13306、#13318）（❌ 12-10 人类决定取消测试类任务）
     - 补 `RobotExpressive.glb` 测试样本（aaf-framework 与 aaf-api 测试资源）
     - 管道层：派生导入结果经 `processImported` 写入确定性事实、事实证据带 assetId
     - 核实 Neo4j 投影是否携带证据 `attributes`，结论写 dev-log（D7；不携带不阻塞本故事）
@@ -160,7 +160,7 @@ changelog:
     - 【父子】上传父模型样本 P 与 RobotExpressive，设 RobotExpressive 父模型为 P 并填挂载节点，两者同步到同一知识库：列表"父模型"列与筛选、P 预览子模型列表切换、P 派生文档"组成"一节、图谱 P 包含 RobotExpressive 并可到达 RobotExpressive/Hand.L、改挂与删除子模型后 P 重新入库、删除有子模型的 P 被拒
     verify: `pnpm check:affected` 全绿；冒烟记录写入 dev-log
 
-17. [ ] #13316 验收测试（tester，承接 AAF-131 #13111，依赖 product 完成文本微调）
+17. ❌ #13316 验收测试（tester，承接 AAF-131 #13111，依赖 product 完成文本微调）（❌ 12-10 人类决定取消测试类任务）
     - `*AcceptanceTest.java` 覆盖 AC-01～AC-05、AC-07～AC-15、AC-11a、AC-19～AC-21（AC-08、AC-14 回指在 `ai_knowledge_fact_evidence.attributes` 验证）；`*.accept.test.tsx` 覆盖 AC-06、AC-16～AC-18、AC-22；AC-23 人工冒烟
     - 【父子】准备父模型样本 P（内嵌资源 glTF，含 `RobotMount` 网格节点，见 design「测试与守护」）；`*AcceptanceTest.java` 覆盖 AC-24～AC-27、AC-29～AC-32，含两请求并发互设父模型只有一个成功、复合外键拒绝跨工作区写入；`*.accept.test.tsx` 覆盖 AC-24 前端部分与 AC-28
     - 产出 `test-report.md`（AC 覆盖矩阵）

@@ -79,7 +79,7 @@ changelog:
    - `EntityExtractionService.prepareDeterministic` 复用现有校验与证据定位，按块分批调用（每批不超过 `MAX_FACTS_PER_CHUNK`）；结构化文档全部分块不调 LLM；按证据句定位分块，多命中取第一个
    - 完整性校验：`persist` 返回的被接受数不等于产出数即失败；`persist` 抛错判失败
    verify: 单测覆盖不调 LLM、证据定位、分批、完整性失败不发布、`ensure` 冲突失败；只追加 `importerVersion` 时文本文档 fingerprint 不变；管道层调用两次 `process`，第二次 `beginRun` 返回已发布 run 且不调用 `persist`
-8. [ ] #13108 确定性实体验收单测（developer-service，消歧分支由 AAF-122 #12222 实现）
+8. ❌ #13108 确定性实体验收单测（developer-service，消歧分支由 AAF-122 #12222 实现）（❌ 12-10 人类决定取消测试类任务）
    verify: 单测覆盖同名骨骼与网格不合并、跨模型同名不合并、`Hand.L` 与 `Hand.R` 不合并、重复入库复用实体
 9. ✅ #13109 资产概要（developer-service + developer-webui）
    - v20 `ai_knowledge_document.asset_profile`；在 `TrustedKnowledgeStore.publish` 事务内写入（经 `RunContext` 或参数），含代际复用路径
