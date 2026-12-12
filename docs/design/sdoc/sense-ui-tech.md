@@ -3,10 +3,13 @@ level: Practice
 layer: Model
 purpose: Sense-UI 技术方案——前端包 @aaf/sense-ui 的结构与子路径、文档模型与指令引擎、组件与视图注册、时间线、画板宿主组件与宿主注入、迁入代码、webui 职责与路由、后端 sdoc.ui
 status: draft
-version: 0.8.3
+version: 0.10.1
 date: 2026-12-12
 author: AI/architect
 changelog:
+  - 2026-12-12 | v0.10.1 DocMeta 增 apps；指令补 app.attach / app.detach 宏
+  - 2026-12-12 | v0.10.0 撤销剪辑视图类型与 track / clip 指令及 timeline 子路径；分页视图补 tracks（视图级轨道）与页内节点 media 参数；layer.add 支持视图级；插件指令为宏
+  - 2026-12-12 | v0.9.0 新增剪辑视图类型草案（ClipView、Track、Clip）与 track.* / clip.* 指令；子路径补 @aaf/sense-ui/timeline（按需加载）
   - 2026-12-12 | v0.8.3 组件与视图注册补「按需加载」：渲染器与插件按文档用到的种类动态导入、预加载与降级
   - 2026-12-12 | v0.8.2 视角补 aggregate 与 degree；视图种类补 voice（语音）
   - 2026-12-12 | v0.8.1 ID 规则：页、图层、页内节点、锚点、关系也统一为 UUIDv7；webui 增加短码入口 /d/[code]
@@ -124,7 +127,7 @@ export interface Doc {
   views: DocView[]                 // 1..8，首个为默认
 }
 export type DocKind = "document" | "template" | "space" | "knowledge" | "annotation" | "widget" | "plugin" | "type" // 引擎注册表中的内置种类，见领域模型「文档种类」；用户自定义经类型的 baseKind
-export interface DocMeta { title: string; purpose?: string; locale?: string; theme: Theme; template?: DocRef; rules?: DocRule[]; plugins?: string[] /* 启用的插件文档 uid */
+export interface DocMeta { title: string; purpose?: string; locale?: string; theme: Theme; template?: DocRef; rules?: DocRule[]; plugins?: string[] /* 启用的插件文档 uid */; apps?: DocRef[] /* 挂载的应用（智能模板） */
   spacetime?: Spacetime            // 文档整体的内在时空
   space?: SpaceFrame               // 仅 kind=space：坐标系
 }
@@ -173,7 +176,10 @@ export interface ViewLens {
 }
 export interface FieldFilter { field: string; op: "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "in" | "contains"; value: unknown } // field 为字段 id、属性或维度
 export interface ProjectedView extends ViewBase { kind: string /* outline、table、board… */ } // 不存布局
-export interface PagedView extends ViewBase { kind: "paged"; design: { width: number; height: number }; pages: Page[] /* 1..100 */ }
+export interface PagedView extends ViewBase {
+  kind: "paged"; design: { width: number; height: number }; pages: Page[] /* 1..100 */
+  tracks?: Layer[]                     // 视图级轨道：横跨全部页面，节点时间为全片时间（背景音乐、全片字幕）
+}
 export interface Page {
   id: string; source?: string; background: Background
   duration: { mode: "narration" } | { mode: "media" } | { mode: "manual"; ms: number }
@@ -186,6 +192,11 @@ export interface PageNode {
   timing?: { start: TimeRef; end?: TimeRef }
   motion?: { enter?: MotionRef; emphasis?: MotionRef; exit?: MotionRef }
   actions?: TimedAction[]; locked?: boolean; hidden?: boolean; children?: PageNode[] // 仅 group，深度 ≤ 2
+  media?: {                            // 媒体类节点（视频、音频、数字人）
+    in?: number; out?: number; speed?: number; volume?: number
+    keyframes?: { at: TimeRef; set: Record<string, number | string> }[]
+    effects?: { preset: string; params?: Record<string, number | string> }[] // 来自效果包插件
+  }
 }
 export interface Space3dView extends ViewBase {
   kind: "space3d"; scene: string; camera?: { position: Vec3; target: Vec3 }
@@ -195,6 +206,7 @@ export interface Space3dView extends ViewBase {
 export type TimeRef = number | { cue: string; edge?: "start" | "end"; offsetMs?: number }
 export interface TimedAction { id: string; at: TimeRef; action: string; params?: Record<string, unknown> }
 export interface MotionRef { preset: string; params?: Record<string, number | string>; start: TimeRef; durationMs: number }
+
 ```
 
 schema 只开放已实现的视图种类与语义组件；读到未实现的视图（如 space3d）或组件（如 viewport）按「未知视图 / 未知组件」降级，不报错。
@@ -222,7 +234,7 @@ export type DocCommand =
   | { op: "page.add"; viewId: string; page: Page; index?: number } | { op: "page.remove"; viewId: string; pageId: string }
   | { op: "page.move"; viewId: string; pageId: string; index: number }
   | { op: "page.update"; viewId: string; pageId: string; set: Partial<Pick<Page, "source" | "background" | "duration" | "narration" | "transition">> }
-  | { op: "layer.add"; pageId: string; layer: Layer; index?: number } | { op: "layer.remove"; layerId: string }
+  | { op: "layer.add"; pageId?: string; viewId?: string; layer: Layer; index?: number } | { op: "layer.remove"; layerId: string } // pageId 与 viewId 二选一；viewId 为视图级轨道
   | { op: "layer.update"; layerId: string; set: Partial<Pick<Layer, "name" | "locked" | "hidden">> }
   | { op: "node.add"; layerId: string; node: PageNode; index?: number; parentId?: string } | { op: "node.remove"; nodeId: string }
   | { op: "node.move"; nodeId: string; layerId: string; index: number; parentId?: string | null }
@@ -238,6 +250,8 @@ export type DocCommand =
   | { op: "action.remove"; target: string; actionId: string }
   // 文档
   | { op: "meta.update"; set: Partial<Omit<DocMeta, "template">> }
+  | { op: "app.attach"; app: DocRef; addViews?: boolean }   // 宏：展开为 meta.update + view.add
+  | { op: "app.detach"; app: string; keepViews?: boolean }  // 宏：展开为 meta.update + 可选 view.remove
   | { op: "template.apply"; template: DocRef; instanceId: string; parent: string; index?: number
       fills: Record<string, { data?: Record<string, unknown>; motion?: string; widget?: string }>; views?: string[]; addViews?: boolean }
 
@@ -302,6 +316,8 @@ export interface ViewKindDescriptor<V extends DocView = DocView> {
 ```
 
 描述与渲染器分开注册：`registerWidget(descriptor)` 在 core，`registerRenderer(type, viewKind, Component)` 在 react / space3d。目录生成脚本从 core 注册表导出 `catalog/*.json`，供后端 sdoc.ui 读取。
+
+插件指令是宏：插件声明的指令在 `core` 中展开为原子指令后执行（与 `template.apply` 同），撤销栈记录展开结果；剪辑插件的多轨时间线界面放 `editor`，随插件启用按需加载。
 
 按需加载：组件描述与视图种类描述体积小，随 core 同步注册；渲染器与插件按种类动态导入（`registerRenderer(type, viewKind, () => import(...))`）。`DocSurface` 打开文档时先扫描用到的视图种类、页内节点的组件类型与 `meta.plugins`，预加载对应渲染器与插件，未用到的不加载；逐帧渲染页把这一步计入就绪占用，加载完成前不截帧。加载失败按未知组件或未知视图降级。
 

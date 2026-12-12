@@ -3,10 +3,12 @@ level: Practice
 layer: Model
 purpose: 文档引擎后端技术方案——engine.document 类结构、统一节点树存储（PostgreSQL 表、动态字段、Neo4j 图模型）、版本保存、校验库，以及智能文档 sdoc.doc 的 GraphQL 接口、视频生成任务、分享与助理工具
 status: draft
-version: 0.9.0
+version: 0.9.2
 date: 2026-12-12
 author: AI/architect
 changelog:
+  - 2026-12-12 | v0.9.2 剪辑改为插件：撤销 track / clip 节点，改为视图级 layer 与媒体参数；「剪辑视图的导出」改为「素材页的直接合成」
+  - 2026-12-12 | v0.9.1 视图明细补剪辑视图的 track / clip 节点；视频生成补剪辑视图的直接合成路径（ffmpeg 滤镜图、阿里云 IMS）
   - 2026-12-12 | v0.9.0 新增「标识」：两套 ID 的适用表、UUIDv7 理由与生成、文档短码；视图明细拆为 page / layer / placement / anchor 节点并以 binds 关系绑定单元；sdoc_link、提案、视频生成、导入表增加 uid
   - 2026-12-12 | v0.8.0 kind 去掉 CHECK 改由种类注册表校验；ltree 不可用时的物化路径退路；对外一律 uid；类型 baseKind / extends 继承；新增 sdoc_import 表
   - 2026-12-12 | v0.7.1 5+1 改为哈希树底层分段（segment 修订，每修订至多 5 个子修订），删除包含 ≤ 5 校验
@@ -282,7 +284,7 @@ CREATE TABLE sdoc_version (            -- 不可变
 - 同一节点内容未变（哈希相同）时复用上一修订，不写新行。
 - 5+1 分段：节点的有序子项超过 5 个时，`DocTreeDiffer` 把它们按顺序切成 5 叉树，中间层是 `kind = 'segment'` 的分段修订（无对应节点，哈希仅覆盖其子修订）。按顺序切分保证插入或删除一个子项只影响一条分段路径；分段对 `sdoc_node`、`sdoc_link`、Neo4j 与前端不可见，拼装文档时展开。
 - 文档根节点与 `type`、`widget` 等种类的文档共用同一张表；仅文档根填写的列对内部节点为空。
-- 视图明细也是节点：视图节点（`view`，视角与视图级参数）下挂 `page`（背景、时长、配音引用、转场）、`layer`（名称、锁定、隐藏）、`placement`（组件、frame、样式、出现消失时间、动效、定时动作、组件参数，组合子项挂在父 placement 下）；三维视图的锚点为 `anchor`。顺序用 `sort_key`，超过 5 项由哈希树分段。placement 绑定内容单元用 `binds` 关系（起点 placement，终点单元），删除单元时据此级联；自动投影视图没有明细。这样改动一个页内节点只写该行及其路径上的修订，「某单元出现在哪些页」直接查关系索引。
+- 视图明细也是节点：视图节点（`view`，视角与视图级参数）下挂 `page`（背景、时长、配音引用、转场）、`layer`（名称、锁定、隐藏）、`placement`（组件、frame、样式、出现消失时间、动效、定时动作、组件参数，组合子项挂在父 placement 下）；三维视图的锚点为 `anchor`。分页视图的视图级轨道是直接挂在视图下的 `layer`（背景音乐、全片字幕）；媒体类 placement 的 `props` 另含入点出点、调速、音量、关键帧与效果引用。顺序用 `sort_key`，超过 5 项由哈希树分段。placement 绑定内容单元用 `binds` 关系（起点 placement，终点单元），删除单元时据此级联；自动投影视图没有明细。这样改动一个页内节点只写该行及其路径上的修订，「某单元出现在哪些页」直接查关系索引。
 - 读取某个版本：从 `root_rev_id` 出发，以递归 CTE 沿 `children` 取出全部修订，再由 `DocAssembler` 拼成文档 JSON。拼装结果按 `(docId, versionId)` 缓存（Redis 或对象存储），缓存是派生数据。读取当前版本直接按 `root_id` 范围扫描节点表。
 
 ### 关系
@@ -727,6 +729,15 @@ DocVideoExportTaskHandler
 - 重试：`retry` 新建一条 `retry_of_export_id` 指向原记录的任务，原记录不改。
 - `TaskHandler` 只在 `aaf.sdoc.export.enabled=true` 的节点注册；Redis Stream 能否按任务类型选择性消费需 developer 核实，不支持时先单节点承担。每节点并发 1。
 - 运行镜像：启用导出的节点需要 Playwright Chromium 与系统依赖、ffmpeg；作为单独镜像变体（或同镜像加 profile）构建，不进默认镜像。
+
+#### 素材页的直接合成
+
+启用剪辑插件、以素材为主的分页视图，导出除了逐帧截图外，可选按节点时间线直接合成：
+
+- ffmpeg 滤镜图：由图层（轨道）与媒体节点生成 `trim`、`setpts`、`overlay`、`xfade`、`amix` 组成的滤镜图，不经浏览器，速度快。
+- 阿里云智能媒体服务（IMS）剪辑合成：把图层与媒体节点转换为 IMS Timeline 提交云端合成，适合长视频与批量生成。
+
+按页选择路径：含 DOM 动画组件（文字动效、版式组件）的页走逐帧截图，只有媒体节点的页可直接合成；结果都写入同一张视频生成任务表。
 
 #### 路径选择
 
