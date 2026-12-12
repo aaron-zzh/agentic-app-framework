@@ -127,10 +127,24 @@ function LoginContent() {
     notify.info("您未同意必要条款，已取消本次登录")
   }, [])
 
+  /**
+   * 登录后跳转：先走客户端路由；若 3 秒后仍停在登录页（目标页 RSC 请求挂起或被拦截），
+   * 改用整页跳转兜底，避免卡在"登录成功"卡片且"立即跳转"无效。
+   */
+  const navigateAfterLogin = useCallback(() => {
+    router.push(redirectTo)
+    window.setTimeout(() => {
+      const isInternalPath = redirectTo.startsWith("/") && !redirectTo.startsWith("//")
+      if (isInternalPath && window.location.pathname.startsWith("/login")) {
+        window.location.assign(redirectTo)
+      }
+    }, 3000)
+  }, [router, redirectTo])
+
   const handleOverlayDone = useCallback(async () => {
     const pending = pendingAuthRef.current
     if (!pending) {
-      router.push(redirectTo)
+      navigateAfterLogin()
       return
     }
     pendingAuthRef.current = null
@@ -142,8 +156,8 @@ function LoginContent() {
     } catch {
       // 拉取组织列表失败不阻塞登录流程，后续页面可自行重试
     }
-    router.push(redirectTo)
-  }, [router, redirectTo, setTokens, setUser, ensureOrgContext])
+    navigateAfterLogin()
+  }, [navigateAfterLogin, setTokens, setUser, ensureOrgContext])
 
   // 验证码通过后，根据当前 tab 分发到对应面板
   const captcha = useEsaCaptcha({
