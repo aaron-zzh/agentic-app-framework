@@ -42,8 +42,10 @@ class CatalogBlueprintSeedSnapshotTest {
 
     private static final Pattern JSONB_LITERAL =
             Pattern.compile("'(\\{.*?\\})'::jsonb", Pattern.DOTALL);
-    private static final Pattern SKELETON_ROW =
-            Pattern.compile("\\('([a-z0-9-]+)','[^']*','([a-z_]+)','([a-z_]+)'");
+    private static final String BLUEPRINT_INSERT = "INSERT INTO aigc_project_blueprint";
+    private static final Pattern BLUEPRINT_ROW =
+            Pattern.compile(
+                    "VALUES\\s*\\('([a-z0-9-]+)',\\s*'[^']*',\\s*'([a-z_]+)',\\s*'[^']*',\\s*'([a-z_]+)'");
 
     private final BlueprintSnapshotValidator validator = new BlueprintSnapshotValidator();
 
@@ -73,7 +75,7 @@ class CatalogBlueprintSeedSnapshotTest {
     }
 
     @Test
-    @DisplayName("Given v17 九个与 v24 两个目录蓝图 When 解析并校验快照 Then 全部通过")
+    @DisplayName("Given v18 全部十个目录蓝图 When 解析并校验快照 Then 全部通过")
     void should_validate_all_catalog_seed_blueprints() throws IOException {
         // 准备参数
         var blueprints = seedBlueprints();
@@ -87,7 +89,6 @@ class CatalogBlueprintSeedSnapshotTest {
                         "store-standard",
                         "social-standard",
                         "personal-ip-standard",
-                        "narrative-series-short-drama",
                         "ai-blog-standard",
                         "service-promo-carousel",
                         "digital-human-asset-generation",
@@ -127,7 +128,7 @@ class CatalogBlueprintSeedSnapshotTest {
     }
 
     @Test
-    @DisplayName("Given 7 个通用模板 When 编译初始化字段 Then 交付要求为风格下拉且关闭 AI 补全，博客不加风格")
+    @DisplayName("Given 6 个营销模板 When 编译初始化字段 Then 交付要求为风格下拉且关闭 AI 补全，博客不加风格")
     void should_declare_style_select_for_generic_templates() throws IOException {
         // 准备参数
         var compiler = new AigcCatalogBlueprintCompiler();
@@ -141,8 +142,7 @@ class CatalogBlueprintSeedSnapshotTest {
                         "brand-visual-standard",
                         "store-standard",
                         "social-standard",
-                        "personal-ip-standard",
-                        "narrative-series-short-drama")) {
+                        "personal-ip-standard")) {
             var field = deliveryRequirements(compiler, blueprints.get(code));
             assertThat(field.aiAssist()).as(code).isFalse();
             assertThat(field.validation().get("selects"))
@@ -311,27 +311,18 @@ class CatalogBlueprintSeedSnapshotTest {
                 .normalize(payload);
     }
 
+    /** 按 v18 中每条蓝图 INSERT 解析，元数据取自该行 VALUES 的 code / project_type_code / production_mode。 */
     private Map<String, AigcProjectBlueprint> seedBlueprints() throws IOException {
         var result = new java.util.LinkedHashMap<String, AigcProjectBlueprint>();
-        var v17 = seed("db/seed/v17__aigc_content_studio_seed.sql");
-        var v17Specs = blueprintSpecs(v17);
-        // 第一组是 7 个通用骨架共用的 JSON，元数据取自 FROM (VALUES …)
-        var skeletonValues = v17.substring(v17.indexOf("FROM (VALUES"));
-        skeletonValues = skeletonValues.substring(0, skeletonValues.indexOf(") AS seed("));
-        var rows = SKELETON_ROW.matcher(skeletonValues);
-        while (rows.find()) {
-            result.put(rows.group(1), blueprint(rows.group(2), rows.group(3), v17Specs.getFirst()));
+        var statements = seed("db/seed/v18__aigc_blueprint_seed.sql").split(BLUEPRINT_INSERT);
+        for (var index = 1; index < statements.length; index++) {
+            var statement = statements[index];
+            var row = BLUEPRINT_ROW.matcher(statement);
+            assertThat(row.find()).as("蓝图 INSERT 缺少 VALUES 元数据").isTrue();
+            var specs = blueprintSpecs(statement);
+            assertThat(specs).as(row.group(1)).hasSize(1);
+            result.put(row.group(1), blueprint(row.group(2), row.group(3), specs.getFirst()));
         }
-        result.put("ai-blog-standard", blueprint("blog_content", "standard", v17Specs.get(1)));
-        result.put(
-                "service-promo-carousel", blueprint("service_promo", "standard", v17Specs.get(2)));
-        var v24Specs = blueprintSpecs(seed("db/seed/v24__digital_human_seed.sql"));
-        result.put(
-                "digital-human-asset-generation",
-                blueprint("digital_human_asset", "standard", v24Specs.get(0)));
-        result.put(
-                "digital-human-marketing-video",
-                blueprint("digital_human_video", "standard", v24Specs.get(1)));
         return result;
     }
 
