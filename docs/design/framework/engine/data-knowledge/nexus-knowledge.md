@@ -328,4 +328,4 @@ payerUserId = document.uploaderId != null
 - [NexusKB 技术设计](nexus-knowledge-tech.md)
 - [Cognition 认知层设计](../../intelligent/bak/cognition/cognition.md)
 - [AtomMemory 原子记忆引擎](atom-memory.md)
-- [文档引擎](../content/document-engine.md)
+- [文档引擎](../../../sdoc/document-engine.md)

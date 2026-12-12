@@ -1,14 +1,15 @@
----
+﻿---
 level: Practice
 layer: Model
 purpose: 定义 AAF 不可违背的架构约束，作为代码实现和 AI 生成的硬性边界
 status: published
-version: 1.3.0
-date: 2026-12-09
+version: 1.3.1
+date: 2026-12-12
 author: AaronZZH
 changelog:
+  - 2026-12-12 | v1.3.1 v700-v799 号段说明：文档引擎表与 sdoc 业务表统一用 sdoc_ 前缀
   - 2026-12-09 | v1.3.0 登记 asset 与 knowledge、scene3d 的模块边界及对应 ArchUnit 规则
-  - 2026-12-06 | v1.2.0 登记 workbench 模块边界、文档引擎实体归属、v700-v799 号段、文档引擎 ArchUnit 规则与 @aaf/sense-ui 前端包边界
+  - 2026-12-06 | v1.2.0 登记智能文档 sdoc 模块边界、文档引擎实体归属、v700-v799 号段、文档引擎 ArchUnit 规则与 @aaf/sense-ui 前端包边界
 scope:
   includes:
     - 依赖方向约束
@@ -57,7 +58,7 @@ aaf-auto-dev → aaf-framework → aaf-common
 - 所有业务代码必须在 `aaf-api/module/` 下开发
 - 包命名：`com.xuejiai.aaf.module.{name}`
 - 每个业务包独立，不共享数据库表（跨包通过 service 接口或事件通信）
-- 工作台 `module.workbench` 分 `doc`（文档业务）、`ui`（Sense-UI 组件目录与生成，原 `module.ui` 并入后删除）、`dsl`（Magic 指令校验与助理工具）三个子包；其他业务包只能通过 `framework.engine.document` 的 `DocEngine` / `DocConsumerPort` 接口使用文档引擎，禁止访问引擎 repository
+- 智能文档 `module.sdoc`（sdoc = 智能文档，仅用于代码）分 `doc`（文档业务）、`ui`（Sense-UI 组件目录与生成，原 `module.ui` 并入后删除）、`dsl`（Magic 指令校验与助理工具）三个子包；其他业务包只能通过 `framework.engine.document` 的 `DocEngine` / `DocConsumerPort` 接口使用文档引擎，禁止访问引擎 repository
 - 前端共享包 `packages/sense-ui`（`@aaf/sense-ui`）禁止依赖 `apps/*`；`src/core` 与 `src/motion` 禁止导入 react、three
 - 资产模块 `module.asset` 是 3D 模型的真理源，经 `KnowledgeDerivedDocumentApi` 向知识库写派生文档；`module.knowledge` 禁止依赖 `module.asset`
 - `module.ai.scene3d` 只经 `module.asset.api.AssetSceneApi` 读取资产，按当前工作区 + 解析成功授权，不得使用 `runIgnoring` 绕过租户，也不得访问 asset 的 repository
@@ -139,7 +140,7 @@ Flyway 通过 `spring.flyway.locations`（`classpath:db/migration,classpath:db/s
 | v400-v499 | 养老业务模块（elder） | AAF-120；device 的首个场景包；EntityDef 种子用 v100-v199 号段（`view/v109__elder_entity_def.sql`） |
 | v500-v599 | 回忆录模块（memoir） | 老人回忆录平台 P0，需求见 [P0 需求规格](../../prd/memoir/一期需求规格.md)；讲述者档案经服务接口复用 elder 模块，不跨包访问其表；EntityDef 种子用 v100-v199 号段 |
 | v600-v699 | 资产模块（asset） | AAF-133；3D 模型等资产管理，经 `KnowledgeDerivedDocumentApi` 向知识库同步派生文档；EntityDef 种子用 v100-v199 号段（`view/v111__asset_entity_def.sql`） |
-| v700-v799 | 工作台（workbench）与文档引擎 | AAF-134 起；`framework.engine.document` 的引擎表与 `module.workbench` 业务表共用本号段 |
+| v700-v799 | 智能文档（sdoc）与文档引擎 | AAF-134 起；`framework.engine.document` 的引擎表与 `module.sdoc` 业务表统一用 `sdoc_*` 前缀，共用本号段 |
 
 **规则**：
 

@@ -3,10 +3,13 @@ level: Practice
 layer: Model
 purpose: 框架设计目录索引
 status: published
-version: 1.3.0
-date: 2026-08-23
+version: 1.4.1
+date: 2026-12-09
 author: AaronZZH
 changelog:
+  - 2026-12-09 | 文档引擎、Sense-UI 设计迁至 docs/design/sdoc/，索引改为指向新位置
+  - 2026-12-09 | document-engine.md 改为智能文档领域模型唯一入口，索引说明同步——AI/architect
+  - 2026-12-06 | 删除 board/ 目录：通用画板内容并入文档引擎（document）与语义组件引擎（Sense-UI）；索引补 Sense-UI 与技术方案
   - 2026-08-23 | 智能架构重构：智能层统一由 intelligent/Readme.md 入口；补充复杂性封装、人类计算、开发时能力
   - 2026-07-31 | 智能架构收敛为唯一 architecture.md
   - 2026-07-23 | 更新五层智能架构 v2 与开发计划入口
@@ -60,7 +63,8 @@ framework/
 | [physics-spacetime.md](engine/ecosystem/physics-spacetime.md) | PhysicsSpaceTime 物理时空引擎（世界模型 + 语义引力 + 虚拟空间基础） |
 | [auto-dev.md](auto-dev/auto-dev.md)                                 | AI 自动开发引擎 |
 | [dev-capability.md](auto-dev/dev-capability.md)                     | 开发时能力：自开发设计、两类开发对象、业务运行时四层 |
-| [document-engine.md](engine/content/document-engine.md)                   | 文档引擎设计 |
+| [document-engine.md](../sdoc/document-engine.md)                   | 文档引擎（内容层 + 视图层、DocRef、模板即文档、指令与提案、版本）；已迁至 [智能文档](../sdoc/Readme.md)，领域模型见 [domain-model.md](../sdoc/domain-model.md)，技术方案 [document-tech.md](../sdoc/document-tech.md) |
+| [sense-ui.md](../sdoc/sense-ui.md)                         | 语义组件引擎 Sense-UI，已迁至智能文档目录（组件注册与匹配、视图运行时、时间线、动效）；技术方案 [sense-ui-tech.md](../sdoc/sense-ui-tech.md) |
 | [magic-dsl.md](./dsl/magic-dsl.md)                                | DSL 设计（占位） |
 
 ### 安全与权限 `security/`

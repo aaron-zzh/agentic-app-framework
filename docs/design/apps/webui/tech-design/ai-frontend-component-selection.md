@@ -3,9 +3,11 @@ level: Practice
 layer: Product
 purpose: AI 前端组件选型：assistant-ui + AG-UI 协议
 status: draft
-version: 3.0.0
-date: 2026-05-10
+version: 3.1.0
+date: 2026-12-12
 author: AaronZZH
+changelog:
+  - 2026-12-12 | v3.1.0 选型结论补例外：智能文档页对话自建，不使用 assistant-ui
 ---
 
 # AI 前端组件选型
@@ -13,6 +15,8 @@ author: AaronZZH
 ## 一、选型结论
 
 **assistant-ui** 作为 AI 对话层的核心方案，通过 AG-UI 协议对接后端。
+
+例外：智能文档页的对话自建、不使用 assistant-ui，见 [Sense-UI 技术方案 · 智能文档页的对话](../../sdoc/sense-ui-tech.md#智能文档页的对话)；其他页面的 Chatter 仍按本方案实现。
 
 ```text
 ┌─────────────────────────────────────────────────────────┐

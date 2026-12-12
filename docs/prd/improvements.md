@@ -268,3 +268,22 @@ CI workflow 中注释掉 `Build uniapp (mp-weixin)` 步骤，H5 构建正常。
 3. 管理端已可把违规的私有角色下架（`status=disabled`），作为滥用时的处置手段
 
 **优先级**：P2，不阻塞当前迭代
+
+---
+
+## 智能文档（sdoc）与文档引擎的长期收敛项
+
+**发现时间**：2026-12-06，智能文档（AAF-134~139，原名工作台）设计过程中
+
+**现状**：文档引擎 `framework.engine.document` 与 `@aaf/sense-ui` 首期只实现分页、大纲、三维视图，以下既有能力暂不替代，形成并存。
+
+**后续方向（待评估）**：
+
+1. 富文本文档（`module.document` / `doc_document`，19 个后端使用方）收敛为文档引擎的富文本视图，并迁入 `sdoc.doc`
+2. `page-engine` / `page-editor` 由文档的长页面视图替代
+3. entity-engine 的 tldraw `CanvasView` 由无边视图替代，同时消除 tldraw 生产授权问题
+4. `features/agui` 中语义注册表迁入包后，其余生成与分析能力与 `sdoc.ui` 生成合并为一套
+5. `dsl-runtime` 的卡片布局改由 `SenseWidget` 渲染
+6. `module.ui.canvas` WebSocket 并入 `sdoc.ui` 后，与文档引擎 Yjs 协同层合并或删除；`docs/design/sdoc/sense-ui-origin.md` 中的 MVP 清单、路线图与竞品页并入 `docs/design/sdoc/prd.md`
+
+**优先级**：P2，不阻塞当前迭代

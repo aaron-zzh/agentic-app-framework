@@ -24,7 +24,7 @@ scope:
     - 已发布 NexusKB 引擎设计的重复说明
 dependencies:
   - ../../design/framework/engine/data-knowledge/nexus-knowledge.md
-  - ../../design/framework/engine/content/document-engine.md
+  - ../../design/sdoc/document-engine.md
 related:
   - https://github.com/Tencent/WeKnora/blob/main/README_CN.md
 gains:

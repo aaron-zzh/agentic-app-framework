@@ -31,7 +31,7 @@ dependencies:
   - ../knowledge-lifecycle-and-multimodal.md
   - ./collaboration-permission-and-privacy.md
   - ../../../design/framework/engine/data-knowledge/nexus-knowledge.md
-  - ../../../design/framework/engine/content/document-engine.md
+  - ../../../design/sdoc/document-engine.md
 gains:
   - 能判断一项知识能力应由 AAF 自研、复用平台能力或通过 Adapter 接入
   - 能使用固定样本、公式和门槛比较解析候选而不依赖功能宣传

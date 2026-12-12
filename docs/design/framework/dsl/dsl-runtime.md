@@ -3,16 +3,19 @@ level: Practice
 layer: Product
 purpose: AAF 前端 DSL 运行时设计——DSL 解析、渲染、命令面板与指令执行
 status: draft
-version: 1.0.0
-date: 2026-05-13
+version: 1.1.1
+date: 2026-12-09
 author: AaronZZH
+changelog:
+  - 2026-12-09 | v1.1.1 工作台改名智能文档：`module.workbench.dsl` → `module.sdoc.dsl`——AI/architect
+  - 2026-12-06 | v1.1 新增与文档指令的关系：features/dsl-runtime、@aaf/sense-ui/core 指令引擎、module.workbench.dsl 的分工——AI/architect
 ---
 
 # 前端 DSL 运行时（dsl-runtime）
 
 > 前端对 Magic-DSL 的解析、渲染和交互执行能力。作为 `features/dsl-runtime/` 存在，被命令面板、AI 工作流编辑器、审批流、AI 对话等多个业务域消费。
 > 语言设计：[magic-dsl.md](magic-dsl.md) | 后端引擎：[dsl-engine.md](dsl-engine.md)
-> 所属体系：[结构化视图模式](../../apps/webui/interaction-mode-structured-view.md) | 生成式交互模式（待建）
+> 所属体系：[结构化视图模式](../../apps/webui/interaction-mode-structured-view.md) | [生成式交互模式](../../sdoc/interaction.md)
 
 ## 一、定位
 
@@ -198,6 +201,18 @@ features/dsl-runtime/
 | 实体视图配置 | layout DSL → DataTable/Form/Kanban 渲染 |
 | Copilot | 自然语言 → DSL 生成 → 前端渲染/执行 |
 | 生成式交互 | Agent 输出 DSL → 语义组件动态组装 |
+
+### 与文档指令的关系
+
+doc 域中「文档 + 指令」部分不放在 `features/dsl-runtime`，由 Sense-UI 承担（见 [Magic-DSL · JSON 指令形态](magic-dsl.md#json-指令形态)）：
+
+| 能力 | 位置 | 关系 |
+|---|---|---|
+| 文档模型、指令执行、逆指令、模板展开 | `@aaf/sense-ui/core` 指令引擎 | 文档指令唯一执行实现；`features/dsl-runtime` 不另写文档指令执行 |
+| 指令校验、助理工具 `doc_propose` | aaf-api `module.sdoc.dsl` | 后端只校验不执行 |
+| 命令解析器（`/` 指令） | `features/dsl-runtime` | 文本语法定下来后，把 `/doc …` 解析为 `DocCommand` 交给 `@aaf/sense-ui/core`，不新增执行路径 |
+| 布局渲染器（layout DSL → DataTable / Form / Kanban） | `features/dsl-runtime` | 服务结构化视图，与 Sense-UI 视图运行时并存；`layout: 'card'` 的语义组件卡片长期改用 SenseWidget 渲染 |
+| 表达式求值器 | `features/dsl-runtime` | 交互规则 DSL 落地时供 `meta.rules` 复用 |
 
 ## 七、实现路径（v0.1.0 任务对应）
 

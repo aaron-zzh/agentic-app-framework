@@ -3,10 +3,12 @@ level: Practice
 layer: Model
 purpose: Magic-DSL 领域语言总体设计——贯穿开发时与运行时的统一中间表示
 status: draft
-version: 2.0.0
-date: 2026-05-13
+version: 2.1.1
+date: 2026-12-09
 author: AaronZZH
 changelog:
+  - 2026-12-09 | v2.1.1 工作台改名智能文档：`module.workbench.dsl` → `module.sdoc.dsl`——AI/architect
+  - 2026-12-06 | v2.1 新增「JSON 指令形态」：文档指令是命令式域的 JSON 形态，文本语法后续；补实现拆分——AI/architect
   - 2026-05-13 | v2.0 精简重写：保留核心思想，去掉源码和学习笔记，拆分前后端实现到独立文档
   - 2026-05-06 | v1.0 初版
 ---
@@ -226,6 +228,19 @@ view UserList {
 
 → 引擎 + AI 转化为 L2 结构化 DSL → 编译为 L3 执行
 
+### JSON 指令形态
+
+doc 域已先落地 JSON 形态，文本语法后续再定：
+
+| Magic-DSL | JSON 形态 | 定义 |
+|---|---|---|
+| 声明式 doc 域（content / layout / style / behavior） | 文档 `Doc`：meta + 内容层 + 视图层 | [文档引擎 · 文档模型](../../sdoc/document-engine.md#文档模型) |
+| 命令式域（对文档的操作） | 指令 `DocCommand`，判别字段 `op`，如 `{ "op": "unit.update", "unitId": "u-title", "data": { "text": "…" } }` | [Sense-UI 技术方案 · 指令集](../../sdoc/sense-ui-tech.md#指令集) |
+
+- JSON 形态处于 L2 协作层：结构化、可校验，助理直接生成，人类可读。
+- 指令可逆、只在前端 `@aaf/sense-ui/core` 执行；后端 `module.sdoc.dsl` 按 JSON Schema 与组件目录校验，并以 `doc_propose` 工具接收助理产出。
+- 文本语法定下来后，`/doc …` 形式的命令式文本由解析器转成同一 JSON 指令，不新增执行路径。
+
 ## 九、执行架构
 
 ```text
@@ -259,3 +274,4 @@ DSL 层（统一中间表示）
 | 前端运行时 | [dsl-runtime.md](dsl-runtime.md) | DSL 解析→UI 渲染、命令面板、指令执行 |
 | 后端引擎 | [dsl-engine.md](dsl-engine.md) | DSL 解析→执行、L1→L2→L3 转化、路由分发 |
 | 页面级 DSL | [page-dsl.md](page-dsl.md) | doc/layout 域：营销页声明式语法 |
+| 文档与文档指令（JSON 形态） | [document-engine.md](../../sdoc/document-engine.md)、[sense-ui-tech.md](../../sdoc/sense-ui-tech.md) | doc 域声明式与命令式的 JSON 形态 |

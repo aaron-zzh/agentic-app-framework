@@ -30,7 +30,7 @@ dependencies:
   - ./scenarios-and-product-scope.md
   - ./object-model-and-information-architecture.md
   - ../../design/framework/engine/data-knowledge/nexus-knowledge.md
-  - ../../design/framework/engine/content/document-engine.md
+  - ../../design/sdoc/document-engine.md
 gains:
   - 能判定不同来源的内容权威、同步身份和修订归属
   - 能按格式、定位锚点和质量门禁决定内容可否进入可信问答

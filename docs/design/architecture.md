@@ -160,11 +160,11 @@ Core（LLM 推理）→ Cognition（记忆/知识，横向共享底座）→ Age
 | 工作流引擎 | Flowable 封装、DSL 驱动、可视化设计 | [workflow.md](framework/engine/execution/workflow.md) |
 | 工具引擎 | 工具注册发现、调用封装、沙箱执行 | [tools.md](framework/engine/execution/tools.md) |
 | 技能引擎 | 技能定义、匹配路由、内置技能 | [skills.md](framework/engine/execution/skills.md) |
-| 文档引擎 | 文档全生命周期、版本、协同、执行文档 | [document-engine.md](framework/engine/content/document-engine.md) |
+| 文档引擎 | 文档全生命周期、版本、协同、执行文档 | [document-engine.md](sdoc/document-engine.md) |
 | 知识库引擎 | 向量检索、知识图谱、全局共享 | [nexus-knowledge.md](framework/engine/data-knowledge/nexus-knowledge.md) |
 | 记忆引擎 | 短期/长期/情景记忆、时序+语义双索引 | [atom-memory.md](framework/engine/data-knowledge/atom-memory.md) |
 | 语义计算引擎 | 语义相似度、漂移检测、横切支撑 | [semantic-compute.md](framework/engine/data-knowledge/semantic-compute.md) |
-| 语义组件引擎 | DSL 驱动动态 UI 组装、组件注册、多端适配、流式渲染 | [sense-ui.md](framework/engine/content/sense-ui.md) |
+| 语义组件引擎 | DSL 驱动动态 UI 组装、组件注册、多端适配、流式渲染 | [sense-ui.md](sdoc/sense-ui.md) |
 | 消息引擎 | 多渠道消息通知、模板管理、站内/邮件/短信/微信 | [message.md](framework/engine/content/message.md) |
 | 数据处理引擎 | 结构化/半结构化数据批流处理与统计分析 | [data-process.md](framework/engine/data-knowledge/data-process-engine.md) |
 | 外部数据源 | 外部数据库、API、文件系统对接 | [external-datasource.md](framework/engine/data-knowledge/external-datasource.md) |

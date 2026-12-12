@@ -3,14 +3,18 @@ level: Practice
 layer: Product
 purpose: AAF 前端双模式交互设计总体概述
 status: published
-version: 1.0.0
-date: 2026-05-12
+version: 1.2.1
+date: 2026-12-09
 author: AaronZZH
+changelog:
+  - 2026-12-09 | 工作台模块改名智能文档：URL 直达改为 /sdoc/...；画板与语义组件定义见智能文档领域模型——AI/architect
+  - 2026-12-06 | 生成式路由 ADR 链接改指生成式交互模式设计；独有能力改为 Sense-UI 画板（DocSurface，@aaf/sense-ui）；URL 直达改为 /workbench/...
+  - 2026-12-06 | 补齐生成式交互模式详细设计链接；生成式路由组定名 (generative)
 ---
 
 # 前端交互模式总体设计
 
-> 详细设计：[结构化视图模式](./interaction-mode-structured-view.md) | 生成式交互模式（待建）
+> 详细设计：[结构化视图模式](./interaction-mode-structured-view.md) | [生成式交互模式](../../sdoc/interaction.md)
 > 目录结构：[directory-structure.md](./directory-structure.md) | 技术选型：[tech-stack.md](./tech-stack.md)
 
 ## 一、双模式定位
@@ -24,7 +28,7 @@ AAF 前端并存两种交互模式，面向不同用户心智和任务类型：
 | 导航 | 侧边栏菜单 → 实体 → View 切换 | 对话/命令 → Agent 生成界面 |
 | 界面生成 | 实体注册表配置 → 自动派生视图 | 运行时 DSL 动态组装 |
 | 数据流 | RSC 初始 + TanStack Query 客户端缓存 | AG-UI 协议流式推送 |
-| 路由组 | `app/(workspace)/` | `app/(canvas)/` |
+| 路由组 | `app/(workspace)/` | `app/(generative)/`（原定 `(canvas)`，见[宿主与路由](../../sdoc/interaction.md#宿主与路由)） |
 | 新增模块成本 | 注册实体配置（零页面代码） | 注册语义组件 |
 | 适用场景 | 数据管理、流程审批、后台运营 | 探索性任务、创作、多 Agent 协作 |
 
@@ -42,7 +46,7 @@ AAF 前端并存两种交互模式，面向不同用户心智和任务类型：
 |------|------|
 | 顶栏模式切换器 | 图标按钮，一键切换当前模式 |
 | 命令面板 | `⌘K` → 输入"切换模式" |
-| URL 直达 | `/workspace/...` vs `/canvas/...` |
+| URL 直达 | `/workspace/...` vs `/sdoc/...` |
 | Agent 建议 | 对话中 Agent 推荐切换（如"这个任务用看板视图更合适"） |
 
 ### 2.2 上下文保持
@@ -61,7 +65,7 @@ AAF 前端并存两种交互模式，面向不同用户心智和任务类型：
 
 ```text
 ┌─────────────────────────────────────────────────┐
-│  结构化视图模式 (workspace)  │  生成式交互模式 (canvas)  │  ← 路由组
+│  结构化视图模式 (workspace)  │  生成式交互模式 (generative)│  ← 路由组
 ├─────────────────────────────────────────────────┤
 │                    共享层                         │
 │  ┌─────────┐ ┌──────────┐ ┌──────────────────┐ │
@@ -93,9 +97,9 @@ AAF 前端并存两种交互模式，面向不同用户心智和任务类型：
 | 结构化视图独有 | 生成式交互独有 |
 |---------------|---------------|
 | ViewSwitcher 视图切换 | 语义组件注册表 |
-| DataTable / Kanban / Form | 画板引擎（Canvas） |
+| DataTable / Kanban / Form | 画板（Sense-UI `DocSurface`，`@aaf/sense-ui`；概念见[智能文档领域模型](../../sdoc/domain-model.md)） |
 | 侧边栏菜单导航 | AG-UI 协议适配 |
-| nuqs URL 参数管理 | DSL 解析器 |
+| nuqs URL 参数管理 | 指令引擎（Magic-DSL 命令式域的 JSON 形态） |
 | @modal 并行路由弹窗 | Agent Session 管理 |
 
 ## 四、v0.1.0 实现范围
@@ -113,7 +117,7 @@ AAF 前端并存两种交互模式，面向不同用户心智和任务类型：
 | 文档 | 内容 | 状态 |
 |------|------|------|
 | [interaction-mode-structured-view.md](./interaction-mode-structured-view.md) | Action/View/Record 体系、路由、视图类型、数据流 | draft |
-| interaction-mode-generative.md（待建） | 对话驱动 UI、语义组件、画板、AG-UI 协议 | draft |
+| [sdoc/interaction.md](../../sdoc/interaction.md) | 生成式交互流程、宿主与路由、分期与场景验证 | draft |
 | [directory-structure.md](./directory-structure.md) | 两种模式的路由组织和目录结构 | draft |
 
 

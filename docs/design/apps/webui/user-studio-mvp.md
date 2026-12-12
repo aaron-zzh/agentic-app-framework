@@ -3,10 +3,11 @@ level: Practice
 layer: Product
 purpose: User Studio v0.1 MVP 完整设计——驾驶舱 + 五度空间多 tab + 助理常驻 + 全功能闭环
 status: published
-version: 0.2.3
-date: 2026-08-13
+version: 0.2.4
+date: 2026-12-12
 author: AaronZZH & Kiro
 changelog:
+  - 2026-12-12 | v0.2.4 并入早期对齐记录 user-studio.md（补决策 D11-D13 与界面参考截图）并删除该文件；知识地图方法论移至智能文档 idea-origin.md；注明在智能文档分层中称创作工作室
   - 2026-08-13 | v0.2.3 Studio 壳与多 tab 状态迁入 layouts/studio
   - 2026-07-26 | v0.2.2 更新 Content Studio 产品设计入口与项目图谱/结构双视图描述
   - 2026-07-24 | v0.2.1 增加 Content Studio 企业广告与 OPC 创作演进方案入口
@@ -18,7 +19,7 @@ changelog:
 
 # User Studio v0.1 MVP 设计方案
 
-> 上游：[user-studio.md](./user-studio.md)（产品定位与待对齐问题）
+> 上游：早期对齐记录已并入本文「决策点」；其中的知识地图方法论（PARA + Zettelkasten + 概念地图 + GTD）见 [智能文档 · 早期设计想法](../../sdoc/idea-origin.md#知识地图方法论融合)。在智能文档分层中，User Studio 称「创作工作室」，是应用层的一个应用（见 [领域模型 · 分层](../../sdoc/domain-model.md#分层)）
 > 演进：[Content Studio 产品设计](../content-studio/content-studio-design.md)（企业广告 + OPC 项目内容包、项目图谱 + 结构视图 + 助理）
 > 关联：[directory-structure.md](./directory-structure.md) | [tech-stack.md](./tech-stack.md) | [interaction-modes.md](./interaction-modes.md)
 > 任务：AAF-100（tasks.md 待创建）
@@ -283,6 +284,8 @@ DataCapsule      数据胶囊（含趋势小箭头）
 SectionHaze      背景光雾（页面顶部装饰，移动端自动减弱）
 ```
 
+界面参考截图（本地文件，来自早期对齐记录）：首屏与座舱 `E:\zzh\ScreenShot_2026-06-20_172539_011.png`；数据统计 `E:\zzh\ScreenShot_2026-06-21_114653_480.png`；对话入口 `E:\zzh\ScreenShot_2026-06-20_171548_895.png`、`E:\zzh\ScreenShot_2026-06-20_171625_423.png`、`E:\zzh\ScreenShot_2026-06-20_171531_539.png`；功能参数 `E:\zzh\ScreenShot_2026-06-18_155838_532.png`、`E:\zzh\ScreenShot_2026-06-18_154939_153.png`；智能体与技能卡片 `E:\zzh\ScreenShot_2026-06-17_214051_184.png`。
+
 ### 颜色 token
 
 ```text
@@ -521,6 +524,9 @@ apps/webui/src/
 | D8 | 邀请分销 | ✅ v0.1 仅迁移 + 优化交互 |
 | D9 | 多 tab 切换 | ✅ 五个功能分区可同时打开多 tab，sessionStorage 持久化 |
 | D10 | 数据隔离 | ✅ 硬约束：所有 user-facing endpoint 按 userId 过滤 |
+| D11 | 助理与对话入口 | ✅ 保持双触发位（常驻助理浮球 + 工作台对话入口卡），共享同一底层对话引擎 |
+| D12 | 五度空间分类规则 | ✅ 5 个工作区、5 个分类，每个分类下不超过 5 类，叶子节点不限 |
+| D13 | 复用原则 | ✅ 前端复用现有组件并优化风格与体验；后端以现有 AIGC 任务接口为主，不另起炉灶 |
 
 ## 下一步
 

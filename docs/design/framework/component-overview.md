@@ -3,9 +3,12 @@ level: Practice
 layer: Product
 purpose: 架构级核心组件总览——每个组件一句话简述 + 功能设计/技术方案双链接
 status: draft
-version: 0.5.0
-date: 2026-05-28
+version: 0.5.2
+date: 2026-12-09
 author: AaronZZH
+changelog:
+  - 2026-12-09 | 交互与内容引擎组登记「智能文档」并指向领域模型；module.workbench 改为 module.sdoc——AI/architect
+  - 2026-12-06 | 文档引擎、语义组件引擎条目补实现位置——AI/architect
 ---
 
 # Agentic App Framework
@@ -279,19 +282,26 @@ Flowable 封装 + BPMN + Agent 节点嵌入。确定性流程骨架，节点内 
 - [功能设计 — Prompt 引擎](engine/content/prompt.md)
 - [技术方案 — Prompt 引擎](intelligent/bak/core/prompt.md)
 
+#### 智能文档 `sdoc`
+
+"一切皆文档"的生成式交互：文档承载内容并定义视图与交互，画板按视图与模式组装语义组件展示文档，用户与助理以同一套指令修改文档。由文档引擎（存储、版本、引用、提案）与语义组件引擎 Sense-UI（指令执行、视图运行时、组件）两个引擎支撑，业务接口在 `aaf-api` `module.sdoc`。概念以领域模型为唯一定义。
+
+- [领域模型 — 智能文档](../sdoc/domain-model.md)
+- [产品需求 — 智能文档 PRD](../sdoc/prd.md)
+
 #### 文档引擎 `document`
 
-"一切皆文档"的结构化容器——七类文档统一管理 + 版本控制 + 协同编辑。管单个文档的生命周期，是知识库引擎的上游数据源。
+"一切皆文档"的结构化容器——文档 = 元数据 + 内容层 + 视图层，DocRef 引用、模板即文档、指令与提案、不可变版本。管单个文档的生命周期，是知识库引擎的上游数据源。实现：`aaf-framework` `engine.document`；业务接口在 `aaf-api` `module.sdoc.doc`。
 
-- [功能设计 — 文档引擎](engine/content/document-engine.md)
-- [技术方案 — 文档引擎](engine/content/document-tech.md)
+- [功能设计 — 文档引擎](../sdoc/document-engine.md)
+- [技术方案 — 文档引擎](../sdoc/document-tech.md)
 
 #### 语义组件引擎 `senseui`
 
-DSL 驱动 UI 组装 + 组件注册 + 多端适配。后端输出组件树，前端渲染，实现对话式生成界面。
+DSL 驱动 UI 组装 + 组件注册 + 多端适配。按文档的视图与内容匹配语义组件，前端渲染，实现对话式生成界面。实现：前端包 `@aaf/sense-ui`（`packages/sense-ui`）；组件目录与界面生成在 `aaf-api` `module.sdoc.ui`。
 
-- [功能设计 — 语义组件引擎](engine/content/sense-ui.md)
-- [技术方案 — 语义组件引擎](engine/content/sense-ui-tech.md)
+- [功能设计 — 语义组件引擎](../sdoc/sense-ui.md)
+- [技术方案 — 语义组件引擎](../sdoc/sense-ui-tech.md)
 
 #### DSL 引擎 `dsl`
 

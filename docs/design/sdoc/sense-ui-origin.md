@@ -1,16 +1,21 @@
 ---
 level: Practice
 layer: Model
-purpose: 基于语义组件的对话式交互 UI 库设计
+purpose: 基于语义组件的对话式交互 UI 库早期构想稿（现行设计见 sense-ui.md）
 status: draft
-version: 0.1.0
-date: 2026-05-06
+version: 0.1.3
+date: 2026-12-09
 author: AaronZZH
 changelog:
+  - 2026-12-09 | 由 docs/design/ui/sense-ui.md 迁入智能文档目录，作为 Sense-UI 早期构想稿保留
+  - 2026-12-09 | 「前端渲染引擎」补指向智能文档领域模型的链接——AI/architect
+  - 2026-12-06 | 「前端渲染引擎」对齐 @aaf/sense-ui 包结构与 DocSurface，实现细节指向 Sense-UI 技术方案——AI/architect
   - 2026-05-06 | 补充 Front Matter
 ---
 
 # 基于语义组件的对话式交互 UI 库 - SenseUI
+
+> 早期构想稿，保留作思路来源。现行设计以 [sense-ui.md](sense-ui.md) 与 [sense-ui-tech.md](sense-ui-tech.md) 为准，概念以 [智能文档领域模型](domain-model.md) 为准。
 
 多模态融合、任务导向、智能代理化、安全可控、对话生成、个性化
 
@@ -183,23 +188,25 @@ graph TD
 
 ## 前端渲染引擎（A2UI+ Client）
 
-流式响应 AG-UI 分块传输片段，前端渐进渲染
+> 实现为前端包 `@aaf/sense-ui`（`packages/sense-ui`），是[智能文档](domain-model.md)的两个引擎之一。语义组件、文档、视图、画板等概念以该领域模型为准；包结构、组件注册、视图运行时与宿主组件 `DocSurface` 见 [Sense-UI 技术方案](sense-ui-tech.md)。下文为能力愿景。
+
+流式响应 AG-UI 分块传输片段，前端渐进渲染。助理产出的界面以「文档 + 指令提案」形式下发（见 [文档引擎](document-engine.md#指令与提案)），用户确认后生效。
 
 支持平台：
 
-    Web（ React）
-    移动端（Uniapp）
-    桌面（Tauri + Electron / WinUI）
+    Web（React，`@aaf/sense-ui/react`，MVP）
+    移动端（Uniapp，后续）
+    桌面（Tauri + Electron / WinUI，后续）
 
 核心能力：
 
-    语义组件注册表：预加载可信组件（禁止任意 HTML）
-    数字人集成：接入 Ready Player Me 或 自研 3D avatar
-    AG-UI 事件监听：处理 onUserAction, onToolResponse
+    语义组件注册表：预加载可信组件（禁止任意 HTML）→ `@aaf/sense-ui/core` 的 SenseWidget 注册与 SemanticRegistry
+    数字人集成：接入 Ready Player Me 或 自研 3D avatar → MVP 为 avatar 组件（数字人视频）与 space3d 视图的 SET_EXPRESSION 动作
+    AG-UI 事件监听：处理 onUserAction, onToolResponse → 对话卡片经 assistant-ui toolkit 渲染 doc_propose 结果
     多模态输出：
-        文本 → TTS（如 Azure Neural TTS）
-        表情/手势 → 动画控制器
-        界面 → 响应式布局
+        文本 → TTS（如 Azure Neural TTS）→ 文档中的 narration 内容单元（配音 + 分句时间）
+        表情/手势 → 动画控制器 → space3d 视图时间线
+        界面 → 响应式布局 → 视图运行时（分页 / 大纲 / 三维）
 
 好的！我们将从 **MVP 功能清单**、**6 个月技术路线图** 和 **投资人 pitch deck 中的竞品分析页** 这三个方面详细设计，确保你的智能文档+智能助理通用应用产品能够快速落地并吸引投资。
 

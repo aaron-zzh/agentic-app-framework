@@ -165,10 +165,14 @@ apps/webui/
 │   │   │       ├── model/page.tsx
 │   │   │       └── plugins/page.tsx  → 插件管理
 │   │   │
-│   │   ├── (canvas)/                 → 路由组：生成式交互模式
-│   │   │   ├── layout.tsx            → 画板布局（全屏，浮动工具栏）
-│   │   │   ├── space/[spaceId]/page.tsx → 虚拟工作空间
-│   │   │   └── compose/[pageId]/page.tsx → 生成式页面（DSL 驱动）
+│   │   ├── (generative)/             → 路由组：生成式交互模式（见 docs/design/sdoc/interaction.md）
+│   │   │   ├── layout.tsx            → 画板布局（对话 + 画板，全屏）
+│   │   │   └── boards/               → 画板列表、浏览与编辑
+│   │   │       ├── page.tsx
+│   │   │       └── [boardId]/page.tsx
+│   │   │
+│   │   ├── (present)/p/[slug]/page.tsx   → 公开播放页（匿名，无外壳）
+│   │   ├── (render)/render/board/[token]/page.tsx → 逐帧导出渲染页（渲染令牌）
 │   │   │
 │   │   └── api/                      → Route Handlers（BFF 薄层）
 │   │       ├── auth/[...nextauth]/route.ts
@@ -181,7 +185,7 @@ apps/webui/
 │   │   ├── studio/                   → Studio 壳（功能分区导航 + 标签栏）
 │   │   ├── marketing/                → 营销站壳（顶部导航 + 页脚）
 │   │   ├── auth/                     → 认证壳
-│   │   ├── canvas/                   → 全屏画板壳
+│   │   ├── generative/               → 生成式画板壳
 │   │   └── dev/                      → 开发工具壳
 │   │
 │   ├── features/                     → 复合功能模块层
