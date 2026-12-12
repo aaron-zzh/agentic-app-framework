@@ -30,6 +30,7 @@ public class RealtimeKnowledgeSearchService {
 
     /** 默认返回条数：结构类问题（骨骼层级、部件清单）需覆盖更多分块，避免模型换问法重复检索 */
     private static final int DEFAULT_TOP_K = 5;
+
     private static final int MAX_TOP_K = 5;
     private static final int MAX_QUERY_LENGTH = 500;
     private static final int MAX_RESULT_CONTENT_LENGTH = 1_500;

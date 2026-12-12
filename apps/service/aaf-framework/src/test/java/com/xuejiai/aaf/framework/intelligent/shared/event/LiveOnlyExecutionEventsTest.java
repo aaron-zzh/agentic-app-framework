@@ -52,7 +52,9 @@ class LiveOnlyExecutionEventsTest {
         assertThat(LiveOnlyExecutionEvents.isLiveOnly(previewDelta)).isTrue();
         assertThat(LiveOnlyExecutionEvents.isLiveOnly(previewCompleted)).isTrue();
         assertThat(LiveOnlyExecutionEvents.isLiveOnly(ordinaryArguments)).isFalse();
-        assertThat(LiveOnlyExecutionEvents.isLiveOnly(event(ExecutionEventType.MESSAGE_DELTA, Map.of())))
+        assertThat(
+                        LiveOnlyExecutionEvents.isLiveOnly(
+                                event(ExecutionEventType.MESSAGE_DELTA, Map.of())))
                 .isTrue();
     }
 
