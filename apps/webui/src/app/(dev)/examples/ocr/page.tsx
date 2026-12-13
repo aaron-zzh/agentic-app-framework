@@ -34,7 +34,7 @@ const TASK_OPTIONS = [
 /** 效果演示预设图像 */
 const PRESETS = [
   {
-    label: "默认测试",
+    label: "高精识别（含坐标）",
     url: "https://help-static-aliyun-doc.aliyuncs.com/assets/img/zh-CN/5727078571/p1006591.png",
     task: "ADVANCED_RECOGNITION"
   },
@@ -179,7 +179,7 @@ export default function OcrExamplePage() {
       <div className="mb-6 space-y-2">
         <TypographyH1>Qwen-OCR 文字识别</TypographyH1>
         <TypographyMuted>
-          支持通用识别、多语言、信息抽取、表格/文档解析等任务，需配置 DASHSCOPE_API_KEY
+          支持通用识别、多语言、信息抽取、表格/文档解析等任务
         </TypographyMuted>
         <TypographyMuted className="text-xs">
           图像限制：BMP / JPEG / PNG / TIFF / WEBP / HEIC 格式，URL 方式单张 ≤ 20MB，宽高比 ≤
@@ -187,13 +187,18 @@ export default function OcrExamplePage() {
         </TypographyMuted>
       </div>
 
-      {/* 预设示例 */}
-      <div className="mb-4 flex flex-wrap gap-2">
-        {PRESETS.map((p) => (
-          <Button key={p.label} variant="outline" size="sm" onClick={() => applyPreset(p)}>
-            {p.label}
-          </Button>
-        ))}
+      {/* 预设示例：只填入图像 URL 与识别任务，不自动识别 */}
+      <div className="mb-4 space-y-2">
+        <TypographyMuted className="text-xs">
+          点击示例会填入对应的图像 URL 和识别任务，再点击“开始识别”才会调用接口。
+        </TypographyMuted>
+        <div className="flex flex-wrap gap-2">
+          {PRESETS.map((p) => (
+            <Button key={p.label} variant="outline" size="sm" onClick={() => applyPreset(p)}>
+              示例：{p.label}
+            </Button>
+          ))}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
