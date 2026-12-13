@@ -6,36 +6,7 @@
 import Link from "next/link"
 import { PageContainer } from "@/components/common/PageContainer"
 import { TypographyH1, TypographyMuted } from "@/components/ui/typography"
-
-const SECTIONS = [
-  {
-    title: "UI 基础组件",
-    href: "/components/ui",
-    description:
-      "Button / Badge / Input / Select / Checkbox / Switch / Tabs / Tooltip / Progress / Skeleton"
-  },
-  {
-    title: "表单组件",
-    href: "/components/form",
-    description:
-      "Field / Form / FormView / Subtable / Signature / Money / Upload / Wizard / UnsavedGuard"
-  },
-  {
-    title: "反馈组件",
-    href: "/components/feedback",
-    description: "Toast / Snackbar — 基于 sonner，支持 6 种位置、action 按钮、Promise"
-  },
-  {
-    title: "编辑器",
-    href: "/components/editor",
-    description: "RichTextEditor（Lexical）— richField / chatter / minimal / document 四种 preset"
-  },
-  {
-    title: "动画",
-    href: "/components/animate",
-    description: "AnimateBorder / MotionViewport / MotionContainer — framer-motion 动画组件"
-  }
-]
+import { COMPONENT_SECTIONS } from "./sections"
 
 export default function ComponentsIndexPage() {
   return (
@@ -46,7 +17,7 @@ export default function ComponentsIndexPage() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        {SECTIONS.map((s) => (
+        {COMPONENT_SECTIONS.map((s) => (
           <Link
             key={s.href}
             href={s.href}

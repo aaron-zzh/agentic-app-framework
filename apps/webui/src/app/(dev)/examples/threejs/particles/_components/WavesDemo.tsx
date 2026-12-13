@@ -11,7 +11,7 @@ const WavesScene = dynamic(() => import("@/components/three").then((m) => m.Wave
   ssr: false
 })
 
-export default function WavesPage() {
+export function WavesDemo() {
   return (
     <div className="flex flex-col gap-4 p-6">
       <div>

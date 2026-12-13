@@ -4,7 +4,7 @@ import { OrbitControls } from "@react-three/drei"
 import { Canvas, useFrame } from "@react-three/fiber"
 import { useRef, useState } from "react"
 import type * as THREE from "three"
-import { DemoContainer } from "../_components/DemoContainer"
+import { DemoContainer } from "./DemoContainer"
 
 function SpinningBox() {
   const mesh = useRef<THREE.Mesh>(null)
@@ -30,7 +30,7 @@ function SpinningBox() {
   )
 }
 
-export default function MinimalPage() {
+export default function R3fPrincipleDemo() {
   return (
     <div className="space-y-4 p-5">
       <h1 className="font-bold text-2xl">react-three-fiber 原理演示</h1>

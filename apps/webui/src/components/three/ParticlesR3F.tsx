@@ -1,7 +1,7 @@
 "use client"
 
 /**
- * ParticlesR3F — R3F + WebGL 版粒子背景（对标 CSS3DSprite 版）
+ * ParticlesR3F — R3F + WebGL 版粒子背景
  * 512 个粒子在平面、立方体、随机、球体四种形态间 TWEEN 过渡
  * 使用 Points + BufferGeometry，接入 Bloom 后处理
  * @author AaronZZH & Kiro

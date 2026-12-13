@@ -23,7 +23,6 @@ const PROTECTED_PATHS = [
   "/admin",
   "/device",
   "/examples/ocr",
-  "/examples/image",
   "/examples/realtime-conversation"
 ]
 
