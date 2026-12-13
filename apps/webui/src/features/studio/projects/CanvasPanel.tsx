@@ -22,6 +22,7 @@ import {
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu"
 import { useFileUpload } from "@/lib/hooks/use-file-upload"
+import { tldrawAssetUrls } from "@/lib/tldraw/asset-urls"
 
 interface CanvasPanelProps {
   /** IndexedDB 持久化键，不传则不持久化 */
@@ -173,6 +174,7 @@ export function CanvasPanel({ persistenceKey, initialImageUrl }: CanvasPanelProp
   return (
     <div className="relative h-full w-full">
       <Tldraw
+        assetUrls={tldrawAssetUrls}
         onMount={handleMount}
         persistenceKey={persistenceKey}
         licenseKey={process.env.NEXT_PUBLIC_TLDRAW_LICENSE_KEY}

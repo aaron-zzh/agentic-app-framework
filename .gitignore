@@ -89,3 +89,6 @@ config/license.jwt
 
 # Monaco 本地加载文件（scripts/copy-monaco.mjs 生成）
 apps/webui/public/monaco/
+
+# tldraw 静态资源（scripts/copy-tldraw-assets.mjs 生成）
+apps/webui/public/tldraw/

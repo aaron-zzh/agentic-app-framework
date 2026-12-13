@@ -8,17 +8,22 @@
       "options": { "cwd": "apps/webui" },
       "cache": false
     },
+    "copy-tldraw-assets": {
+      "command": "node scripts/copy-tldraw-assets.mjs",
+      "options": { "cwd": "apps/webui" },
+      "cache": false
+    },
     "build": {
       "command": "next build",
       "options": { "cwd": "apps/webui" },
-      "dependsOn": ["copy-monaco"],
+      "dependsOn": ["copy-monaco", "copy-tldraw-assets"],
       "inputs": ["{projectRoot}/src/**/*", "{projectRoot}/next.config.ts", "{projectRoot}/tsconfig.json", "{projectRoot}/postcss.config.mjs"],
       "outputs": ["{projectRoot}/.next"]
     },
     "dev": {
       "command": "next dev --turbopack",
       "options": { "cwd": "apps/webui" },
-      "dependsOn": ["copy-monaco"],
+      "dependsOn": ["copy-monaco", "copy-tldraw-assets"],
       "continuous": true
     },
     "start": {

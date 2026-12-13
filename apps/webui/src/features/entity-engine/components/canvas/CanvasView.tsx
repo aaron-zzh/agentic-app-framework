@@ -9,6 +9,7 @@
 import { useCallback, useState } from "react"
 import { type Editor, Tldraw } from "tldraw"
 
+import { tldrawAssetUrls } from "@/lib/tldraw/asset-urls"
 import type { EntityDef } from "@/lib/types/entity"
 import { CanvasAIPanel } from "./CanvasAIPanel"
 import { CanvasCollaborators } from "./CanvasCollaborators"
@@ -42,7 +43,11 @@ export function CanvasView({ entity, recordId }: CanvasViewProps) {
 
   return (
     <div className="relative min-h-[600px] w-full shrink overflow-hidden">
-      <Tldraw onMount={handleMount} store={collaboration ? store : undefined} />
+      <Tldraw
+        assetUrls={tldrawAssetUrls}
+        onMount={handleMount}
+        store={collaboration ? store : undefined}
+      />
 
       {/* 协作者头像列表 */}
       {collaboration && <CanvasCollaborators collaborators={collaborators} />}

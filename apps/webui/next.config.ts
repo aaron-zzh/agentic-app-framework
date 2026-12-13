@@ -115,6 +115,11 @@ const nextConfig: NextConfig = {
             "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline' https://o.alicdn.com https://g.alicdn.com; style-src 'self' 'unsafe-inline' https://g.alicdn.com; img-src 'self' data: blob: http: https:; font-src 'self' data: https://g.alicdn.com; connect-src 'self' blob: http: https: ws: wss:; media-src 'self' blob: http: https:; worker-src 'self' blob:"
         }
       ]
+    },
+    {
+      // tldraw 自托管资源（scripts/copy-tldraw-assets.mjs 生成）：路径不带版本号，缓存 1 天，升级后最迟次日刷新
+      source: "/tldraw/:path*",
+      headers: [{ key: "Cache-Control", value: "public, max-age=86400" }]
     }
   ]
 }
