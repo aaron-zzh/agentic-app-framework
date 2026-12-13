@@ -6,12 +6,12 @@
 "use client"
 
 import { MessageSquare, Users } from "lucide-react"
+import { SettingsButton } from "@/components/common/SettingsButton"
 import { ThemeToggle } from "@/components/common/ThemeToggle"
 import { UserAvatarPopover } from "@/components/common/UserAvatarPopover"
 import { NotificationDrawer } from "@/features/notifications"
 import { useChatterStore } from "@/lib/store/chatter-store"
 import { ContactsPanel } from "./ContactsPanel"
-import { SettingsButton } from "./SettingsButton"
 
 /** Chatter 全局触发按钮 */
 export function ChatterToggle() {

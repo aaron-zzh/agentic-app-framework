@@ -10,6 +10,7 @@ import { ChevronDown } from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Brand } from "@/components/brand/Brand"
+import { SettingsButton } from "@/components/common/SettingsButton"
 import { ThemeToggle } from "@/components/common/ThemeToggle"
 import { Button } from "@/components/ui/button"
 import {
@@ -27,7 +28,6 @@ import { paths } from "@/lib/constants/paths"
 import { useScrollOffset } from "@/lib/hooks/use-scroll-offset"
 import { useAuthStore } from "@/lib/store/auth-store"
 import { cn } from "@/lib/utils/cn"
-import { SettingsButton } from "../workspace/SettingsButton"
 
 interface NavPage {
   label: string
