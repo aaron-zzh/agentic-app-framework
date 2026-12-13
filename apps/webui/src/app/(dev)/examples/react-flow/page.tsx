@@ -1,7 +1,7 @@
 /**
  * 流程图示例页——React Flow（@xyflow/react）基础用法
  * 路由：/examples/react-flow
- * 演示：节点拖拽、连线、缩放平移、小地图与控制栏
+ * 演示：节点拖拽、连线、缩放平移、小地图与控制栏；颜色跟随站点明暗主题
  */
 
 "use client"
@@ -18,7 +18,8 @@ import {
   useEdgesState,
   useNodesState
 } from "@xyflow/react"
-import { useCallback } from "react"
+import { useTheme } from "next-themes"
+import { type CSSProperties, useCallback } from "react"
 import "@xyflow/react/dist/style.css"
 import { TypographyH1, TypographyMuted } from "@/components/ui/typography"
 
@@ -36,7 +37,28 @@ const INITIAL_EDGES: Edge[] = [
   { id: "knowledge-end", source: "knowledge", target: "end" }
 ]
 
+/** 用站点主题 token 覆盖 React Flow 默认配色，明暗模式下都与页面一致 */
+const FLOW_THEME_STYLE = {
+  "--xy-background-color": "transparent",
+  "--xy-node-background-color": "var(--card)",
+  "--xy-node-color": "var(--card-foreground)",
+  "--xy-node-border": "1px solid var(--border)",
+  "--xy-node-boxshadow-selected": "0 0 0 1px var(--ring)",
+  "--xy-handle-background-color": "var(--muted-foreground)",
+  "--xy-handle-border-color": "var(--card)",
+  "--xy-edge-stroke": "var(--muted-foreground)",
+  "--xy-edge-stroke-selected": "var(--foreground)",
+  "--xy-background-pattern-color": "var(--border)",
+  "--xy-minimap-background-color": "var(--card)",
+  "--xy-minimap-node-background-color": "var(--muted)",
+  "--xy-controls-button-background-color": "var(--card)",
+  "--xy-controls-button-background-color-hover": "var(--accent)",
+  "--xy-controls-button-color": "var(--foreground)",
+  "--xy-controls-button-border-color": "var(--border)"
+} as CSSProperties
+
 export default function ReactFlowExamplePage() {
+  const { resolvedTheme } = useTheme()
   const [nodes, , onNodesChange] = useNodesState(INITIAL_NODES)
   const [edges, setEdges, onEdgesChange] = useEdgesState(INITIAL_EDGES)
 
@@ -58,11 +80,14 @@ export default function ReactFlowExamplePage() {
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
+          colorMode={resolvedTheme === "dark" ? "dark" : "light"}
+          style={FLOW_THEME_STYLE}
+          proOptions={{ hideAttribution: true }}
           fitView
         >
-          <Background />
+          <Background gap={24} size={1} />
           <Controls />
-          <MiniMap />
+          <MiniMap pannable zoomable />
         </ReactFlow>
       </div>
     </div>
