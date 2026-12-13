@@ -48,7 +48,6 @@ const FLOW_THEME_STYLE = {
   "--xy-handle-border-color": "var(--card)",
   "--xy-edge-stroke": "var(--muted-foreground)",
   "--xy-edge-stroke-selected": "var(--foreground)",
-  "--xy-background-pattern-color": "var(--border)",
   "--xy-minimap-background-color": "var(--card)",
   "--xy-minimap-node-background-color": "var(--muted)",
   "--xy-controls-button-background-color": "var(--card)",
@@ -85,7 +84,7 @@ export default function ReactFlowExamplePage() {
           proOptions={{ hideAttribution: true }}
           fitView
         >
-          <Background gap={24} size={1} />
+          <Background />
           <Controls />
           <MiniMap pannable zoomable />
         </ReactFlow>
