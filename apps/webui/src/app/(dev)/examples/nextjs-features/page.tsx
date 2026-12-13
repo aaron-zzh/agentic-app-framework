@@ -43,16 +43,16 @@ export default function NextjsFeaturesHome() {
   const router = useTransitionRouter()
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 p-8">
+    <div className="min-h-screen bg-background p-8">
       <div className="mx-auto max-w-2xl">
         {/* 标题设置了 view-transition-name，实现跨页面共享元素过渡 */}
         <h1
-          className="mb-2 font-bold text-4xl text-slate-800"
+          className="mb-2 font-bold text-4xl text-foreground"
           style={{ viewTransitionName: "page-title" }}
         >
           Next.js 特性演示
         </h1>
-        <p className="mb-8 text-slate-500">展示 App Router 核心能力的交互示例</p>
+        <p className="mb-8 text-muted-foreground">展示 App Router 核心能力的交互示例</p>
 
         <div className="space-y-4">
           {/* 特性 1：Dashboard - Streaming/Suspense/Server Components */}
@@ -70,14 +70,14 @@ export default function NextjsFeaturesHome() {
           />
 
           {/* 特性 3：View Transitions 自定义动画 */}
-          <div className="rounded-xl border border-blue-200 bg-white p-5 shadow-sm">
+          <div className="rounded-xl border border-primary/30 bg-card p-5 shadow-sm">
             <div className="mb-1 flex items-center gap-2">
-              <span className="rounded bg-blue-100 px-2 py-0.5 font-medium text-blue-700 text-xs">
+              <span className="rounded bg-primary/10 px-2 py-0.5 font-medium text-primary text-xs">
                 View Transitions
               </span>
             </div>
-            <h2 className="mb-1 font-semibold text-slate-700">自定义过渡动画演示</h2>
-            <p className="mb-3 text-slate-500 text-sm">
+            <h2 className="mb-1 font-semibold text-card-foreground">自定义过渡动画演示</h2>
+            <p className="mb-3 text-muted-foreground text-sm">
               使用 useTransitionRouter + Web Animations API 实现左滑过渡效果
             </p>
             <Button
@@ -99,7 +99,7 @@ export default function NextjsFeaturesHome() {
           />
         </div>
 
-        <div className="mt-8 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-800 text-sm">
+        <div className="mt-8 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-800 text-sm dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
           <strong>注意：</strong>此示例使用 Mock 数据，无需数据库。重点在于展示 Next.js
           路由、数据获取和渲染模式。
         </div>
@@ -112,10 +112,10 @@ function FeatureCard({ title, desc, href }: { title: string; desc: string; href:
   return (
     <Link
       href={href}
-      className="block rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md"
+      className="block rounded-xl border bg-card p-5 shadow-sm transition-shadow hover:shadow-md"
     >
-      <h2 className="mb-1 font-semibold text-slate-700">{title}</h2>
-      <p className="text-slate-500 text-sm">{desc}</p>
+      <h2 className="mb-1 font-semibold text-card-foreground">{title}</h2>
+      <p className="text-muted-foreground text-sm">{desc}</p>
     </Link>
   )
 }
