@@ -2,6 +2,7 @@
 
 import { ThemeProvider as NextThemesProvider, useTheme } from "next-themes"
 import * as React from "react"
+import { useUIStore } from "@/lib/store/ui-store"
 
 function ThemeProvider({ children, ...props }: React.ComponentProps<typeof NextThemesProvider>) {
   return (
@@ -13,9 +14,28 @@ function ThemeProvider({ children, ...props }: React.ComponentProps<typeof NextT
       {...props}
     >
       <ThemeHotkey />
+      <ThemeColorSync />
       {children}
     </NextThemesProvider>
   )
+}
+
+/**
+ * 把用户选的主题色（theme-*）挂到 html 上，随全站加载，刷新后立即生效。
+ * 只增删自己挂的那个类，不影响其他地方按需挂的主题类（如数字座舱的默认主题色）。
+ */
+function ThemeColorSync() {
+  const themeColor = useUIStore((s) => s.themeColor)
+
+  React.useEffect(() => {
+    if (themeColor === "default") return
+    const root = document.documentElement
+    const className = `theme-${themeColor}`
+    root.classList.add(className)
+    return () => root.classList.remove(className)
+  }, [themeColor])
+
+  return null
 }
 
 function isTypingTarget(target: EventTarget | null) {

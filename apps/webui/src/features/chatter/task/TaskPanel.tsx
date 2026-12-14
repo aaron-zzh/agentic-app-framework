@@ -47,7 +47,8 @@ import {
 } from "@/lib/api/rest/ai"
 import { cn } from "@/lib/utils"
 
-const STATUS_LABEL: Record<TaskStatus, string> = {
+/** 任务状态的中文名 */
+export const STATUS_LABEL: Record<TaskStatus, string> = {
   DRAFT: "草稿",
   PLANNING: "规划中",
   READY: "就绪",
@@ -63,7 +64,7 @@ const STATUS_LABEL: Record<TaskStatus, string> = {
   FAILED: "失败"
 }
 
-function TaskStatusIcon({ status }: { status: TaskStatus }) {
+export function TaskStatusIcon({ status }: { status: TaskStatus }) {
   if (status === "COMPLETED") return <CircleCheckBig className="size-4 text-primary" />
   if (status === "FAILED") return <CircleX className="size-4 text-destructive" />
   if (status === "CANCELED") return <Ban className="size-4 text-muted-foreground" />

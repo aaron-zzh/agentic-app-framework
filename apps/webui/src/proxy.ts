@@ -15,6 +15,7 @@ import { defaultLocale, LOCALE_COOKIE, type Locale, locales } from "./i18n/confi
 /** 需要登录才能访问的路径前缀 */
 const PROTECTED_PATHS = [
   "/studio",
+  "/sdoc",
   "/dashboard",
   "/module",
   "/settings",
@@ -25,6 +26,9 @@ const PROTECTED_PATHS = [
   "/examples/ocr",
   "/examples/realtime-conversation"
 ]
+
+/** 受保护前缀下的公开页面（如智能文档落地页） */
+const PUBLIC_PATHS = ["/sdoc/home"]
 
 /**
  * 从 Accept-Language 头检测最优语言
@@ -52,7 +56,9 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
   const token = request.cookies.get("aaf-token")?.value
 
-  const isProtected = PROTECTED_PATHS.some((p) => pathname.startsWith(p))
+  const isProtected =
+    PROTECTED_PATHS.some((p) => pathname.startsWith(p)) &&
+    !PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
 
   // 未登录访问受保护路由 → 跳转登录
   if (isProtected && !token) {

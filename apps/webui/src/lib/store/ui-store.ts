@@ -1,7 +1,15 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 
-export type ThemeColor = "default" | "blue" | "purple" | "orange" | "green" | "rose" | "cyan"
+export type ThemeColor =
+  | "default"
+  | "blue"
+  | "purple"
+  | "orange"
+  | "green"
+  | "rose"
+  | "cyan"
+  | "sdoc"
 
 interface UIState {
   sidebarOpen: boolean

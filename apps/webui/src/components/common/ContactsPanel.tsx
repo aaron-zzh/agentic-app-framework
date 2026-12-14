@@ -78,16 +78,19 @@ const statusConfig: Record<OnlineStatus, { color: string; label: string }> = {
 
 interface ContactsPanelProps {
   children: React.ReactNode
+  /** 面板相对触发按钮的方向，默认在下方 */
+  side?: "top" | "bottom" | "left" | "right"
+  align?: "start" | "center" | "end"
 }
 
-export function ContactsPanel({ children }: ContactsPanelProps) {
+export function ContactsPanel({ children, side = "bottom", align = "end" }: ContactsPanelProps) {
   const contacts = mockContacts
   // const onlineCount = contacts.filter((c) => c.status === "online").length
 
   return (
     <Popover>
       <PopoverTrigger render={children as React.ReactElement} />
-      <PopoverContent side="bottom" align="end" sideOffset={8} className="w-80 overflow-hidden p-0">
+      <PopoverContent side={side} align={align} sideOffset={8} className="w-80 overflow-hidden p-0">
         {/* 标题 */}
         <div className="px-4 pt-4 pb-2">
           <h3 className="font-bold text-xl">

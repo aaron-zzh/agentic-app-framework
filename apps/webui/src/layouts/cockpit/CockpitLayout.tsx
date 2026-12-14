@@ -1,0 +1,257 @@
+/**
+ * 数字座舱外壳：只提供基础设施（入口、运行时、插槽、分区），各插槽挂载的模块由应用结构文档决定。
+ * 主题与工作台（/dashboard）一致：跟随全站亮暗设置与用户选的主题色。
+ *
+ * 分区：导航区（顶栏、导航、导航二级面板）、主区域、右栏（aside）、底栏（panel）、浮层。
+ * 导航二级面板、右栏、底栏可拖动分隔条调整大小，双击分隔条恢复默认，拖到最小以下收起；
+ * 大小与范围取自结构文档的 regions，未写的用外壳默认值；拖动后的布局本地保存。
+ * 没有挂模块的区域不渲染；右栏与底栏默认收起，底栏收起后在主区域底部留展开把手，切换画板时在把手上方临时显示当前文档名称。导航与顶栏的布局、收起方式同 Studio。右栏宽度与底栏高度写入 CSS 变量，供浮层（助理按钮）避让。
+ * 组织上下文就绪前显示启动页，失败时可重试；查询视角为 own（个人工作台，同 Studio）。
+ * 详见 docs/design/sdoc/cockpit.md「分区」
+ *
+ * @author AaronZZH & Kiro
+ */
+
+"use client"
+
+import { Activity } from "lucide-react"
+import { type RefObject, useCallback, useEffect, useRef } from "react"
+import { type PanelSize, useDefaultLayout, usePanelRef } from "react-resizable-panels"
+import { CollapseHandle } from "@/components/common/CollapseHandle"
+import { SplashScreen } from "@/components/common/SplashScreen"
+import { Button } from "@/components/ui/button"
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
+import { useAppStructure } from "@/features/sdoc/data/queries"
+import { SlotOutlet } from "@/features/sdoc/runtime/module-registry"
+import { SdocRuntimeProvider } from "@/features/sdoc/runtime/SdocRuntimeProvider"
+import type { RegionSize, ResizableRegionKey } from "@/features/sdoc/runtime/structure"
+import { useActiveTasks } from "@/lib/api/rest/ai/task"
+import { setBackendScope } from "@/lib/api/rest/backend-client"
+import { useAuth } from "@/lib/auth/use-auth"
+import { useHydrated } from "@/lib/hooks/use-hydrated"
+import { useOrgStore } from "@/lib/store/org-store"
+import { CockpitEntryGate } from "./CockpitEntryGate"
+import { CockpitShellCommands } from "./CockpitShellCommands"
+import { cockpitModules } from "./cockpit-modules"
+import { FocusDocNotice } from "./FocusDocNotice"
+import { useCockpitStore } from "./store"
+
+/** 结构文档未写 regions 时的外壳默认值 */
+const REGION_DEFAULTS: Record<ResizableRegionKey, RegionSize> = {
+  navPanel: { defaultSize: "256px", minSize: "200px", maxSize: "400px" },
+  aside: { defaultSize: "288px", minSize: "240px", maxSize: "480px" },
+  panel: { defaultSize: "200px", minSize: "120px", maxSize: "50%" }
+}
+
+/** 主区域至少保留的宽高 */
+const MAIN_MIN_SIZE = "40%"
+
+/**
+ * 可收起区域：开合状态与面板同步。
+ * 外部切换（按钮、工具箱）时收起或展开面板；拖到最小以下收起或拖出时回写开合状态。
+ * cssVar 不为空时把当前像素大小写到外壳根节点，供浮层避让。
+ */
+function useRegion(
+  open: boolean,
+  setOpen: (open: boolean) => void,
+  root: RefObject<HTMLDivElement | null>,
+  cssVar?: string
+) {
+  const panelRef = usePanelRef()
+
+  useEffect(() => {
+    const panel = panelRef.current
+    if (!panel) return
+    if (open && panel.isCollapsed()) panel.expand()
+    else if (!open && !panel.isCollapsed()) panel.collapse()
+  }, [open, panelRef])
+
+  const onResize = useCallback(
+    (size: PanelSize) => {
+      if (cssVar) root.current?.style.setProperty(cssVar, `${size.inPixels}px`)
+      setOpen(size.inPixels > 0)
+    },
+    [cssVar, root, setOpen]
+  )
+
+  return { panelRef, onResize }
+}
+
+function CockpitRegions({ children }: { children: React.ReactNode }) {
+  const rootRef = useRef<HTMLDivElement>(null)
+  const { data: structure } = useAppStructure()
+  const slots = structure?.slots ?? {}
+  const region = (key: ResizableRegionKey) => structure?.regions?.[key] ?? REGION_DEFAULTS[key]
+  const has = (key: "navPanel" | "aside" | "panel") => (slots[key]?.length ?? 0) > 0
+
+  const navPanelOpen = useCockpitStore((s) => s.navPanel !== null)
+  const closeNavPanel = useCockpitStore((s) => s.closeNavPanel)
+  const asideOpen = useCockpitStore((s) => s.asideOpen)
+  const setAsideOpen = useCockpitStore((s) => s.setAsideOpen)
+  const panelOpen = useCockpitStore((s) => s.panelOpen)
+  const setPanelOpen = useCockpitStore((s) => s.setPanelOpen)
+  const { data: activeTasks } = useActiveTasks()
+  const hasActiveTasks = (activeTasks?.length ?? 0) > 0
+
+  // 二级面板只能由导航打开，拖动时只回写收起
+  const setNavPanelOpen = useCallback(
+    (open: boolean) => {
+      if (!open) closeNavPanel()
+    },
+    [closeNavPanel]
+  )
+  const navPanel = useRegion(navPanelOpen, setNavPanelOpen, rootRef)
+  const aside = useRegion(asideOpen, setAsideOpen, rootRef, "--cockpit-aside-width")
+  const panel = useRegion(panelOpen, setPanelOpen, rootRef, "--cockpit-panel-height")
+
+  const rowIds = [
+    ...(has("navPanel") ? ["navPanel"] : []),
+    "main",
+    ...(has("aside") ? ["aside"] : [])
+  ]
+  const columnIds = ["body", ...(has("panel") ? ["panel"] : [])]
+  const row = useDefaultLayout({
+    id: "aaf-sdoc-cockpit-row",
+    panelIds: rowIds,
+    storage: localStorage
+  })
+  const column = useDefaultLayout({
+    id: "aaf-sdoc-cockpit-column",
+    panelIds: columnIds,
+    storage: localStorage
+  })
+
+  return (
+    <div ref={rootRef} className="flex h-screen w-full overflow-hidden bg-background">
+      {/* 布局同 Studio：导航贴左通高，顶栏与各区域在其右侧 */}
+      <SlotOutlet slot="nav" />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <SlotOutlet slot="topbar" />
+        <ResizablePanelGroup
+          orientation="horizontal"
+          defaultLayout={row.defaultLayout}
+          onLayoutChanged={row.onLayoutChanged}
+          className="min-h-0 flex-1"
+        >
+          {has("navPanel") && (
+            <>
+              <ResizablePanel
+                id="navPanel"
+                panelRef={navPanel.panelRef}
+                onResize={navPanel.onResize}
+                collapsible
+                collapsedSize={0}
+                {...region("navPanel")}
+              >
+                <SlotOutlet slot="navPanel" />
+              </ResizablePanel>
+              <ResizableHandle />
+            </>
+          )}
+          <ResizablePanel id="main" minSize={MAIN_MIN_SIZE}>
+            <ResizablePanelGroup
+              orientation="vertical"
+              defaultLayout={column.defaultLayout}
+              onLayoutChanged={column.onLayoutChanged}
+            >
+              <ResizablePanel id="body" minSize={MAIN_MIN_SIZE}>
+                <main className="relative h-full min-w-0">
+                  {children}
+                  {/* 底栏收起后在主区域底部留一个展开把手，有进行中的任务时带圆点 */}
+                  {has("panel") && !panelOpen && <FocusDocNotice />}
+                  {has("panel") && !panelOpen && (
+                    <CollapseHandle
+                      collapsed
+                      onToggle={() => setPanelOpen(true)}
+                      expandLabel="展开监控"
+                      collapseLabel="收起监控"
+                      placement="above"
+                      icon={<Activity className="size-3" />}
+                      dot={hasActiveTasks}
+                    />
+                  )}
+                </main>
+              </ResizablePanel>
+              {has("panel") && (
+                <>
+                  <ResizableHandle />
+                  <ResizablePanel
+                    id="panel"
+                    panelRef={panel.panelRef}
+                    onResize={panel.onResize}
+                    collapsible
+                    collapsedSize={0}
+                    {...region("panel")}
+                  >
+                    <div className="h-full bg-background/60 backdrop-blur">
+                      <SlotOutlet slot="panel" />
+                    </div>
+                  </ResizablePanel>
+                </>
+              )}
+            </ResizablePanelGroup>
+          </ResizablePanel>
+          {has("aside") && (
+            <>
+              <ResizableHandle />
+              <ResizablePanel
+                id="aside"
+                panelRef={aside.panelRef}
+                onResize={aside.onResize}
+                collapsible
+                collapsedSize={0}
+                {...region("aside")}
+              >
+                <aside
+                  aria-label="属性"
+                  className="flex h-full flex-col overflow-y-auto bg-background/60 backdrop-blur"
+                >
+                  <SlotOutlet slot="aside" />
+                </aside>
+              </ResizablePanel>
+            </>
+          )}
+        </ResizablePanelGroup>
+      </div>
+      {/* 浮层放在根节点内，以便读取右栏宽度与底栏高度的 CSS 变量 */}
+      <SlotOutlet slot="overlay" />
+    </div>
+  )
+}
+
+export function CockpitLayout({ children }: { children: React.ReactNode }) {
+  // 外壳、工作区状态与分区布局来自本地持久化，水合前只渲染背景，避免与服务端渲染结果不一致
+  const hydrated = useHydrated()
+  // 组织上下文由根布局的 AuthProvider 恢复；就绪前不渲染发请求的部件，避免请求缺少 X-Org-Id
+  const orgStatus = useOrgStore((s) => s.status)
+  const { ensureOrgContext } = useAuth()
+
+  // 座舱是个人工作台场景，查询视角为 own（同 Studio）；从中后台跳转过来时需改回
+  useEffect(() => {
+    setBackendScope("own")
+  }, [])
+
+  if (!hydrated) return <div className="h-screen w-full bg-background" />
+  if (orgStatus === "error") {
+    return (
+      <div className="flex h-screen items-center justify-center bg-background p-6">
+        <div className="max-w-md space-y-3 text-center">
+          <h1 className="font-semibold text-lg">工作区不可用</h1>
+          <p className="text-muted-foreground text-sm">无法加载当前组织与工作区，请重试。</p>
+          <Button type="button" onClick={() => void ensureOrgContext()}>
+            重试
+          </Button>
+        </div>
+      </div>
+    )
+  }
+  if (orgStatus !== "ready") return <SplashScreen />
+
+  return (
+    <SdocRuntimeProvider modules={cockpitModules}>
+      <CockpitShellCommands />
+      <CockpitEntryGate />
+      <CockpitRegions>{children}</CockpitRegions>
+    </SdocRuntimeProvider>
+  )
+}

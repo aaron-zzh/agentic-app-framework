@@ -15,6 +15,7 @@
 import { ChevronLeft, Home, Search } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
+import { CollapseHandle } from "@/components/common/CollapseHandle"
 import { ThemeToggle } from "@/components/common/ThemeToggle"
 import { UserAvatarPopover } from "@/components/common/UserAvatarPopover"
 import { Button } from "@/components/ui/button"
@@ -23,7 +24,6 @@ import { cn } from "@/lib/utils/index"
 import { useStudioHeaderStore } from "./header-store"
 import { StudioMobileNav } from "./StudioMobileNav"
 import { useStudioShell } from "./store"
-import { TopbarCollapseHandle } from "./TopbarCollapseHandle"
 
 /** 左侧导航按钮：页面声明了 back 时显示返回；二级及更深页面在手机端显示首页入口（桌面端侧栏常驻） */
 function TopbarNavButtons() {
@@ -135,7 +135,12 @@ export function StudioTopbar() {
         </header>
       </div>
       {collapsible ? (
-        <TopbarCollapseHandle collapsed={collapsed} onToggle={toggleHomeTopbar} />
+        <CollapseHandle
+          collapsed={collapsed}
+          onToggle={toggleHomeTopbar}
+          expandLabel="展开顶栏"
+          collapseLabel="收起顶栏"
+        />
       ) : null}
     </div>
   )

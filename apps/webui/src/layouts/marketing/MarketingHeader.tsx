@@ -18,7 +18,8 @@ const navLinks = [
   { label: "产品", href: "/" },
   { label: "定价", href: "/#pricing" },
   { label: "组件", href: "/components" },
-  { label: "示例", href: "/examples" }
+  { label: "示例", href: "/examples" },
+  { label: "数字座舱", href: "/sdoc/home" }
 ]
 
 /** 营销页顶部导航 */

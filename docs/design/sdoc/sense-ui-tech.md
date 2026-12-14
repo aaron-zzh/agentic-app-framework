@@ -3,10 +3,11 @@ level: Practice
 layer: Model
 purpose: Sense-UI 技术方案——前端包 @aaf/sense-ui 的结构与子路径、文档模型与指令引擎、组件与视图注册、时间线、画板宿主组件与宿主注入、迁入代码、webui 职责与路由、后端 sdoc.ui
 status: draft
-version: 0.10.1
-date: 2026-12-12
+version: 0.10.2
+date: 2026-12-14
 author: AI/architect
 changelog:
+  - 2026-12-14 | v0.10.2 组件与视图注册补「渲染器外观参考」：以 tmp/kokonutui 为基础参考，自己实现；动画库统一为 motion
   - 2026-12-12 | v0.10.1 DocMeta 增 apps；指令补 app.attach / app.detach 宏
   - 2026-12-12 | v0.10.0 撤销剪辑视图类型与 track / clip 指令及 timeline 子路径；分页视图补 tracks（视图级轨道）与页内节点 media 参数；layer.add 支持视图级；插件指令为宏
   - 2026-12-12 | v0.9.0 新增剪辑视图类型草案（ClipView、Track、Clip）与 track.* / clip.* 指令；子路径补 @aaf/sense-ui/timeline（按需加载）
@@ -321,6 +322,15 @@ export interface ViewKindDescriptor<V extends DocView = DocView> {
 
 按需加载：组件描述与视图种类描述体积小，随 core 同步注册；渲染器与插件按种类动态导入（`registerRenderer(type, viewKind, () => import(...))`）。`DocSurface` 打开文档时先扫描用到的视图种类、页内节点的组件类型与 `meta.plugins`，预加载对应渲染器与插件，未用到的不加载；逐帧渲染页把这一步计入就绪占用，加载完成前不截帧。加载失败按未知组件或未知视图降级。
 
+### 渲染器外观参考
+
+语义组件的渲染器外观与交互以 [Kokonut UI](https://kokonutui.com/docs) 为基础参考，源码在 `tmp/kokonutui`（MIT，组件以 React、Motion、lucide 实现，基础控件用 base-ui，不参与构建）。参考方式：
+
+- 自己实现，不经 shadcn CLI 安装：渲染器按 `SenseWidget` 描述与 `registerRenderer` 注册，属性、动作与状态由文档与组件定义驱动，不照搬示例里写死的数据与演示外壳。
+- 颜色改用主题变量（`bg-popover`、`text-primary` 等），跟随亮暗与主题色；手势不得抢占画板的选择、拖动与编辑。
+- 改编了某个组件的实现时，在文件头注明来源组件与 MIT，如 webui 的环形工具菜单 `features/sdoc/toolbox/RadialMenu.tsx` 改编自 Marking Menu。
+- 动画库：`@aaf/sense-ui` 用 `motion`（导入 `motion/react`），与 Kokonut UI 一致；webui 现用的 `framer-motion` 随包落地一并迁移（见待协调者登记）。
+
 ## 画板宿主组件
 
 ```text
@@ -528,4 +538,5 @@ interface RenderManifest {
 |---|---|
 | 前端包边界 | `packages/sense-ui` 打 Nx tag `scope:shared, type:engine`；`@nx/enforce-module-boundaries` 禁止依赖 `type:app`；`src/core`、`src/motion` 用 `no-restricted-imports` 禁止 `react`、`three` |
 | 迁入代码 | `features/agui/semantics` 删除后，agui 其余模块与 Sense-UI 界面生成（sdoc.ui.generate）的关系需统一规划 |
+| 动画库统一为 `motion` | `motion` 与 `framer-motion` 是同一个库（`motion` 为官方现名，包装同版本的 `framer-motion`，API 相同）。`@aaf/sense-ui` 落地时直接用 `motion`（导入 `motion/react`）；同时把 webui 的 `framer-motion` 12（36 个文件）迁到 `motion` 并升到同一大版本，迁移前查阅官方升级说明，全仓只留 `motion` |
 | 包导出方式 | `sense-ui` 以源码导出、webui `transpilePackages`，与现有 `packages/*` 的 dist 做法不一致；是否推广到其他包另行评估 |

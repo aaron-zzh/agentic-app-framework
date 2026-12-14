@@ -8,7 +8,6 @@
 
 import { Contrast, Info, Languages, Monitor, Moon, RotateCcw, Shrink, Sun } from "lucide-react"
 import { useTheme } from "next-themes"
-import { useEffect } from "react"
 import { Switch } from "@/components/ui/switch"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { type ThemeColor, useUIStore } from "@/lib/store/ui-store"
@@ -23,7 +22,8 @@ const COLOR_PRESETS: { value: ThemeColor; label: string; cssColor: string }[] = 
   { value: "orange", label: "行动橙", cssColor: "oklch(0.62 0.18 55)" },
   { value: "green", label: "绿色", cssColor: "oklch(0.55 0.17 155)" },
   { value: "rose", label: "玫红", cssColor: "oklch(0.55 0.2 10)" },
-  { value: "cyan", label: "青色", cssColor: "oklch(0.55 0.15 200)" }
+  { value: "cyan", label: "青色", cssColor: "oklch(0.55 0.15 200)" },
+  { value: "sdoc", label: "数字座舱", cssColor: "#ff3d8b" }
 ]
 
 /* ─── 开关卡片组件 ─────────────────────────────────────────── */
@@ -77,22 +77,6 @@ function ToggleCard({
 export function ThemeSettings() {
   const { theme, setTheme } = useTheme()
   const { themeColor, setThemeColor, compactLayout, toggleCompactLayout } = useUIStore()
-
-  // 同步 themeColor class 到 html 元素
-  useEffect(() => {
-    const html = document.documentElement
-    html.classList.remove(
-      "theme-blue",
-      "theme-purple",
-      "theme-orange",
-      "theme-green",
-      "theme-rose",
-      "theme-cyan"
-    )
-    if (themeColor !== "default") {
-      html.classList.add(`theme-${themeColor}`)
-    }
-  }, [themeColor])
 
   const isDark = theme === "dark"
 

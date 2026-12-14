@@ -3,10 +3,11 @@ level: Meaning
 layer: Product
 purpose: 智能文档（sdoc）产品与设计文档目录索引与阅读顺序
 status: draft
-version: 2.3.1
-date: 2026-12-12
+version: 2.4.0
+date: 2026-12-14
 author: AaronZZH & Kiro
 changelog:
+  - 2026-12-14 | v2.4.0 新增数字座舱设计 cockpit.md（组件架构与界面，由 AAF-140 需求与界面设计移入）；用户故事补 AAF-140
   - 2026-12-12 | v2.3.1 别名「智能座舱」统一改为「数字座舱」
   - 2026-12-12 | v2.3.0 aigc-publishing.md 移入场景子目录 scenario/
   - 2026-12-12 | v2.2.0 新增学记早期设计想法 idea-origin.md；领域模型与后端技术方案的内容说明随其修订更新
@@ -27,9 +28,11 @@ changelog:
 
 | 文档 | 内容 |
 |------|------|
-| [prd.md](prd.md) | 产品需求：背景、概念简表、验证场景与判定、分期、不做事项、风险 |
+| [prd.md](prd.md) | 产品需求：背景、概念简表、数字座舱顶层需求、验证场景与判定、分期、不做事项、风险 |
 | [domain-model.md](domain-model.md) | 领域模型：分层、概念、组合约束、时空、生成链路、模型不变量、持久化性质、学记术语对照、命名，是全部概念的唯一定义处 |
 | [interaction.md](interaction.md) | 交互流程、宿主与路由、分期与场景验证 |
+| [cockpit.md](cockpit.md) | 数字座舱：组件架构（外壳基础设施、应用框架、渲染链路、实时协作、DSL 注入、组件即文档）与界面（布局、入口、主题、实现位置） |
+| [cockpit.md](cockpit.md) | 数字座舱：组件架构（外壳基础设施、应用框架、渲染链路、实时协作、DSL 注入、组件即文档）与界面（布局、入口、主题、实现位置） |
 | [document-engine.md](document-engine.md) | 文档引擎：文档结构、引用、模板、指令与提案、版本、协同、关系与检索 |
 | [document-tech.md](document-tech.md) | 后端技术方案：`framework.engine.document`、`module.sdoc`、统一节点树存储（PG 表、动态字段、时空、Neo4j 图模型）、GraphQL 接口、视频生成 |
 | [sense-ui.md](sense-ui.md) | 语义组件引擎：组件注册与匹配、视图运行时、时钟与动效、逐帧渲染 |
@@ -48,6 +51,8 @@ changelog:
 | [AAF-136](../../task/v0.13/AAF-136/requirement.md) | 助理生成与修改文档 | 后续期 | P1 |
 | [AAF-137](../../task/v0.13/AAF-137/requirement.md) | 场景验证 S1：AIGC 演示编排与发布到本平台 | 后续期 | P1 |
 | [AAF-138](../../task/v0.13/AAF-138/requirement.md) | 场景验证 S2：教学课件 3D 讲解页 | 后续期 | P2 |
+| [AAF-140](../../task/v0.13/AAF-140/requirement.md) | 数字座舱应用框架 | 第一期 | P1 |
+| [AAF-140](../../task/v0.13/AAF-140/requirement.md) | 数字座舱应用框架 | 第一期 | P1 |
 
 ## 相关文档
 
