@@ -4,6 +4,7 @@
  */
 
 export { DataCapsule } from "./DataCapsule"
+export { EntryCard } from "./EntryCard"
 export {
   GlassCard,
   GlassCardBody,

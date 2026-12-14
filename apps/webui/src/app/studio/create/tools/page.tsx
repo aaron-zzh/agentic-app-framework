@@ -8,20 +8,16 @@
 "use client"
 
 import {
-  ArrowUpRight,
   Box,
   CheckSquare,
   Cloud,
   FileText,
-  Lock,
   Mic,
   PenSquare,
   QrCode,
   TrendingUp
 } from "lucide-react"
-import Link from "next/link"
-import { GlassCard, NeonChip } from "@/components/studio"
-import { cn } from "@/lib/utils/index"
+import { EntryCard } from "@/components/studio"
 
 interface Tool {
   key: string
@@ -125,51 +121,17 @@ export default function StudioCreateToolsPage() {
       </header>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {TOOLS.map((tool) => {
-          const Icon = tool.icon
-          const inner = (
-            <GlassCard
-              glow={tool.soon ? "none" : "accent"}
-              interactive={!tool.soon}
-              className={cn("h-full", tool.soon && "opacity-60")}
-            >
-              <div className="flex h-full flex-col gap-3 p-5">
-                <div className="flex items-start justify-between gap-2">
-                  <div
-                    className={`flex size-10 items-center justify-center rounded-xl bg-foreground/[0.04] text-${tool.tone}-300`}
-                  >
-                    <Icon className="size-5" />
-                  </div>
-                  {tool.soon && (
-                    <NeonChip tone="neutral" size="sm">
-                      <Lock className="size-3" />
-                      敬请期待
-                    </NeonChip>
-                  )}
-                </div>
-                <div className="space-y-1">
-                  <p className="font-medium text-base">{tool.title}</p>
-                  <p className="text-muted-foreground text-xs leading-5">{tool.desc}</p>
-                </div>
-                {!tool.soon && (
-                  <div className="mt-auto flex items-center justify-between text-muted-foreground text-xs">
-                    <span>立即使用</span>
-                    <ArrowUpRight className="size-3.5" />
-                  </div>
-                )}
-              </div>
-            </GlassCard>
-          )
-
-          if (tool.href && !tool.soon) {
-            return (
-              <Link key={tool.key} href={tool.href} className="block focus-visible:outline-none">
-                {inner}
-              </Link>
-            )
-          }
-          return <div key={tool.key}>{inner}</div>
-        })}
+        {TOOLS.map((tool) => (
+          <EntryCard
+            key={tool.key}
+            title={tool.title}
+            desc={tool.desc}
+            icon={tool.icon}
+            tone={tool.tone}
+            href={tool.href}
+            soon={tool.soon}
+          />
+        ))}
       </div>
     </div>
   )

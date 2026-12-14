@@ -1,4 +1,4 @@
-import Link from "next/link"
+import { EntryCard } from "@/components/studio"
 import { COMPONENT_SECTIONS } from "../components/sections"
 
 const EXAMPLES = [
@@ -137,14 +137,7 @@ export default function ExamplesPage() {
             <h2 className="mb-4 font-semibold text-lg">{group.category}</h2>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
               {group.items.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="rounded-lg border bg-card p-4 transition-colors hover:bg-accent"
-                >
-                  <div className="font-medium text-sm">{item.title}</div>
-                  <div className="mt-1 text-muted-foreground text-xs">{item.desc}</div>
-                </Link>
+                <EntryCard key={item.href} title={item.title} desc={item.desc} href={item.href} />
               ))}
             </div>
           </section>
