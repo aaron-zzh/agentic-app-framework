@@ -67,7 +67,9 @@ export function SenseUiProvider({
   children: ReactNode
 }) {
   return (
-    <SenseUiContext.Provider value={{ ...DEFAULT_HOST, ...value }}>{children}</SenseUiContext.Provider>
+    <SenseUiContext.Provider value={{ ...DEFAULT_HOST, ...value }}>
+      {children}
+    </SenseUiContext.Provider>
   )
 }
 

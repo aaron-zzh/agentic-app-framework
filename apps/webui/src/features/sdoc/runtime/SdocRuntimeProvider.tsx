@@ -11,6 +11,7 @@
 import { createContext, useContext, useState } from "react"
 import { $url } from "@/lib/utils"
 import { type SenseUiHost, SenseUiProvider } from "../sense-ui/core/provider"
+import type { WidgetRegistry } from "../sense-ui/core/registry"
 import { useRadialMenuStore } from "../toolbox/radial-store"
 import { type CollabClient, createPlaceholderCollabClient } from "./collab"
 import { type CommandBus, createLocalCommandBus } from "./command-bus"
@@ -25,7 +26,6 @@ import {
 } from "./resolvers"
 import type { SourceRegistry } from "./source-registry"
 import type { ViewRegistry } from "./view-registry"
-import type { WidgetRegistry } from "../sense-ui/core/registry"
 
 export interface SdocRuntime {
   docs: DocResolver

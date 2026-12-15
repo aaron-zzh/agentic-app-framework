@@ -14,10 +14,10 @@ import { useSdocWidgetDefs } from "../data/queries"
 import { SDOC_TYPE_DOCS } from "../data/types"
 import { checkDisplay, type DisplayCheckLevel } from "../runtime/display-check"
 import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
-import { semanticLabel } from "../sense-ui/core/semantics"
 import { isTypeDefContent, isWidgetNode } from "../runtime/structure"
 import type { JsonSchema } from "../sense-ui/core/schema"
 import { contentSchema } from "../sense-ui/core/schema"
+import { semanticLabel } from "../sense-ui/core/semantics"
 
 type BadgeVariant = "secondary" | "destructive" | "outline"
 

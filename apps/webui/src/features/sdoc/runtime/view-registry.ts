@@ -12,8 +12,8 @@
 
 import type { ComponentType } from "react"
 import type { SdocDocSummary } from "../data/fixtures"
-import type { SdocCommand } from "./command-bus"
 import type { ListItem } from "../sense-ui/core/list-item"
+import type { SdocCommand } from "./command-bus"
 
 export type ViewKindClass = "auto" | "arranged"
 

@@ -20,9 +20,7 @@ export function CardWidget({ props, children }: WidgetComponentProps) {
       {(parsed.title || parsed.badge) && (
         <header className="mb-3 flex items-center justify-between gap-2">
           <h3 className="truncate font-medium text-sm">{parsed.title}</h3>
-          {parsed.badge && (
-            <span className={BADGE_SECONDARY}>{parsed.badge}</span>
-          )}
+          {parsed.badge && <span className={BADGE_SECONDARY}>{parsed.badge}</span>}
         </header>
       )}
       <div className="flex flex-col gap-3">{children}</div>

@@ -20,8 +20,8 @@ import { CockpitMonitor } from "../../features/sdoc/monitor/CockpitMonitor"
 import { CockpitNav } from "../../features/sdoc/nav/CockpitNav"
 import { CockpitNavPanel } from "../../features/sdoc/nav/CockpitNavPanel"
 import { CockpitProperties } from "../../features/sdoc/properties/CockpitProperties"
-import { CockpitTopbar } from "../../features/sdoc/topbar/CockpitTopbar"
 import { useCockpitStore } from "../../features/sdoc/shell/store"
+import { CockpitTopbar } from "../../features/sdoc/topbar/CockpitTopbar"
 
 /**
  * 助理模块：右下角浮动按钮 + 助理面板，开合状态属外壳界面状态。

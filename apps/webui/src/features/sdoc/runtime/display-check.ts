@@ -9,8 +9,8 @@
  * @author AaronZZH & Kiro
  */
 
-import { semanticsOf } from "../sense-ui/core/semantics"
 import type { JsonSchema } from "../sense-ui/core/schema"
+import { semanticsOf } from "../sense-ui/core/semantics"
 import { isPathBinding, type WidgetDefContent, type WidgetNode } from "./structure"
 
 export type DisplayCheckLevel = "ok" | "warn" | "unknown"

@@ -10,9 +10,9 @@
  */
 
 import { z } from "zod"
-import { semantic } from "../sense-ui/core/semantics"
 import type { WidgetDefContent } from "../runtime/structure"
 import { propsSchema } from "../sense-ui/core/schema"
+import { semantic } from "../sense-ui/core/semantics"
 import { buttonPropsSchema } from "../sense-ui/widgets/button.schema"
 import { cardPropsSchema } from "../sense-ui/widgets/card.schema"
 import { cardFlipPropsSchema } from "../sense-ui/widgets/card-flip.schema"
