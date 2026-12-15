@@ -8,7 +8,6 @@
 
 import { Tldraw } from "tldraw"
 import "tldraw/tldraw.css"
-import { TypographyH1, TypographyMuted } from "@/components/ui/typography"
 import { tldrawAssetUrls } from "@/lib/tldraw/asset-urls"
 
 export default function CanvasExamplePage() {

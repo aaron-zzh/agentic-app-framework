@@ -99,7 +99,8 @@ export default function ReactQueryExamplePage() {
       <div className="mb-6 space-y-2">
         <TypographyH1>React Query</TypographyH1>
         <TypographyMuted>
-          TanStack Query 管理服务端状态：缓存、后台刷新、变更后失效与乐观更新。数据为内存模拟，刷新页面前保持。
+          TanStack Query
+          管理服务端状态：缓存、后台刷新、变更后失效与乐观更新。数据为内存模拟，刷新页面前保持。
         </TypographyMuted>
       </div>
 

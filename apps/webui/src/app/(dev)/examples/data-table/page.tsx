@@ -69,7 +69,9 @@ const COLUMNS: ColumnDef<EmployeeRow>[] = [
     cell: ({ getValue }) => {
       const status = String(getValue())
       return (
-        <Badge variant={status === "在职" ? "default" : status === "试用" ? "secondary" : "outline"}>
+        <Badge
+          variant={status === "在职" ? "default" : status === "试用" ? "secondary" : "outline"}
+        >
           {status}
         </Badge>
       )
@@ -119,7 +121,8 @@ export default function DataTableExamplePage() {
       <div className="mb-6 space-y-2">
         <TypographyH1>数据表格</TypographyH1>
         <TypographyMuted>
-          TanStack Table 负责排序与筛选，TanStack Virtual 只渲染可见行。点击表头排序，在搜索框输入关键字筛选。
+          TanStack Table 负责排序与筛选，TanStack Virtual
+          只渲染可见行。点击表头排序，在搜索框输入关键字筛选。
         </TypographyMuted>
       </div>
 

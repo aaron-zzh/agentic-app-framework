@@ -23,15 +23,7 @@ const BLUR_DATA_URL =
 
 const OSS_SAMPLE = "https://demo.oss-cn-hangzhou.aliyuncs.com/assets/demos/1.webp"
 
-function Section({
-  title,
-  desc,
-  children
-}: {
-  title: string
-  desc: string
-  children: ReactNode
-}) {
+function Section({ title, desc, children }: { title: string; desc: string; children: ReactNode }) {
   return (
     <Card>
       <CardHeader>
@@ -55,10 +47,7 @@ export default function NextImageExamplePage() {
       </div>
 
       <div className="space-y-6">
-        <Section
-          title="固定宽高"
-          desc="传入 width / height 预留版面，避免加载时页面跳动（CLS）。"
-        >
+        <Section title="固定宽高" desc="传入 width / height 预留版面，避免加载时页面跳动（CLS）。">
           <Image
             src={DEMO_1}
             alt="固定宽高示例"

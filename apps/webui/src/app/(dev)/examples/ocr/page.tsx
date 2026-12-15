@@ -178,9 +178,7 @@ export default function OcrExamplePage() {
     <PageContainer maxWidth="lg">
       <div className="mb-6 space-y-2">
         <TypographyH1>Qwen-OCR 文字识别</TypographyH1>
-        <TypographyMuted>
-          支持通用识别、多语言、信息抽取、表格/文档解析等任务
-        </TypographyMuted>
+        <TypographyMuted>支持通用识别、多语言、信息抽取、表格/文档解析等任务</TypographyMuted>
         <TypographyMuted className="text-xs">
           图像限制：BMP / JPEG / PNG / TIFF / WEBP / HEIC 格式，URL 方式单张 ≤ 20MB，宽高比 ≤
           200:1，分辨率建议 ≤ 8K。文字过小或分辨率低时可能产生幻觉。

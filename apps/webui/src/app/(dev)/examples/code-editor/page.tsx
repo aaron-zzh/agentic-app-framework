@@ -132,7 +132,8 @@ export default function CodeEditorExamplePage() {
       <div className="mb-6 space-y-2">
         <TypographyH1>代码编辑器</TypographyH1>
         <TypographyMuted>
-          Monaco Editor（VS Code 同款内核）：语法高亮、智能缩进、格式化与差异对比，主题跟随亮暗模式。
+          Monaco Editor（VS Code
+          同款内核）：语法高亮、智能缩进、格式化与差异对比，主题跟随亮暗模式。
         </TypographyMuted>
       </div>
 

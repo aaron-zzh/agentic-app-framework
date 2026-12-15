@@ -7,16 +7,7 @@
 
 "use client"
 
-import {
-  Box,
-  CheckSquare,
-  Cloud,
-  FileText,
-  Mic,
-  PenSquare,
-  QrCode,
-  TrendingUp
-} from "lucide-react"
+import { Box, CheckSquare, Cloud, FileText, Mic, PenSquare, QrCode, TrendingUp } from "lucide-react"
 import { EntryCard } from "@/components/studio"
 
 interface Tool {

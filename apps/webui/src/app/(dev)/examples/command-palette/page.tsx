@@ -121,7 +121,8 @@ export default function CommandPaletteExamplePage() {
       <div className="mb-6 space-y-2">
         <TypographyH1>命令面板</TypographyH1>
         <TypographyMuted>
-          cmdk 提供模糊搜索与键盘导航：上下键选择，回车执行，Esc 关闭。搜索支持关键词，例如输入 monaco 可找到代码编辑器。
+          cmdk 提供模糊搜索与键盘导航：上下键选择，回车执行，Esc 关闭。搜索支持关键词，例如输入
+          monaco 可找到代码编辑器。
         </TypographyMuted>
       </div>
 
@@ -148,7 +149,12 @@ export default function CommandPaletteExamplePage() {
         </Card>
       </div>
 
-      <CommandDialog open={open} onOpenChange={setOpen} title="命令面板" description="搜索页面或执行命令">
+      <CommandDialog
+        open={open}
+        onOpenChange={setOpen}
+        title="命令面板"
+        description="搜索页面或执行命令"
+      >
         <PaletteContent onDone={() => setOpen(false)} />
       </CommandDialog>
     </PageContainer>
