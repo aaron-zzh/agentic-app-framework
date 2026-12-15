@@ -6,8 +6,8 @@
 
 "use client"
 
-import type { WidgetComponentProps } from "../../runtime/widget-registry"
-import { useWidgetProps } from "../use-widget-props"
+import type { WidgetComponentProps } from "../core/registry"
+import { useWidgetProps } from "../core/use-widget-props"
 import { valuePropsSchema } from "./value.schema"
 
 export function ValueWidget({ props }: WidgetComponentProps) {

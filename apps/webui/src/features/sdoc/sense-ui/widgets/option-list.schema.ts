@@ -5,7 +5,7 @@
  */
 
 import { z } from "zod"
-import { semantic } from "../../runtime/semantics"
+import { semantic } from "../core/semantics"
 
 export const optionItemSchema = z.object({
   value: z.string().describe("选项的值"),

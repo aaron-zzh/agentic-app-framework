@@ -27,12 +27,12 @@ import { useQueries } from "@tanstack/react-query"
 import { Puzzle } from "lucide-react"
 import { createContext, useContext, useEffect, useMemo, useState } from "react"
 import { useSdocWidgetDefs } from "../data/queries"
+import type { JsonSchema } from "../sense-ui/core/schema"
 import { useContainerScope } from "../sense-ui/widgets/container"
 import { sdocDebug } from "./debug-log"
 import { useSdocRuntime } from "./SdocRuntimeProvider"
 import {
   isPathBinding,
-  type JsonSchema,
   type WidgetActionBinding,
   type WidgetDefContent,
   type WidgetNode

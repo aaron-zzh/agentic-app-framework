@@ -10,30 +10,12 @@
  */
 
 import { create } from "zustand"
+import type { MenuRequest } from "../sense-ui/core/provider"
 
-/**
- * 打开方式：
- * - press：长按打开，指针仍按着，拖向某项后松开即选中，在中心松开则转为 sticky；
- * - sticky：右击或键盘打开，移动指针瞄准，再点击选中，点中心取消。
- */
-export type RadialMenuMode = "press" | "sticky"
-
-export interface RadialMenuRequest {
-  /** 菜单中心（视口坐标） */
-  x: number
-  y: number
-  /** 右击处所在的画板，指令投递到该画板；不在画板内时投递到焦点画板 */
-  boardId?: string
-  /** 右击处对应的文档（画板打开的文档或导航项引用的文档） */
-  docUid?: string
-  /** 上下文键，从内到外排列，取第一个在结构文档中配置了工具的键，如 kind:space、doc、empty、region:nav */
-  contexts: string[]
-  mode: RadialMenuMode
-}
-
+/** 打开请求即容器发出的菜单请求（位置、上下文链、画板、文档、打开方式），定义在 sense-ui */
 interface RadialMenuState {
-  request: (RadialMenuRequest & { openedAt: number }) | null
-  open: (request: RadialMenuRequest) => void
+  request: (MenuRequest & { openedAt: number }) | null
+  open: (request: MenuRequest) => void
   close: () => void
 }
 

@@ -14,7 +14,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import type { SdocDocSummary } from "../data/fixtures"
 import type { SdocCommand } from "./command-bus"
 import { useSdocRuntime } from "./SdocRuntimeProvider"
-import { matchWidget } from "./widget-registry"
+import { matchWidget } from "../sense-ui/core/registry"
 
 export interface RenderEngineProps {
   source: { kind: "version"; doc: SdocDocSummary }

@@ -10,22 +10,24 @@
 
 "use client"
 
-import { Button } from "@/components/ui/button"
-import type { ListItem } from "../../runtime/content-schemas"
-import { getSdocIcon } from "../../runtime/icons"
-import type { WidgetComponentProps } from "../../runtime/widget-registry"
-import { placeholderCover } from "../cover"
-import { useWidgetProps } from "../use-widget-props"
+import { usePlaceholderCover } from "../core/cover"
+import type { ListItem } from "../core/list-item"
+import { useSenseUi } from "../core/provider"
+import type { WidgetComponentProps } from "../core/registry"
+import { BUTTON_OUTLINE_SM } from "../core/styles"
+import { useWidgetProps } from "../core/use-widget-props"
 import { cardFlipPropsSchema } from "./card-flip.schema"
 import { FlipCard } from "./flip-card"
 
 // 正面：本地占位封面铺满，底部渐暗衬出白字
 function Front({ item }: { item: ListItem }) {
-  const Icon = getSdocIcon(item.icon ?? "square")
+  const { icon } = useSenseUi()
+  const cover = usePlaceholderCover()
+  const Icon = icon(item.icon ?? "square")
   return (
     <div
       className="relative flex h-full flex-col bg-center bg-cover p-4 text-white"
-      style={{ backgroundImage: placeholderCover(item.key) }}
+      style={{ backgroundImage: cover(item.key) }}
     >
       <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
       <span className="relative flex size-9 items-center justify-center rounded-lg bg-background/70 backdrop-blur-sm">
@@ -47,15 +49,13 @@ function Back({ item, onOpen }: { item: ListItem; onOpen?: (ref: string) => void
         {item.description ?? "（无说明）"}
       </p>
       {item.ref && onOpen && (
-        <Button
+        <button
           type="button"
-          size="sm"
-          variant="outline"
-          className="mt-auto"
+          className={`${BUTTON_OUTLINE_SM} mt-auto`}
           onClick={() => item.ref && onOpen(item.ref)}
         >
           打开
-        </Button>
+        </button>
       )}
     </div>
   )

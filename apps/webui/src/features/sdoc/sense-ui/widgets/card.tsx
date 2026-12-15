@@ -1,15 +1,15 @@
 /**
  * 基础语义组件 sense.card（容器）：带标题与徽标的卡片，children 依次纵向排列。
- * 属性见 card.schema.ts；不依赖业务组件，外观用 components/ui 的基础样式。
+ * 属性见 card.schema.ts；不依赖宿主组件，外观用 core/styles 的基础样式。
  *
  * @author AaronZZH & Kiro
  */
 
 "use client"
 
-import { Badge } from "@/components/ui/badge"
-import type { WidgetComponentProps } from "../../runtime/widget-registry"
-import { useWidgetProps } from "../use-widget-props"
+import type { WidgetComponentProps } from "../core/registry"
+import { BADGE_SECONDARY } from "../core/styles"
+import { useWidgetProps } from "../core/use-widget-props"
 import { cardPropsSchema } from "./card.schema"
 
 export function CardWidget({ props, children }: WidgetComponentProps) {
@@ -21,9 +21,7 @@ export function CardWidget({ props, children }: WidgetComponentProps) {
         <header className="mb-3 flex items-center justify-between gap-2">
           <h3 className="truncate font-medium text-sm">{parsed.title}</h3>
           {parsed.badge && (
-            <Badge variant="secondary" className="shrink-0">
-              {parsed.badge}
-            </Badge>
+            <span className={BADGE_SECONDARY}>{parsed.badge}</span>
           )}
         </header>
       )}

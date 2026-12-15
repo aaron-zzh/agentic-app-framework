@@ -6,20 +6,21 @@
 
 "use client"
 
-import { Button } from "@/components/ui/button"
-import { getSdocIcon } from "../../runtime/icons"
-import type { WidgetComponentProps } from "../../runtime/widget-registry"
-import { useWidgetProps } from "../use-widget-props"
+import { useSenseUi } from "../core/provider"
+import type { WidgetComponentProps } from "../core/registry"
+import { BUTTON_OUTLINE_SM } from "../core/styles"
+import { useWidgetProps } from "../core/use-widget-props"
 import { buttonPropsSchema } from "./button.schema"
 
 export function ButtonWidget({ props, emit }: WidgetComponentProps) {
+  const { icon } = useSenseUi()
   const parsed = useWidgetProps("sense.button", buttonPropsSchema, props)
   if (!parsed) return null
-  const Icon = parsed.icon ? getSdocIcon(parsed.icon) : null
+  const Icon = parsed.icon ? icon(parsed.icon) : null
   return (
-    <Button type="button" variant="outline" size="sm" onClick={() => emit("press")}>
+    <button type="button" className={BUTTON_OUTLINE_SM} onClick={() => emit("press")}>
       {Icon && <Icon className="size-4" />}
       {parsed.label}
-    </Button>
+    </button>
   )
 }

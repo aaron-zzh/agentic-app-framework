@@ -5,8 +5,8 @@
  */
 
 import { z } from "zod"
-import { listItemSchema } from "../../runtime/content-schemas"
-import { semantic } from "../../runtime/semantics"
+import { listItemSchema } from "../core/list-item"
+import { semantic } from "../core/semantics"
 
 export const cardFlipPropsSchema = z.object({
   items: z

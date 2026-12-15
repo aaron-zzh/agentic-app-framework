@@ -12,7 +12,7 @@ import {
   HOME_PANEL_GAP,
   HOME_RIGHT_PANEL_WIDTH
 } from "@/features/studio/home/cockpit-dimensions"
-import type { WidgetComponentProps } from "../runtime/widget-registry"
+import type { WidgetComponentProps } from "../sense-ui/core/registry"
 
 /** 右栏底部为外壳的助理浮动按钮（48px）让出的高度 */
 const ASSISTANT_BUTTON_CLEARANCE = 48 + HOME_PANEL_GAP

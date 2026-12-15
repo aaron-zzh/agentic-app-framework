@@ -1,7 +1,7 @@
 /**
  * 语义组件注册表：组件声明能呈现的内容语义，渲染引擎按语义匹配组件，或按组件树节点的 widget 键直接取组件。
  * 组件定义是 widget 文档，渲染实现由代码注册（component）；只登记了语义、还没有实现的组件渲染占位。
- * 注册表由外壳经 SdocRuntimeProvider 提供，与模块注册表一致。@aaf/sense-ui 落地后迁入其 core/semantics，不保留两套。
+ * 注册表由宿主创建并提供（数字座舱经 SdocRuntimeProvider），组件实现只依赖这里的类型。
  *
  * @example
  * const widgets = createWidgetRegistry([

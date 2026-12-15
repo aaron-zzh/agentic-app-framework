@@ -13,7 +13,7 @@ import { useSdocDoc } from "../data/queries"
 import { type NavEntry, navDocContentSchema } from "../runtime/content-schemas"
 import { getSdocIcon } from "../runtime/icons"
 import type { ViewRenderProps } from "../runtime/view-registry"
-import { issueText } from "../sense-ui/schema"
+import { issueText } from "../sense-ui/core/schema"
 
 const STYLE_LABELS = { icon: "图标行", section: "分组", footer: "底部" } as const
 

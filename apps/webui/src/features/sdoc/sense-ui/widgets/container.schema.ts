@@ -6,7 +6,7 @@
  */
 
 import { z } from "zod"
-import { docRef } from "../schema"
+import { docRef } from "../core/schema"
 
 export const containerPropsSchema = z.object({
   as: z

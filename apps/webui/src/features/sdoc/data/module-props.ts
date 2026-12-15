@@ -6,7 +6,7 @@
  */
 
 import { z } from "zod"
-import { docRef } from "../sense-ui/schema"
+import { docRef } from "../sense-ui/core/schema"
 
 /** 没有属性的模块 */
 export const emptyProps = z.object({})

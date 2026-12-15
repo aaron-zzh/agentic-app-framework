@@ -7,9 +7,9 @@
 
 "use client"
 
-import { cn } from "@/lib/utils"
-import type { WidgetComponentProps } from "../../runtime/widget-registry"
-import { useWidgetProps } from "../use-widget-props"
+import { cn } from "../core/cn"
+import type { WidgetComponentProps } from "../core/registry"
+import { useWidgetProps } from "../core/use-widget-props"
 import { optionListPropsSchema } from "./option-list.schema"
 
 export function OptionListWidget({ props, emit }: WidgetComponentProps) {

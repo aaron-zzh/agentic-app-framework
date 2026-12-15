@@ -19,7 +19,7 @@ import {
   useRef,
   useState
 } from "react"
-import { cn } from "@/lib/utils"
+import { cn } from "../core/cn"
 
 // 拖动每像素转动的角度
 const DEG_PER_PX = 0.6

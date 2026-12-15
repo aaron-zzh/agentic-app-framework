@@ -4,9 +4,9 @@
  *
  * 容器提供：
  * - 上下文：自身的上下文键加在外层容器之前，从内到外形成一条链（如 kind:space → doc → board → region:main）；
- * - 右击与长按：按上下文链弹出环形工具菜单，工具由应用结构中工具箱的 radial 配置决定；
- *   嵌套时只由最内层容器响应，外层不重复打开；输入框内保留浏览器菜单；
- * - 指令目标：记录所在画板与对应文档，环形菜单的指令投递到该画板，不在画板内时投递到焦点画板。
+ * - 右击与长按：带着上下文链、画板与文档请宿主打开上下文菜单（宿主经 SenseUiProvider 的 openMenu 提供，
+ *   如数字座舱的环形工具菜单）；嵌套时只由最内层容器响应，外层不重复打开；输入框内保留浏览器菜单；
+ * - 指令目标：记录所在画板与对应文档，宿主据此决定菜单中的指令投递到哪里。
  *
  * 不带样式：外观由使用方的 className 决定，容器只管行为。
  * 属性类型取自 containerPropsSchema（与组件定义文档同一份 zod）；组件树中以 sense.container 使用时由 ContainerWidget 适配。
@@ -22,10 +22,9 @@
 
 import { createContext, useContext, useEffect, useMemo } from "react"
 import type { z } from "zod"
-import { sdocDebug } from "../../runtime/debug-log"
-import type { WidgetComponentProps } from "../../runtime/widget-registry"
-import { type RadialMenuMode, useRadialMenuStore } from "../../toolbox/radial-store"
-import { useLongPress } from "../../toolbox/use-long-press"
+import { type MenuMode, useSenseUi } from "../core/provider"
+import type { WidgetComponentProps } from "../core/registry"
+import { useLongPress } from "../core/use-long-press"
 import { containerPropsSchema } from "./container.schema"
 
 /** 容器作用域：嵌套的容器继承外层的上下文链、画板与文档 */
@@ -73,8 +72,8 @@ export function SenseContainer({
     }),
     [contextKey, parent, boardId, docUid]
   )
-  const openRadial = useRadialMenuStore((s) => s.open)
-  const open = (x: number, y: number, mode: RadialMenuMode) => openRadial({ x, y, ...scope, mode })
+  const { openMenu } = useSenseUi()
+  const open = (x: number, y: number, mode: MenuMode) => openMenu({ x, y, ...scope, mode })
   const longPress = useLongPress((x, y) => open(x, y, "press"))
 
   return (
@@ -99,8 +98,7 @@ export function SenseContainer({
             return
           }
           e.preventDefault()
-          // 菜单已打开（如触屏长按后浏览器补发的 contextmenu）时不重复打开
-          if (useRadialMenuStore.getState().request) return
+          // 菜单已打开（如触屏长按后浏览器补发的 contextmenu）时由宿主忽略
           open(e.clientX, e.clientY, "sticky")
         }}
       >
@@ -115,12 +113,13 @@ export function SenseContainer({
  * 属性不合法时只渲染子节点，并记一条调试告警。
  */
 export function ContainerWidget({ props, children }: WidgetComponentProps) {
+  const { report } = useSenseUi()
   const parsed = containerPropsSchema.safeParse(props)
   const issue = parsed.success ? "" : parsed.error.issues.map((item) => item.message).join("；")
 
   useEffect(() => {
-    if (issue) sdocDebug.warn("组件", `sense.container 属性不合法：${issue}`)
-  }, [issue])
+    if (issue) report("组件", `sense.container 属性不合法：${issue}`)
+  }, [report, issue])
 
   if (!parsed.success) return <>{children}</>
   return <SenseContainer {...parsed.data}>{children}</SenseContainer>

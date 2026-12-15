@@ -9,7 +9,7 @@
  * @author AaronZZH & Kiro
  */
 
-import { createWidgetRegistry } from "../runtime/widget-registry"
+import { createWidgetRegistry } from "../sense-ui/core/registry"
 import { ButtonWidget } from "../sense-ui/widgets/button"
 import { CardWidget } from "../sense-ui/widgets/card"
 import { CardFlipWidget } from "../sense-ui/widgets/card-flip"

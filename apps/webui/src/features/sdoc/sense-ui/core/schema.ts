@@ -1,7 +1,7 @@
 /**
  * 定义文档的 schema 工具：组件与模块的属性以 zod 为源头，经 z.toJSONSchema 生成 JSON Schema（draft 2020-12），
- * 写进组件定义与模块定义文档，写法与 A2UI catalog 的组件属性一致。建 @aaf/sense-ui 包后随 core 迁入，
- * 生成的 JSON 放 catalog/，供后端校验与助理工具使用。
+ * 写进组件定义与模块定义文档，写法与 A2UI catalog 的组件属性一致。以后生成的 JSON 放包的 catalog/，
+ * 供后端校验与助理工具使用。
  *
  * @example
  * const props = z.object({ source: docRef("导航文档的 uid") })
@@ -11,7 +11,12 @@
  */
 
 import { z } from "zod"
-import type { JsonSchema } from "../runtime/structure"
+
+/**
+ * JSON Schema（draft 2020-12）对象，与 A2UI catalog 的组件属性写法一致。
+ * 由代码中的 zod schema 经 z.toJSONSchema 生成，不手写。
+ */
+export type JsonSchema = Record<string, unknown>
 
 /** 文档 uid：JSON Schema 中为 string，format 为 doc-ref */
 export function docRef(description: string) {

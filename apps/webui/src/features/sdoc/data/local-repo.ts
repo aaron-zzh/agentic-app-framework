@@ -19,7 +19,7 @@ import {
   isWidgetDefContent,
   widgetImplementationError
 } from "../runtime/structure"
-import { issueText } from "../sense-ui/schema"
+import { issueText } from "../sense-ui/core/schema"
 import { COCKPIT_APP_DOC } from "./cockpit"
 import {
   SDOC_APP_DOCS,

@@ -19,7 +19,7 @@ import {
   workspaceContentSchema
 } from "../runtime/content-schemas"
 import type { TypeDefContent } from "../runtime/structure"
-import { contentSchema } from "../sense-ui/schema"
+import { contentSchema } from "../sense-ui/core/schema"
 import type { SdocDocSummary } from "./fixtures"
 
 /** 一个业务类型的 zod：内容层必有，视图层可选 */

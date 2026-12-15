@@ -9,7 +9,7 @@
  */
 
 import type { ModuleDefContent } from "../runtime/structure"
-import { propsSchema } from "../sense-ui/schema"
+import { propsSchema } from "../sense-ui/core/schema"
 import type { SdocDocSummary } from "./fixtures"
 import {
   appLauncherProps,

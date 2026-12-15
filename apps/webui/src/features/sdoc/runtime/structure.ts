@@ -9,6 +9,7 @@
  */
 
 import type { z } from "zod"
+import type { JsonSchema } from "../sense-ui/core/schema"
 import {
   appStructureContentSchema,
   directoryContentSchema,
@@ -36,11 +37,6 @@ export interface AppStructureDoc extends AppStructureContent {
   title: string
 }
 
-/**
- * JSON Schema（draft 2020-12）对象，与 A2UI catalog 的组件属性写法一致。
- * 由代码中的 zod schema 经 z.toJSONSchema 生成（见 sense-ui/schema），不手写。
- */
-export type JsonSchema = Record<string, unknown>
 /** 动作的定义：组件经 emit 发出，文档的 on 决定做什么 */
 export interface ActionDef {
   description: string
@@ -173,7 +169,7 @@ export interface WidgetDefContent {
   tree?: WidgetNode
   /** 组件树中用到的组件键：有 tree 时必填，须与树中出现的组件一致，用于依赖检查与按需加载渲染器 */
   uses?: string[]
-  /** 能呈现的内容语义（见 runtime/semantics.ts 的词表）；属性期望的语义写在属性 schema 的 x-semantic */
+  /** 能呈现的内容语义（见 sense-ui/core/semantics.ts 的词表）；属性期望的语义写在属性 schema 的 x-semantic */
   semantics: string[]
   /** 给 AI 的使用说明：适合什么数据、怎么摆放（同 A2UI catalog 的 instructions） */
   instructions?: string

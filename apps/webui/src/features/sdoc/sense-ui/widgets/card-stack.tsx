@@ -10,21 +10,23 @@
 
 "use client"
 
-import type { ListItem } from "../../runtime/content-schemas"
-import { getSdocIcon } from "../../runtime/icons"
-import type { WidgetComponentProps } from "../../runtime/widget-registry"
-import { placeholderCover } from "../cover"
-import { useWidgetProps } from "../use-widget-props"
+import { usePlaceholderCover } from "../core/cover"
+import type { ListItem } from "../core/list-item"
+import { useSenseUi } from "../core/provider"
+import type { WidgetComponentProps } from "../core/registry"
+import { useWidgetProps } from "../core/use-widget-props"
 import { cardStackPropsSchema } from "./card-stack.schema"
 import { CardStack, type DeckCard } from "./stack-deck"
 
 // 插图：本地占位封面铺满，左上角用磨砂小牌标出条目图标
 function Art({ coverKey, icon }: { coverKey: string; icon?: string }) {
-  const Icon = getSdocIcon(icon ?? "square")
+  const host = useSenseUi()
+  const cover = usePlaceholderCover()
+  const Icon = host.icon(icon ?? "square")
   return (
     <span
       className="relative block h-full w-full bg-center bg-cover"
-      style={{ backgroundImage: placeholderCover(coverKey) }}
+      style={{ backgroundImage: cover(coverKey) }}
     >
       <span className="absolute top-2 left-2 flex size-8 items-center justify-center rounded-lg bg-background/70 backdrop-blur-sm">
         <Icon className="size-4 text-primary" />

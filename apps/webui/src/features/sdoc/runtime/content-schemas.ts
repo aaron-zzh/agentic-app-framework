@@ -9,7 +9,8 @@
  */
 
 import { z } from "zod"
-import { docRef } from "../sense-ui/schema"
+import { listItemSchema } from "../sense-ui/core/list-item"
+import { docRef } from "../sense-ui/core/schema"
 
 /** 目录文档可列出的分区：apps 为应用文档，system 为座舱自身的定义文档 */
 export const SDOC_LIST_SECTIONS = [
@@ -112,15 +113,6 @@ export type WorkspaceContent = z.output<typeof workspaceContentSchema>
 
 // ─── 块与分页 ───
 
-/** 条目：列表块与条目列表组件的一项 */
-export const listItemSchema = z.object({
-  key: z.string().describe("条目键，列表内唯一"),
-  title: z.string().describe("标题"),
-  subtitle: z.string().optional().describe("副标题，如类型"),
-  description: z.string().optional().describe("说明"),
-  icon: z.string().optional().describe("lucide 图标名"),
-  ref: docRef("条目引用的文档，点击时打开").optional()
-})
 
 const blockId = z.string().describe("块 ID，文档内唯一")
 
@@ -150,7 +142,6 @@ export const blockSchema = z.discriminatedUnion("kind", [
 /** 文档的块列表：富文本视图逐块呈现，遇到 page 块分页 */
 export const blocksSchema = z.array(blockSchema)
 
-export type ListItem = z.output<typeof listItemSchema>
 export type Block = z.output<typeof blockSchema>
 
 // ─── 文件夹 ───

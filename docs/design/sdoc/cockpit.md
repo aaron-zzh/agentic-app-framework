@@ -3,10 +3,11 @@ level: Practice
 layer: Model
 purpose: 数字座舱（智能文档外壳）的组件架构与界面设计：外壳基础设施、应用框架组成、画板渲染链路、实时协作、DSL 注入、组件即文档，以及布局、入口、主题与组件划分
 status: draft
-version: 0.31.0
+version: 0.32.0
 date: 2026-12-14
 author: AaronZZH & Kiro
 changelog:
+  - 2026-12-14 | v0.32.0 新增「sense-ui 的边界」：暂存目录按包的边界写，只引用自身与第三方库；注册表类型、语义词表、schema 工具、条目形状移入 sense-ui/core；宿主能力（诊断、图标、素材、上下文菜单）经 SenseUiProvider 注入
   - 2026-12-14 | v0.31.0 画板视图切换改为图标，头部窄时隐藏；更多菜单汇集画板通用操作：视图、模式（预览 / 编辑）、复制链接、分享、用应用打开、关闭
   - 2026-12-14 | v0.30.0 工作区成为文档（类型「工作区」，数字座舱的子文档）：视图 bento 自由排列（便当网格，拖动换位置、拖右下角调宽高）为默认，panels 分栏可切换；工作区模块属性 welcomeDocUid 改为 source，欢迎文档移进工作区文档内容
   - 2026-12-14 | v0.29.1 定义文档短码前缀由点改为连字符（t- m- w-），短码不用点
@@ -356,7 +357,7 @@ related:
 
 #### 属性：JSON Schema，由 zod 生成
 
-`props` 是一份 JSON Schema（draft 2020-12），`type` 为 `object`，每个属性在 `properties` 下，带 `description`；必填的列在 `required`，有默认值的写 `default`，不进 `required`。不手写，由代码中的 zod schema 经 `z.toJSONSchema(schema, { io: "input" })` 生成（工具函数见 `sense-ui/schema.ts` 的 `propsSchema`）：
+`props` 是一份 JSON Schema（draft 2020-12），`type` 为 `object`，每个属性在 `properties` 下，带 `description`；必填的列在 `required`，有默认值的写 `default`，不进 `required`。不手写，由代码中的 zod schema 经 `z.toJSONSchema(schema, { io: "input" })` 生成（工具函数见 `sense-ui/core/schema.ts` 的 `propsSchema`）：
 
 | zod 写法 | 生成的 JSON Schema |
 |---|---|
@@ -533,6 +534,19 @@ related:
 
 目录暂不按层分子文件夹，层级记在 `tier` 字段里；某一层的文件多到难找时再拆。
 
+#### sense-ui 的边界
+
+`features/sdoc/sense-ui/` 是将来 `packages/sense-ui` 的暂存目录，现在就按包的边界写：只引用自己目录下的文件与第三方库（react、zod、lucide-react、framer-motion、@dnd-kit、clsx、tailwind-merge），不引用 webui 的任何代码（`@/…`、`features/sdoc/runtime`、`toolbox` 等）。文件名一律小写短横线。
+
+| 目录 | 内容 |
+|---|---|
+| `core/` | 组件注册表类型（`registry.ts`）、语义词表（`semantics.ts`）、schema 工具与 `JsonSchema`（`schema.ts`）、条目形状（`list-item.ts`）、属性校验（`use-widget-props.ts`）、长按手势、占位封面、类名合并（`cn.ts`）、基础样式（`styles.ts`）、宿主注入（`provider.tsx`） |
+| `widgets/` | 组件实现与属性 schema，以及它们用到的交互件（翻转卡片、卡片堆、便当网格） |
+
+属于宿主的能力经 `SenseUiProvider` 注入，组件不直接调用：`report`（诊断，座舱接到调试面板）、`icon`（按名称取图标，座舱用自己的图标表）、`asset`（素材地址，座舱走 CDN）、`openMenu`（容器的右击与长按，座舱打开环形工具菜单）。数字座舱在 `SdocRuntimeProvider` 中提供这些实现。
+
+方向只能是 webui 引用 sense-ui，反之不行。检查方法：在 `sense-ui/` 下搜索 `from "@/` 与 `from "../../`（指向目录外）应无结果。
+
 一个功能写成代码组件还是文档，按两条判定：
 
 - 写成代码：有自己的交互状态机、复杂手势、对性能敏感，或者要接第三方库。
@@ -670,7 +684,7 @@ related:
 
 ### 基础语义组件
 
-基础语义组件由代码实现，是组装其他组件的最小积木。每个组件一个文件，放在 `features/sdoc/sense-ui/widgets/`：`名称.tsx` 为实现，`名称.schema.ts` 为属性的 zod schema。组件定义文档在 `data/widget-defs.ts`，`props` 由同一份 zod 生成；组件在组件树里渲染前先按 schema 校验节点属性（`sense-ui/use-widget-props.ts`），不合法时不渲染并记调试告警。
+基础语义组件由代码实现，是组装其他组件的最小积木。每个组件一个文件，放在 `features/sdoc/sense-ui/widgets/`：`名称.tsx` 为实现，`名称.schema.ts` 为属性的 zod schema。组件定义文档在 `data/widget-defs.ts`，`props` 由同一份 zod 生成；组件在组件树里渲染前先按 schema 校验节点属性（`sense-ui/core/use-widget-props.ts`），不合法时不渲染并记调试告警。
 
 | 组件 | 层 | 族 | 属性 | 动作 | 内建行为 |
 |---|---|---|---|---|---|
@@ -775,7 +789,7 @@ related:
 - 列表块标了 `view` 时，引擎从视图种类注册表找该视图的列表渲染器（`listRenderer`）来呈现这一块；同一个视图种类也可以作为整个画板的视图。
 - 翻转卡片视图（`card-flip`）作为整个画板的视图时，展示文档中全部列表块的条目；没有列表块时展示文档包含的子文档。
 - 条目来自子文档时，取文档的标题、摘要、图标，并引用该文档，点击「打开」进入。条目不带文档类型。
-- 卡片的封面：条目还没有自己的封面图时，按条目键从本地封面图 `public/assets/images/cover` 中固定选一张作占位（`sense-ui/cover.ts`），同一条目始终是同一张。
+- 卡片的封面：条目还没有自己的封面图时，按条目键从本地封面图 `public/assets/images/cover` 中固定选一张作占位（`sense-ui/core/cover.ts`），同一条目始终是同一张。
 
 画板上不显示文档的种类与类型：画板头部只有标题，纯文本视图的头部与子文档行、条目与卡片、导航预览都不写类型，文件夹与普通文档对用户不作区分，都是「文档」。需要看类型时到属性区。
 
@@ -830,7 +844,7 @@ related:
 
 #### 语义词表
 
-内容语义类型在 `runtime/semantics.ts` 登记，开放扩展：数量（`quantity`）、比例（`ratio`）、文本（`text`）、选项列表（`choice-list`）、分布（`distribution`）、序列（`series`）、操作（`action`）、分组（`group`）。
+内容语义类型在 `sense-ui/core/semantics.ts` 登记，开放扩展：数量（`quantity`）、比例（`ratio`）、文本（`text`）、选项列表（`choice-list`）、分布（`distribution`）、序列（`series`）、操作（`action`）、分组（`group`）。
 
 #### 两侧的标注
 

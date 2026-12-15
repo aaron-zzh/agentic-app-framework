@@ -5,7 +5,7 @@
  */
 
 import { z } from "zod"
-import { semantic } from "../../runtime/semantics"
+import { semantic } from "../core/semantics"
 
 export const valuePropsSchema = z.object({
   label: z.string().default("").describe("值前的说明"),

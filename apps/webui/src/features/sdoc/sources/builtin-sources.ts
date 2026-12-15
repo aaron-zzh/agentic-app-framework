@@ -7,7 +7,7 @@
 
 import { z } from "zod"
 import { sdocQueryKeys } from "../data/queries"
-import { semantic } from "../runtime/semantics"
+import { semantic } from "../sense-ui/core/semantics"
 import { createSourceRegistry } from "../runtime/source-registry"
 
 const countItem = z.object({ name: z.string(), count: z.number() })

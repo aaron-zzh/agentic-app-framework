@@ -19,7 +19,7 @@ import { HomeWidgetCard } from "@/features/studio/home/HomeWidgetCard"
 import { useActiveTasks } from "@/lib/api/rest/ai/task"
 import { useSdocMyStats } from "../data/queries"
 import { ActiveTaskList } from "../monitor/ActiveTaskList"
-import { numberProp, type WidgetComponentProps } from "../runtime/widget-registry"
+import { numberProp, type WidgetComponentProps } from "../sense-ui/core/registry"
 
 /** 左右两侧都有浮层、上下无遮挡 */
 const FRAME_INSETS = { top: 0, bottom: 0, left: true, right: true }

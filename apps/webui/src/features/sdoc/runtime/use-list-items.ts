@@ -10,7 +10,8 @@
 import { useQueries } from "@tanstack/react-query"
 import type { SdocDocSummary } from "../data/fixtures"
 import { sdocQueryKeys } from "../data/queries"
-import type { Block, ListItem } from "./content-schemas"
+import type { ListItem } from "../sense-ui/core/list-item"
+import type { Block } from "./content-schemas"
 import { useSdocRuntime } from "./SdocRuntimeProvider"
 
 /** 子文档 → 条目；不带类型（画板上文件夹与普通文档对用户不作区分） */
