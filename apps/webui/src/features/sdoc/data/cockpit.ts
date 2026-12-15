@@ -9,6 +9,7 @@
 
 import type { AppStructureContent } from "../runtime/structure"
 import { type SdocDocSummary, WELCOME_DOC_UID } from "./fixtures"
+import { COCKPIT_GUIDE_CODE, COCKPIT_GUIDE_UID } from "./guide"
 import { COCKPIT_NAV_UID } from "./nav"
 import { WORKSPACE_DOC_UID } from "./workspace"
 
@@ -81,6 +82,54 @@ const content: AppStructureContent = {
                         label: "设置",
                         icon: "settings",
                         command: "shell.settings"
+                      }
+                    ]
+                  },
+                  {
+                    label: "引导",
+                    items: [
+                      {
+                        key: "guide",
+                        label: "新手向导",
+                        icon: "map",
+                        command: "shell.guide",
+                        payload: { guide: COCKPIT_GUIDE_CODE }
+                      },
+                      // 演示 AI 引导：同时在几处打标记；以后由助理经工具调用发出同一条命令
+                      {
+                        key: "guide-demo",
+                        label: "引导演示",
+                        icon: "sparkles",
+                        command: "shell.guide-mark",
+                        payload: {
+                          marks: [
+                            {
+                              anchor: "nav",
+                              text: "从这里打开文档",
+                              icon: "mouse-pointer-click",
+                              placement: "right"
+                            },
+                            {
+                              anchor: "command-line",
+                              text: "输入 / 试试",
+                              icon: "terminal",
+                              placement: "top",
+                              ttl: 8000
+                            },
+                            {
+                              anchor: "topbar.me",
+                              text: "账号在这里",
+                              icon: "user-round",
+                              placement: "bottom"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        key: "guide-clear",
+                        label: "清除标记",
+                        icon: "eraser",
+                        command: "shell.guide-clear"
                       }
                     ]
                   }
@@ -170,6 +219,6 @@ export const COCKPIT_APP_DOC: SdocDocSummary = {
   updatedAt: "2026-12-14T00:00:00Z",
   views: ["text", "source"],
   content,
-  // 包含关系：导航区与工作区是独立文档，这里只记引用
-  contains: [COCKPIT_NAV_UID, WORKSPACE_DOC_UID]
+  // 包含关系：导航区、工作区与新手向导是独立文档，这里只记引用
+  contains: [COCKPIT_NAV_UID, WORKSPACE_DOC_UID, COCKPIT_GUIDE_UID]
 }

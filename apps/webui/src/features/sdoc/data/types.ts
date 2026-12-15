@@ -20,6 +20,7 @@ import {
 } from "../runtime/content-schemas"
 import type { TypeDefContent } from "../runtime/structure"
 import { contentSchema } from "../sense-ui/core/schema"
+import { guideContentSchema } from "../sense-ui/widgets/guide-layer.schema"
 import type { SdocDocSummary } from "./fixtures"
 
 /** 一个业务类型的 zod：内容层必有，视图层可选 */
@@ -94,6 +95,16 @@ const TYPE_DEFS: TypeDef[] = [
     baseKind: "document",
     views: ["bento", "panels", "text", "source"],
     schemas: { content: workspaceContentSchema }
+  },
+  {
+    uid: "0193f000-0000-7000-8000-00000000f007",
+    shortCode: "t-guide",
+    typeName: "向导",
+    summary:
+      "一组引导步骤：每步按锚点突出界面上的一处并附说明，由引导层逐步呈现，如数字座舱的新手向导",
+    baseKind: "document",
+    views: ["text", "source"],
+    schemas: { content: guideContentSchema }
   }
 ]
 

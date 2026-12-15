@@ -17,6 +17,7 @@ import { useSdocDoc } from "../data/queries"
 import { workspaceContentSchema } from "../runtime/content-schemas"
 import { sdocDebug } from "../runtime/debug-log"
 import { defaultViewOf, viewsOf } from "../runtime/RenderEngine"
+import { useGuideAnchor } from "../sense-ui/core/anchor"
 import { BentoWorkspace } from "./BentoWorkspace"
 import { WorkspaceGrid } from "./WorkspaceGrid"
 import { useWorkspaceStore, WORKSPACE_VIEWS, type WorkspaceViewKey } from "./workspace-store"
@@ -56,8 +57,10 @@ export function Workspace({ source }: WorkspaceProps) {
         ? fallback
         : "panels"
 
+  const anchorRef = useGuideAnchor<HTMLDivElement>("workspace")
+
   return (
-    <div className="absolute inset-0 p-3 pb-20">
+    <div ref={anchorRef} className="absolute inset-0 p-3 pb-20">
       {view === "bento" ? <BentoWorkspace /> : <WorkspaceGrid />}
     </div>
   )

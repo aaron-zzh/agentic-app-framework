@@ -6,7 +6,8 @@
  * - 上下文：自身的上下文键加在外层容器之前，从内到外形成一条链（如 kind:space → doc → board → region:main）；
  * - 右击与长按：带着上下文链、画板与文档请宿主打开上下文菜单（宿主经 SenseUiProvider 的 openMenu 提供，
  *   如数字座舱的环形工具菜单）；嵌套时只由最内层容器响应，外层不重复打开；输入框内保留浏览器菜单；
- * - 指令目标：记录所在画板与对应文档，宿主据此决定菜单中的指令投递到哪里。
+ * - 指令目标：记录所在画板与对应文档，宿主据此决定菜单中的指令投递到哪里；
+ * - 锚点：写了 anchor 时把自身登记为锚点，供引导层（向导、标记）定位。
  *
  * 不带样式：外观由使用方的 className 决定，容器只管行为。
  * 属性类型取自 containerPropsSchema（与组件定义文档同一份 zod）；组件树中以 sense.container 使用时由 ContainerWidget 适配。
@@ -22,6 +23,7 @@
 
 import { createContext, useContext, useEffect, useMemo } from "react"
 import type { z } from "zod"
+import { useGuideAnchor } from "../core/anchor"
 import { type MenuMode, useSenseUi } from "../core/provider"
 import type { WidgetComponentProps } from "../core/registry"
 import { useLongPress } from "../core/use-long-press"
@@ -56,6 +58,7 @@ export function SenseContainer({
   contexts,
   boardId,
   docUid,
+  anchor,
   onPointerDown,
   onContextMenu,
   children,
@@ -75,12 +78,14 @@ export function SenseContainer({
   const { openMenu } = useSenseUi()
   const open = (x: number, y: number, mode: MenuMode) => openMenu({ x, y, ...scope, mode })
   const longPress = useLongPress((x, y) => open(x, y, "press"))
+  const anchorRef = useGuideAnchor<HTMLElement>(anchor)
 
   return (
     <ContainerScopeContext.Provider value={scope}>
       <Tag
         {...rest}
         {...longPress}
+        ref={anchorRef}
         onPointerDown={(e: React.PointerEvent<HTMLElement>) => {
           onPointerDown?.(e)
           if (claimed.has(e.nativeEvent)) return

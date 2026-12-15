@@ -29,6 +29,7 @@ import {
   type SdocDocSummary
 } from "./fixtures"
 import { SDOC_FOLDER_DOCS } from "./folders"
+import { COCKPIT_GUIDE_DOC } from "./guide"
 import { SDOC_MODULE_DOCS } from "./module-defs"
 import { COCKPIT_NAV_DOC } from "./nav"
 import { SDOC_TYPE_DOCS, SDOC_TYPE_SCHEMAS } from "./types"
@@ -53,6 +54,7 @@ const SYSTEM_DOCS: SdocDocSummary[] = [
   COCKPIT_APP_DOC,
   COCKPIT_NAV_DOC,
   WORKSPACE_DOC,
+  COCKPIT_GUIDE_DOC,
   ...SDOC_DIRECTORIES,
   ...SDOC_TYPE_DOCS,
   ...SDOC_MODULE_DOCS,

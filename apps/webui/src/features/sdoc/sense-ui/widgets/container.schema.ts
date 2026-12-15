@@ -17,5 +17,9 @@ export const containerPropsSchema = z.object({
     .array(z.string())
     .describe("本容器的上下文键，从具体到一般，如 kind:space、doc、board、region:nav"),
   boardId: z.string().optional().describe("所在画板，环形菜单的指令投递到该画板"),
-  docUid: docRef("对应的文档").optional()
+  docUid: docRef("对应的文档").optional(),
+  anchor: z
+    .string()
+    .optional()
+    .describe("锚点名称：登记后可被引导层突出（向导步骤与标记按它定位），如 nav、workspace")
 })

@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { useAppStructure } from "@/features/sdoc/data/queries"
 import { SdocDebugPanel } from "@/features/sdoc/debug/SdocDebugPanel"
+import { GuideHost } from "@/features/sdoc/guide/GuideHost"
 import { SDOC_DEBUG_ENABLED } from "@/features/sdoc/runtime/debug-log"
 import { SlotOutlet } from "@/features/sdoc/runtime/module-registry"
 import { SdocRuntimeProvider } from "@/features/sdoc/runtime/SdocRuntimeProvider"
@@ -37,11 +38,11 @@ import { setBackendScope } from "@/lib/api/rest/backend-client"
 import { useAuth } from "@/lib/auth/use-auth"
 import { useHydrated } from "@/lib/hooks/use-hydrated"
 import { useOrgStore } from "@/lib/store/org-store"
+import { useCockpitStore } from "../../features/sdoc/shell/store"
 import { CockpitEntryGate } from "./CockpitEntryGate"
 import { CockpitShellCommands } from "./CockpitShellCommands"
 import { cockpitModules } from "./cockpit-modules"
 import { FocusDocNotice } from "./FocusDocNotice"
-import { useCockpitStore } from "../../features/sdoc/shell/store"
 
 /** 结构文档未写 regions 时的外壳默认值 */
 const REGION_DEFAULTS: Record<ResizableRegionKey, RegionSize> = {
@@ -244,6 +245,8 @@ export function CockpitLayout({ children }: { children: React.ReactNode }) {
       <CockpitShellCommands />
       <CockpitEntryGate />
       <CockpitRegions>{children}</CockpitRegions>
+      {/* 引导层在最顶层：向导与标记，经 shell.guide* 命令驱动 */}
+      <GuideHost />
     </SdocRuntimeProvider>
   )
 }

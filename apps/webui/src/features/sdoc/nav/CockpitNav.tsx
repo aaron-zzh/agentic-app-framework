@@ -225,6 +225,7 @@ export function CockpitNav({ source }: CockpitNavProps) {
   return (
     <SenseContainer
       as="nav"
+      anchor="nav"
       contexts={["region:nav"]}
       aria-label="数字座舱导航"
       data-collapsed={collapsed}

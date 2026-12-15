@@ -15,11 +15,14 @@ import {
   Code,
   Columns2,
   Columns3,
+  Compass,
+  Eraser,
   FileText,
   FlipHorizontal2,
   FolderKanban,
   Globe,
   GraduationCap,
+  House,
   Inbox,
   Landmark,
   Layers,
@@ -31,7 +34,9 @@ import {
   ListOrdered,
   ListTree,
   type LucideIcon,
+  Map as MapIcon,
   Mic,
+  MousePointerClick,
   Network,
   NotebookPen,
   Orbit,
@@ -47,9 +52,12 @@ import {
   Star,
   SunMoon,
   Tags,
+  Terminal,
   Trash2,
+  UserRound,
   Users,
-  Waypoints
+  Waypoints,
+  Wrench
 } from "lucide-react"
 
 const ICONS: Record<string, LucideIcon> = {
@@ -97,7 +105,16 @@ const ICONS: Record<string, LucideIcon> = {
   "sun-moon": SunMoon,
   tags: Tags,
   trash: Trash2,
-  users: Users
+  users: Users,
+  // 引导层（向导步骤与标记）的图标
+  compass: Compass,
+  eraser: Eraser,
+  house: House,
+  map: MapIcon,
+  "mouse-pointer-click": MousePointerClick,
+  terminal: Terminal,
+  "user-round": UserRound,
+  wrench: Wrench
 }
 
 export function getSdocIcon(name: string): LucideIcon {

@@ -2,10 +2,11 @@
  * 数字座舱顶栏模块：导航区的子槽，布局与收起方式同 Studio 顶栏（品牌在导航顶部，顶栏不再显示）。
  * 左侧是首页、后退、前进：首页在焦点画板打开首页文档，后退、前进走浏览器历史（打开过的文档逐条记在历史中，见 use-doc-url）。
  * 右侧先挂模块（如工具箱图标），再是操作按钮：
- * 布局切换、日历、联系人、通知（有进行中的任务时带圆点，点击开合底栏监控区）、助理、属性区开关、亮暗切换、主题设置与「我的」。
+ * 布局切换、日历、联系人、通知（有进行中的任务时带圆点，点击开合底栏监控区）、助理、属性区开关、亮暗切换、主题设置与「我的」（账号菜单，见 MeMenu）。
  * 日历尚未接入，点击显示占位；联系人复用全站联系人面板。
  * 左侧按钮、右侧模块与显示的操作及顺序由应用结构文档注入。
  * 顶栏可收起：收起后高度归零，只留下沿的把手，点击展开。
+ * 首页与前后、顶栏模块、我的登记为引导层锚点（topbar.history、topbar.modules、topbar.me）。
  *
  * @author AaronZZH & Kiro
  */
@@ -20,10 +21,8 @@ import {
   CalendarDays,
   House,
   PanelRight,
-  UserRound,
   Users
 } from "lucide-react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Fragment } from "react"
 import { CollapseHandle } from "@/components/common/CollapseHandle"
@@ -36,12 +35,14 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ModuleOutlet } from "@/features/sdoc/runtime/module-registry"
 import type { ModuleNode } from "@/features/sdoc/runtime/structure"
+import { useGuideAnchor } from "@/features/sdoc/sense-ui/core/anchor"
 import { LayoutSwitcher } from "@/features/sdoc/workspace/LayoutSwitcher"
 import { useOpenDoc } from "@/features/sdoc/workspace/use-open-doc"
 import { WORKSPACE_PATH } from "@/features/sdoc/workspace/workspace-path"
 import { useActiveTasks } from "@/lib/api/rest/ai/task"
 import { cn } from "@/lib/utils"
 import { useCockpitStore } from "../shell/store"
+import { MeMenu } from "./MeMenu"
 
 /** 顶栏可显示的操作 */
 export type TopbarAction =
@@ -85,6 +86,10 @@ export function CockpitTopbar({
   const togglePanel = useCockpitStore((s) => s.togglePanel)
   const { data: activeTasks } = useActiveTasks()
   const hasActiveTasks = (activeTasks?.length ?? 0) > 0
+  // 引导层锚点：首页与前后、顶栏模块（工具箱）、我的
+  const historyAnchor = useGuideAnchor<HTMLDivElement>("topbar.history")
+  const modulesAnchor = useGuideAnchor<HTMLSpanElement>("topbar.modules")
+  const meAnchor = useGuideAnchor<HTMLSpanElement>("topbar.me")
 
   const iconAction = (
     label: string,
@@ -128,7 +133,7 @@ export function CockpitTopbar({
           )}
         >
           {history.length > 0 && (
-            <div className="flex shrink-0 items-center gap-0.5">
+            <div ref={historyAnchor} className="flex shrink-0 items-center gap-0.5">
               {history.map((action) => {
                 switch (action) {
                   case "home":
@@ -160,9 +165,13 @@ export function CockpitTopbar({
             </div>
           )}
           <div className="ml-auto flex shrink-0 items-center gap-1">
-            {modules.map((node) => (
-              <ModuleOutlet key={node.id} node={node} />
-            ))}
+            {modules.length > 0 && (
+              <span ref={modulesAnchor} className="flex items-center gap-1">
+                {modules.map((node) => (
+                  <ModuleOutlet key={node.id} node={node} />
+                ))}
+              </span>
+            )}
             {actions.map((action) => {
               switch (action) {
                 case "layout":
@@ -232,17 +241,11 @@ export function CockpitTopbar({
                   return <SettingsButton key={action} />
                 case "me":
                   return (
-                    <Button
-                      key={action}
-                      variant="ghost"
-                      size="icon"
-                      aria-label="我的"
-                      nativeButton={false}
-                      render={<Link href="/studio/me" />}
-                    >
-                      <UserRound className="size-4" />
-                    </Button>
+                    <span key={action} ref={meAnchor} className="inline-flex">
+                      <MeMenu />
+                    </span>
                   )
+
                 default:
                   // 结构文档中写了未知的操作键时不渲染
                   return null
