@@ -65,16 +65,10 @@ function CockpitAppLauncher({ apps }: { apps: string[] }) {
 }
 
 export const cockpitModules = createModuleRegistry([
-  defineModule("sdoc.topbar", CockpitTopbar, { actions: [] }),
-  defineModule("sdoc.nav", CockpitNav, {
-    title: "数字座舱",
-    quick: [],
-    main: [],
-    secondary: [],
-    bottom: []
-  }),
+  defineModule("sdoc.topbar", CockpitTopbar, { history: [], actions: [] }),
+  defineModule("sdoc.nav", CockpitNav, { source: "" }),
   defineModule("sdoc.nav-panel", CockpitNavPanel, {}),
-  defineModule("sdoc.workspace", Workspace, { welcomeDocUid: "" }),
+  defineModule("sdoc.workspace", Workspace, { source: "" }),
   defineModule("sdoc.toolbox", Toolbox, { groups: [], radial: {} }),
   defineModule("sdoc.command-line", CommandLine, { placeholder: "" }),
   defineModule("sdoc.properties", CockpitProperties, {}),

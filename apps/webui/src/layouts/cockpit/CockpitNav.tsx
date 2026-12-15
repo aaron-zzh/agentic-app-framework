@@ -1,9 +1,19 @@
 /**
  * 数字座舱导航模块：布局与折叠方式同 Studio 侧栏（layouts/studio/StudioSidebar）。
- * 整列贴左、通高；顶部品牌，其下为最近、收藏、标签图标行；第一组空间、仪表盘、项目、我的、应用；
- * 第二组知识地图、第五世界、收集箱、联系人；底部垃圾箱、设置。
+ * 整列贴左、通高；顶部品牌，其下按导航文档的分组渲染：icon 组为品牌下方的图标行，section 组为分组项，footer 组固定在底部。
  * 展开 180px，收起为 64px 图标栏（图标下方显示小字名称）；折叠按钮是侧栏右缘的圆形按钮。
- * 导航项由应用结构文档注入；带 app 的导航项是应用入口，点击跳转到应用页面。
+ *
+ * 导航项即文档引用（类似 Linux 中目录也是文件）：
+ * - 引用目录文档：在导航二级面板列出其查询结果，再次点击关闭；
+ * - 引用已上线的应用文档：跳转到应用页面；
+ * - 引用其他文档（如仪表盘、未上线的应用）：在工作区的焦点画板打开；
+ * - command 项：shell.contacts 弹出联系人面板，其余经命令总线投递。
+ * 名称与图标不写时取被引文档的标题与图标。
+ *
+ * 数据注入：应用结构（数字座舱应用文档）经节点 props.source 注入导航区数据文档的引用；本模块按引用经 TanStack Query
+ * 读取该文档，内容按类型「导航」的 zod（navDocContentSchema）校验。导航折叠、打开的目录等界面状态在 Zustand（store.ts），只存键与 uid，
+ * 不复制文档数据。导航区数据文档是数字座舱应用文档的子文档，可在画板「源码」视图中修改。
+ * 以容器组件 SenseContainer 承载，右击按 region:nav 上下文弹出环形工具菜单。
  *
  * @author AaronZZH & Kiro
  */
@@ -14,155 +24,208 @@ import { ChevronDown } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { useEffect } from "react"
+import type { z } from "zod"
 import { Brand } from "@/components/brand/Brand"
 import { ContactsPanel } from "@/components/common/ContactsPanel"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { useSdocApps } from "@/features/sdoc/data/queries"
+import { SDOC_DIR_UIDS } from "@/features/sdoc/data/fixtures"
+import type { navProps } from "@/features/sdoc/data/module-props"
+import { useSdocDoc } from "@/features/sdoc/data/queries"
+import {
+  type NavEntry,
+  type NavGroup,
+  navDocContentSchema
+} from "@/features/sdoc/runtime/content-schemas"
+import { sdocDebug } from "@/features/sdoc/runtime/debug-log"
 import { getSdocIcon } from "@/features/sdoc/runtime/icons"
+import { useSdocRuntime } from "@/features/sdoc/runtime/SdocRuntimeProvider"
+import { isDirectoryContent } from "@/features/sdoc/runtime/structure"
+import { issueText } from "@/features/sdoc/sense-ui/schema"
+import { SenseContainer } from "@/features/sdoc/sense-ui/widgets/container"
 import { useTagFilterStore } from "@/features/sdoc/tags/tag-filter-store"
+import { useFocusedDoc } from "@/features/sdoc/workspace/use-focused-doc"
+import { useOpenDoc } from "@/features/sdoc/workspace/use-open-doc"
+import { isWorkspacePath } from "@/features/sdoc/workspace/workspace-path"
 import { cn } from "@/lib/utils"
-import { isCockpitNavPanel, useCockpitStore } from "./store"
+import { useCockpitStore } from "./store"
 
-/**
- * 导航项：key 为二级面板（文档分区、设置）、apps（应用列表）或 contacts（联系人面板）；
- * 设置 app 时为应用入口，点击跳转到该应用的页面。
- */
-export interface CockpitNavItem {
-  key: string
-  label: string
-  icon: string
-  /** 应用键，对应内置应用清单 */
-  app?: string
-}
-
-export interface CockpitNavProps {
-  /** 品牌标题 */
-  title: string
-  /** 品牌下方的图标行，只显示图标 */
-  quick: CockpitNavItem[]
-  main: CockpitNavItem[]
-  secondary: CockpitNavItem[]
-  /** 固定在导航底部 */
-  bottom: CockpitNavItem[]
-}
+/** 属性类型取自模块定义同一份 zod（module-props 的 navProps） */
+export type CockpitNavProps = z.input<typeof navProps>
 
 /** 导航项的三种样式：分组项（同 Studio 分区项）、图标行、底部项 */
 type ItemVariant = "section" | "icon" | "footer"
 
-export function CockpitNav({ title, quick, main, secondary, bottom }: CockpitNavProps) {
+/** 应用文档内容中记录的入口地址 */
+function appHrefOf(content: unknown): string | undefined {
+  const href = (content as { app?: { href?: unknown } } | undefined)?.app?.href
+  return typeof href === "string" ? href : undefined
+}
+
+function NavItem({ entry, variant }: { entry: NavEntry; variant: ItemVariant }) {
   const collapsed = useCockpitStore((s) => s.navCollapsed)
   const navPanel = useCockpitStore((s) => s.navPanel)
-  const toggleNav = useCockpitStore((s) => s.toggleNav)
   const toggleNavPanel = useCockpitStore((s) => s.toggleNavPanel)
-  const setAppsOpen = useCockpitStore((s) => s.setAppsOpen)
-  const openNavPanel = useCockpitStore((s) => s.openNavPanel)
-  const tagOpenRequest = useTagFilterStore((s) => s.openRequest)
-  const { data: apps = [] } = useSdocApps()
+  const { data: doc } = useSdocDoc(entry.ref ?? null)
+  const { doc: focusedDoc } = useFocusedDoc()
+  const { commands } = useSdocRuntime()
+  const openDoc = useOpenDoc()
   const pathname = usePathname()
   const router = useRouter()
 
-  // 其他页面（如「我的」）点击标签时，打开「标签」面板
-  useEffect(() => {
-    if (tagOpenRequest > 0) openNavPanel("tags")
-  }, [tagOpenRequest, openNavPanel])
+  const label = entry.label ?? doc?.title ?? entry.key
+  const Icon = getSdocIcon(entry.icon ?? doc?.icon ?? "square")
+  const directory = doc !== null && doc !== undefined && isDirectoryContent(doc.content)
+  const appHref = doc ? appHrefOf(doc.content) : undefined
+  const active = directory
+    ? navPanel === entry.ref
+    : appHref
+      ? pathname === appHref
+      : entry.ref !== undefined && isWorkspacePath(pathname) && focusedDoc?.uid === entry.ref
 
-  const renderItem = ({ key, label, icon, app }: CockpitNavItem, variant: ItemVariant) => {
-    const Icon = getSdocIcon(icon)
-    const appHref = app ? apps.find((item) => item.key === app)?.href : undefined
-    const active = appHref ? pathname === appHref : navPanel === key
-    const onClick = () => {
-      if (app) {
-        // 应用尚未上线时打开应用列表
-        if (appHref) router.push(appHref)
-        else setAppsOpen(true)
-      } else if (key === "apps") {
-        setAppsOpen(true)
-      } else if (isCockpitNavPanel(key)) {
-        toggleNavPanel(key)
-      }
+  const onClick = () => {
+    if (entry.command) {
+      const shell = entry.command.startsWith("shell.")
+      commands.dispatch({
+        target: shell ? { kind: "shell" } : { kind: "focused" },
+        type: entry.command
+      })
+      return
     }
-    const contacts = key === "contacts"
-    // 图标行与收起后的底部项只显示图标，名称放进提示
-    const iconOnly = variant === "icon" || (variant === "footer" && collapsed)
+    if (!doc) return
+    if (directory) toggleNavPanel(doc.uid)
+    else if (appHref) router.push(appHref)
+    else openDoc(doc.uid)
+  }
+  const contacts = entry.command === "shell.contacts"
+  // 图标行与收起后的底部项只显示图标，名称放进提示
+  const iconOnly = variant === "icon" || (variant === "footer" && collapsed)
 
-    const button = (
-      <button
-        type="button"
-        // 联系人由弹出面板接管点击
-        onClick={contacts ? undefined : onClick}
-        aria-label={label}
-        aria-pressed={contacts ? undefined : active}
-        title={contacts && iconOnly ? label : undefined}
-        className={cn(
-          "group/nav flex rounded-lg text-left transition-all duration-200",
-          "hover:bg-foreground/[0.04]",
-          active
-            ? "bg-foreground/[0.08] text-foreground ring-1 ring-foreground/[0.12]"
-            : "text-muted-foreground hover:text-foreground",
-          variant === "section" &&
-            (collapsed
-              ? "w-full flex-col items-center gap-1 px-1 py-1.5"
-              : "w-full flex-row items-center gap-3 px-2 py-1.5"),
-          iconOnly && "size-9 items-center justify-center",
-          variant === "footer" &&
-            !collapsed &&
-            "w-full items-center gap-2 px-3 py-2 font-medium text-xs"
-        )}
-      >
-        {variant === "section" ? (
-          <>
-            <span
-              className={cn(
-                "flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-200",
-                active
-                  ? "text-primary"
-                  : "bg-foreground/[0.04] text-foreground/60 group-hover/nav:bg-foreground/[0.08]"
-              )}
-            >
-              <Icon className="size-[18px]" />
-            </span>
-            {collapsed ? (
-              <span className="w-full truncate text-center text-[10px] leading-tight">{label}</span>
-            ) : (
-              <span className="truncate font-medium text-sm">{label}</span>
+  const button = (
+    <button
+      type="button"
+      // 二级面板按该属性找到被点的导航项，与它对齐
+      data-nav-ref={entry.ref}
+      // 联系人由弹出面板接管点击
+      onClick={contacts ? undefined : onClick}
+      aria-label={label}
+      aria-pressed={contacts ? undefined : active}
+      title={contacts && iconOnly ? label : undefined}
+      className={cn(
+        "group/nav flex rounded-lg text-left transition-all duration-200",
+        "hover:bg-foreground/[0.04]",
+        active
+          ? "bg-foreground/[0.08] text-foreground ring-1 ring-foreground/[0.12]"
+          : "text-muted-foreground hover:text-foreground",
+        variant === "section" &&
+          (collapsed
+            ? "w-full flex-col items-center gap-1 px-1 py-1.5"
+            : "w-full flex-row items-center gap-3 px-2 py-1.5"),
+        iconOnly && "size-9 items-center justify-center",
+        variant === "footer" &&
+          !collapsed &&
+          "w-full items-center gap-2 px-3 py-2 font-medium text-xs"
+      )}
+    >
+      {variant === "section" ? (
+        <>
+          <span
+            className={cn(
+              "flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-200",
+              active
+                ? "text-primary"
+                : "bg-foreground/[0.04] text-foreground/60 group-hover/nav:bg-foreground/[0.08]"
             )}
-          </>
-        ) : (
-          <>
-            <Icon className={cn("size-4 shrink-0", active && "text-primary")} />
-            {!iconOnly && <span className="flex-1 truncate">{label}</span>}
-          </>
-        )}
-      </button>
-    )
+          >
+            <Icon className="size-[18px]" />
+          </span>
+          {collapsed ? (
+            <span className="w-full truncate text-center text-[10px] leading-tight">{label}</span>
+          ) : (
+            <span className="truncate font-medium text-sm">{label}</span>
+          )}
+        </>
+      ) : (
+        <>
+          <Icon className={cn("size-4 shrink-0", active && "text-primary")} />
+          {!iconOnly && <span className="flex-1 truncate">{label}</span>}
+        </>
+      )}
+    </button>
+  )
 
-    // 联系人弹出面板与提示共用触发按钮会冲突，只显示图标时用 title 代替提示
-    if (contacts) {
-      return (
-        <ContactsPanel side="right" align="start">
-          {button}
-        </ContactsPanel>
-      )
-    }
-    if (!iconOnly) return button
+  // 联系人弹出面板与提示共用触发按钮会冲突，只显示图标时用 title 代替提示
+  if (contacts) {
     return (
-      <Tooltip>
-        <TooltipTrigger render={button} />
-        <TooltipContent side="right">{label}</TooltipContent>
-      </Tooltip>
+      <ContactsPanel side="right" align="start">
+        {button}
+      </ContactsPanel>
     )
   }
+  if (!iconOnly) return button
+  return (
+    <Tooltip>
+      <TooltipTrigger render={button} />
+      <TooltipContent side="right">{label}</TooltipContent>
+    </Tooltip>
+  )
+}
 
-  const renderGroup = (items: CockpitNavItem[]) => (
+function NavGroupList({ group }: { group: NavGroup }) {
+  const collapsed = useCockpitStore((s) => s.navCollapsed)
+  if (group.style === "icon") {
+    return (
+      <ul
+        className={cn(
+          "flex gap-1 pb-2",
+          collapsed ? "flex-col items-center" : "flex-row justify-between px-1"
+        )}
+      >
+        {group.items.map((entry) => (
+          <li key={entry.key}>
+            <NavItem entry={entry} variant="icon" />
+          </li>
+        ))}
+      </ul>
+    )
+  }
+  return (
     <ul className="flex flex-col gap-1">
-      {items.map((item) => (
-        <li key={item.key}>{renderItem(item, "section")}</li>
+      {group.items.map((entry) => (
+        <li key={entry.key}>
+          <NavItem entry={entry} variant="section" />
+        </li>
       ))}
     </ul>
   )
+}
+
+export function CockpitNav({ source }: CockpitNavProps) {
+  const collapsed = useCockpitStore((s) => s.navCollapsed)
+  const toggleNav = useCockpitStore((s) => s.toggleNav)
+  const openNavPanel = useCockpitStore((s) => s.openNavPanel)
+  const tagOpenRequest = useTagFilterStore((s) => s.openRequest)
+  const { data: navDoc } = useSdocDoc(source)
+  // 导航区数据文档由应用结构经 source 注入引用，内容按类型「导航」的 zod 校验（与类型文档同一份）
+  const parsed = navDoc ? navDocContentSchema.safeParse(navDoc.content) : null
+  const nav = parsed?.success ? parsed.data : null
+  const navIssue = parsed && !parsed.success ? issueText(parsed.error) : ""
+  const bodyGroups = nav?.groups.filter((group) => group.style !== "footer") ?? []
+  const footerItems =
+    nav?.groups.filter((group) => group.style === "footer").flatMap((group) => group.items) ?? []
+
+  useEffect(() => {
+    if (navIssue) sdocDebug.warn("模块", `导航区数据文档内容不合法：${navIssue}`)
+  }, [navIssue])
+
+  // 其他页面（如「我的」）点击标签时，打开「标签」目录
+  useEffect(() => {
+    if (tagOpenRequest > 0) openNavPanel(SDOC_DIR_UIDS.tags)
+  }, [tagOpenRequest, openNavPanel])
 
   return (
-    <nav
+    <SenseContainer
+      as="nav"
+      contexts={["region:nav"]}
       aria-label="数字座舱导航"
       data-collapsed={collapsed}
       className={cn(
@@ -192,40 +255,44 @@ export function CockpitNav({ title, quick, main, secondary, bottom }: CockpitNav
         <Brand collapsed size="sm" href="/sdoc" />
         {!collapsed && (
           <Link href="/sdoc" className="truncate font-bold text-base text-foreground">
-            {title}
+            {nav?.title ?? "数字座舱"}
           </Link>
         )}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2">
-        <ul
-          className={cn(
-            "flex gap-1 pb-2",
-            collapsed ? "flex-col items-center" : "flex-row justify-between px-1"
-          )}
-        >
-          {quick.map((item) => (
-            <li key={item.key}>{renderItem(item, "icon")}</li>
-          ))}
-        </ul>
-        <div className="mb-2 h-px bg-foreground/6" />
-        {renderGroup(main)}
-        <div className="my-2 h-px bg-foreground/6" />
-        {renderGroup(secondary)}
+        {navDoc && !nav && (
+          <p className="px-2 py-3 text-destructive text-xs">导航区数据文档内容格式有误</p>
+        )}
+        {bodyGroups.map((group, index) => (
+          <div key={group.key}>
+            {index > 0 && (
+              <div
+                className={cn(
+                  "h-px bg-foreground/6",
+                  bodyGroups[index - 1].style === "icon" ? "mb-2" : "my-2"
+                )}
+              />
+            )}
+            <NavGroupList group={group} />
+          </div>
+        ))}
       </div>
 
-      <ul
-        className={cn(
-          "flex shrink-0 gap-1 border-foreground/6 border-t p-2",
-          collapsed ? "flex-col items-center" : "flex-col"
-        )}
-      >
-        {bottom.map((item) => (
-          <li key={item.key} className={cn(!collapsed && "w-full")}>
-            {renderItem(item, "footer")}
-          </li>
-        ))}
-      </ul>
-    </nav>
+      {footerItems.length > 0 && (
+        <ul
+          className={cn(
+            "flex shrink-0 gap-1 border-foreground/6 border-t p-2",
+            collapsed ? "flex-col items-center" : "flex-col"
+          )}
+        >
+          {footerItems.map((entry) => (
+            <li key={entry.key} className={cn(!collapsed && "w-full")}>
+              <NavItem entry={entry} variant="footer" />
+            </li>
+          ))}
+        </ul>
+      )}
+    </SenseContainer>
   )
 }

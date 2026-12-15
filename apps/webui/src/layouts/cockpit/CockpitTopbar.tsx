@@ -1,9 +1,10 @@
 /**
  * 数字座舱顶栏模块：导航区的子槽，布局与收起方式同 Studio 顶栏（品牌在导航顶部，顶栏不再显示）。
+ * 左侧是首页、后退、前进：首页在焦点画板打开首页文档，后退、前进走浏览器历史（打开过的文档逐条记在历史中，见 use-doc-url）。
  * 右侧先挂模块（如工具箱图标），再是操作按钮：
  * 布局切换、日历、联系人、通知（有进行中的任务时带圆点，点击开合底栏监控区）、助理、属性区开关、亮暗切换、主题设置与「我的」。
  * 日历尚未接入，点击显示占位；联系人复用全站联系人面板。
- * 右侧模块与显示的操作及顺序由应用结构文档注入。
+ * 左侧按钮、右侧模块与显示的操作及顺序由应用结构文档注入。
  * 顶栏可收起：收起后高度归零，只留下沿的把手，点击展开。
  *
  * @author AaronZZH & Kiro
@@ -11,8 +12,19 @@
 
 "use client"
 
-import { Bell, Bot, CalendarDays, PanelRight, UserRound, Users } from "lucide-react"
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bell,
+  Bot,
+  CalendarDays,
+  House,
+  PanelRight,
+  UserRound,
+  Users
+} from "lucide-react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { Fragment } from "react"
 import { CollapseHandle } from "@/components/common/CollapseHandle"
 import { ContactsPanel } from "@/components/common/ContactsPanel"
@@ -25,6 +37,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ModuleOutlet } from "@/features/sdoc/runtime/module-registry"
 import type { ModuleNode } from "@/features/sdoc/runtime/structure"
 import { LayoutSwitcher } from "@/features/sdoc/workspace/LayoutSwitcher"
+import { useOpenDoc } from "@/features/sdoc/workspace/use-open-doc"
+import { WORKSPACE_PATH } from "@/features/sdoc/workspace/workspace-path"
 import { useActiveTasks } from "@/lib/api/rest/ai/task"
 import { cn } from "@/lib/utils"
 import { useCockpitStore } from "./store"
@@ -41,13 +55,27 @@ export type TopbarAction =
   | "settings"
   | "me"
 
+/** 顶栏左侧的历史导航按钮 */
+export type TopbarHistoryAction = "home" | "back" | "forward"
+
 export interface CockpitTopbarProps {
+  /** 左侧的首页、后退、前进按钮及顺序 */
+  history?: TopbarHistoryAction[]
+  /** 首页按钮打开的文档；不写时回到工作区 /sdoc */
+  homeDocUid?: string
   /** 挂在右侧操作之前的模块节点（如工具箱），由结构文档注入 */
   modules?: ModuleNode[]
   actions: TopbarAction[]
 }
 
-export function CockpitTopbar({ modules = [], actions }: CockpitTopbarProps) {
+export function CockpitTopbar({
+  history = [],
+  homeDocUid,
+  modules = [],
+  actions
+}: CockpitTopbarProps) {
+  const router = useRouter()
+  const openDoc = useOpenDoc()
   const collapsed = useCockpitStore((s) => s.topbarCollapsed)
   const toggleTopbar = useCockpitStore((s) => s.toggleTopbar)
   const toggleAside = useCockpitStore((s) => s.toggleAside)
@@ -86,7 +114,10 @@ export function CockpitTopbar({ modules = [], actions }: CockpitTopbarProps) {
     <div className="relative z-30 shrink-0">
       {/* 收起时高度归零并上移隐藏，内容区随之上移；把手在裁剪层之外，始终可见 */}
       <div
-        className={cn("overflow-hidden transition-[height] duration-200", collapsed ? "h-0" : "h-12")}
+        className={cn(
+          "overflow-hidden transition-[height] duration-200",
+          collapsed ? "h-0" : "h-12"
+        )}
       >
         <header
           inert={collapsed}
@@ -96,6 +127,38 @@ export function CockpitTopbar({ modules = [], actions }: CockpitTopbarProps) {
             collapsed && "-translate-y-full"
           )}
         >
+          {history.length > 0 && (
+            <div className="flex shrink-0 items-center gap-0.5">
+              {history.map((action) => {
+                switch (action) {
+                  case "home":
+                    return (
+                      <Fragment key={action}>
+                        {iconAction("首页", <House className="size-4" />, () =>
+                          homeDocUid ? openDoc(homeDocUid) : router.push(WORKSPACE_PATH)
+                        )}
+                      </Fragment>
+                    )
+                  case "back":
+                    return (
+                      <Fragment key={action}>
+                        {iconAction("后退", <ArrowLeft className="size-4" />, () => router.back())}
+                      </Fragment>
+                    )
+                  case "forward":
+                    return (
+                      <Fragment key={action}>
+                        {iconAction("前进", <ArrowRight className="size-4" />, () =>
+                          router.forward()
+                        )}
+                      </Fragment>
+                    )
+                  default:
+                    return null
+                }
+              })}
+            </div>
+          )}
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {modules.map((node) => (
               <ModuleOutlet key={node.id} node={node} />
@@ -107,7 +170,9 @@ export function CockpitTopbar({ modules = [], actions }: CockpitTopbarProps) {
                 case "calendar":
                   return (
                     <Popover key={action}>
-                      <PopoverTrigger render={<Button variant="ghost" size="icon" aria-label="日历" />}>
+                      <PopoverTrigger
+                        render={<Button variant="ghost" size="icon" aria-label="日历" />}
+                      >
                         <CalendarDays className="size-4" />
                       </PopoverTrigger>
                       <PopoverContent align="end" className="w-72">
@@ -153,7 +218,12 @@ export function CockpitTopbar({ modules = [], actions }: CockpitTopbarProps) {
                 case "aside":
                   return (
                     <Fragment key={action}>
-                      {iconAction("属性区", <PanelRight className="size-4" />, toggleAside, asideOpen)}
+                      {iconAction(
+                        "属性区",
+                        <PanelRight className="size-4" />,
+                        toggleAside,
+                        asideOpen
+                      )}
                     </Fragment>
                   )
                 case "theme":
@@ -173,6 +243,9 @@ export function CockpitTopbar({ modules = [], actions }: CockpitTopbarProps) {
                       <UserRound className="size-4" />
                     </Button>
                   )
+                default:
+                  // 结构文档中写了未知的操作键时不渲染
+                  return null
               }
             })}
           </div>

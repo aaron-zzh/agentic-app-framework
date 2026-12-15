@@ -3,10 +3,11 @@ level: Practice
 layer: Product
 purpose: 对话生成式交互——对话式生成链路的交互流程、宿主与路由、分期与场景验证；概念定义见智能文档领域模型
 status: draft
-version: 0.5.4
-date: 2026-12-12
+version: 0.5.5
+date: 2026-12-14
 author: AI/architect
 changelog:
+  - 2026-12-14 | v0.5.5 智能文档页的地址改为数字座舱工作区 /sdoc/{短码}
   - 2026-12-12 | v0.5.4 新增「输入语法」：Magic 文本输入约定 / ? @ # : [[ ]] [ ]
   - 2026-12-12 | v0.5.3 工作区不再称「工作台」
   - 2026-12-12 | v0.5.2 时序中对话参与方改为智能文档页自建对话或其他页面 Chatter
@@ -133,7 +134,7 @@ sequenceDiagram
 
 | 宿主 | 路由 / 位置 | 模式 | 时钟 | 访问判定 | 分期 |
 |---|---|---|---|---|---|
-| 智能文档页 | `app/(generative)/sdoc/[docId]?view=` | browse、edit | 实时 | `DocConsumerPort`（`sdoc.user`） | 第一期 |
+| 智能文档页 | 数字座舱工作区 `/sdoc/{短码}`，焦点画板打开该文档 | browse、edit | 实时 | `DocConsumerPort`（`sdoc.user`） | 第一期 |
 | 对话卡片 | 任意 `Chatter`，经 `docToolkit` 注入 | browse（缩略） | 实时 | 同上 | 后续 |
 | 项目工作台（Content Studio） | 如 `app/studio/projects/[id]` 的演示面板 | browse、edit | 实时 | 业务方使用方（AIGC） | 后续 |
 | 公开播放页 | `app/(present)/p/[slug]`（AIGC 站点页）、`app/(present)/s/[slug]`（文档分享） | browse | 实时 | 业务方公开接口 / sdoc 分享 | 后续 |

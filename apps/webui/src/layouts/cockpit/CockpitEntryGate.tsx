@@ -46,6 +46,7 @@ export function CockpitEntryGate() {
             poster={ENTRY_POSTER}
             onEnded={markEntrySeen}
             aria-hidden="true"
+            tabIndex={-1}
           >
             <source src={ENTRY_VIDEO} type="video/mp4" />
           </video>

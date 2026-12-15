@@ -146,7 +146,11 @@ export function RadialMenu({ groups, radial }: RadialMenuProps) {
       if (item && request) {
         const shell = item.command.startsWith("shell.")
         commands.dispatch({
-          target: shell ? { kind: "shell" } : { kind: "board", boardId: request.boardId },
+          target: shell
+            ? { kind: "shell" }
+            : request.boardId
+              ? { kind: "board", boardId: request.boardId }
+              : { kind: "focused" },
           type: item.command,
           payload: item.payload
         })
@@ -227,6 +231,7 @@ export function RadialMenu({ groups, radial }: RadialMenuProps) {
   // 渲染到 body：顶栏的 backdrop-filter 会让 fixed 定位相对顶栏计算
   return createPortal(
     <LazyMotion features={domAnimation}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: 全屏遮罩只接住指针（点击选中或取消、右击关闭），键盘操作由 role="menu" 的圆盘处理 */}
       <div
         className="fixed inset-0 z-50 cursor-default touch-none select-none"
         onPointerDown={(e) => {
@@ -318,7 +323,10 @@ export function RadialMenu({ groups, radial }: RadialMenuProps) {
               className="absolute top-1/2 left-1/2 flex items-center justify-center rounded-full border bg-background"
               style={{ width: HUB * 2, height: HUB * 2, marginLeft: -HUB, marginTop: -HUB }}
             >
-              <div ref={aimRef} className="absolute inset-0 opacity-0 transition-opacity duration-100">
+              <div
+                ref={aimRef}
+                className="absolute inset-0 opacity-0 transition-opacity duration-100"
+              >
                 <span className="absolute top-[3px] left-1/2 size-1 -translate-x-1/2 rounded-full bg-primary" />
               </div>
               <AnimatePresence initial={false} mode="popLayout">

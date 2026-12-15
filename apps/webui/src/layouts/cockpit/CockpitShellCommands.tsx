@@ -9,8 +9,14 @@
 
 import { useTheme } from "next-themes"
 import { useEffect } from "react"
+import { SDOC_DIR_UIDS } from "@/features/sdoc/data/fixtures"
 import { useSdocRuntime } from "@/features/sdoc/runtime/SdocRuntimeProvider"
-import { useWorkspaceStore, type WorkspaceLayout } from "@/features/sdoc/workspace/workspace-store"
+import {
+  useWorkspaceStore,
+  WORKSPACE_VIEWS,
+  type WorkspaceLayout,
+  type WorkspaceViewKey
+} from "@/features/sdoc/workspace/workspace-store"
 import { useCockpitStore } from "./store"
 
 const LAYOUTS: ReadonlySet<string> = new Set<WorkspaceLayout>([
@@ -22,6 +28,10 @@ const LAYOUTS: ReadonlySet<string> = new Set<WorkspaceLayout>([
 
 function isWorkspaceLayout(value: unknown): value is WorkspaceLayout {
   return typeof value === "string" && LAYOUTS.has(value)
+}
+
+function isWorkspaceView(value: unknown): value is WorkspaceViewKey {
+  return typeof value === "string" && (WORKSPACE_VIEWS as readonly string[]).includes(value)
 }
 
 export function CockpitShellCommands() {
@@ -41,6 +51,12 @@ export function CockpitShellCommands() {
               useWorkspaceStore.getState().setLayout(payload.layout)
             }
             break
+          case "shell.workspace-view":
+            // 视图来自文档注入的命令参数，非法值忽略
+            if (isWorkspaceView(payload?.view)) {
+              useWorkspaceStore.getState().setView(payload.view)
+            }
+            break
           case "shell.aside":
             cockpit.toggleAside()
             break
@@ -57,7 +73,7 @@ export function CockpitShellCommands() {
             cockpit.setAppsOpen(true)
             break
           case "shell.settings":
-            cockpit.openNavPanel("settings")
+            cockpit.openNavPanel(SDOC_DIR_UIDS.system)
             break
         }
       }),

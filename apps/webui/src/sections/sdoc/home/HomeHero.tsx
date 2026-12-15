@@ -23,6 +23,7 @@ export function HomeHero({ onMore }: { onMore: () => void }) {
         playsInline
         poster={HOME_HERO.poster}
         aria-hidden="true"
+        tabIndex={-1}
       >
         <source src={HOME_HERO.video} type="video/mp4" />
       </video>

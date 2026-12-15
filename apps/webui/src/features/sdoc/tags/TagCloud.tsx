@@ -35,7 +35,10 @@ export function TagCloud({ tags, selected, onSelect, className }: TagCloudProps)
   const ordered = [...tags].sort((a, b) => a.name.localeCompare(b.name, "zh-CN"))
 
   return (
-    <ul aria-label="标签云" className={cn("flex flex-wrap items-baseline gap-x-3 gap-y-1", className)}>
+    <ul
+      aria-label="标签云"
+      className={cn("flex flex-wrap items-baseline gap-x-3 gap-y-1", className)}
+    >
       {ordered.map((tag) => {
         const weight = (tag.count - min) / span
         const active = selected === tag.name

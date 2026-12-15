@@ -30,11 +30,40 @@ export interface SdocDocSummary {
   inInbox?: boolean
   trashed?: boolean
   updatedAt: string
-  /** 可用视图种类 */
+  /**
+   * 文档注册的视图种类，画板右上角的视图切换只列这些；纯文本（text）与源码（source）也要显式注册。
+   * 视图种类须在视图种类注册表中登记，并在该文档类型允许的视图内（类型文档的 views）。
+   */
   views: string[]
+  /** 默认视图：打开文档时先用它；不写或不在 views 内时用 views 的第一个 */
+  defaultView?: string
+  /** lucide 图标名，导航等处引用文档时使用 */
+  icon?: string
+  /**
+   * 内容层（DSL 的 JSON 形态）：目录的查询、导航的分组、应用结构的插槽、仪表盘的数据等。
+   * 组件树绑定它时用 { "@path": "/content/…" }。普通文档的内容单元待文档引擎接入，当前不填。
+   */
+  content?: unknown
+  /**
+   * 视图层：编排视图的布局数据，视图键 → 布局；widgets 视图的布局是组件树。
+   * 只放结构（用哪个组件、怎么摆、绑定到哪），不放数据。
+   */
+  layouts?: Record<string, unknown>
+  /**
+   * 包含关系：有序的子文档 uid。子文档是独立的文档，有自己的版本（见领域模型「组合约束」），
+   * 如数字座舱应用文档包含导航区数据文档。
+   */
+  contains?: string[]
 }
 
-/** 应用：主要用于挂载的智能模板 */
+/**
+ * 文档在源码视图中的文本：有视图层时为 { content, layouts }，否则只有内容层。
+ */
+export function docSource(doc: SdocDocSummary): unknown {
+  return doc.layouts === undefined ? doc.content : { content: doc.content, layouts: doc.layouts }
+}
+
+/** 应用：主要用于挂载的智能模板；由应用文档（typeName 为「应用」）派生 */
 export interface SdocApp {
   key: string
   name: string
@@ -86,6 +115,71 @@ export const SDOC_SAMPLE_LEARNING: SdocMyStats["learning"] = {
 }
 
 export const WELCOME_DOC_UID = "0193f000-0000-7000-8000-000000000001"
+export const DASHBOARD_DOC_UID = "0193f000-0000-7000-8000-000000000007"
+
+/**
+ * 文件夹文档的 uid（文档见 folders.ts）：导航「空间」引用 space，空间包含组件、模块、类型、数据四个文件夹。
+ * 放在这里是为了让 nav.ts 与 folders.ts 都能引用而不互相依赖。
+ */
+export const SDOC_FOLDER_UIDS = {
+  space: "0193f000-0000-7000-8000-0000000c0001",
+  widgets: "0193f000-0000-7000-8000-0000000c0002",
+  data: "0193f000-0000-7000-8000-0000000c0003",
+  modules: "0193f000-0000-7000-8000-0000000c0004",
+  types: "0193f000-0000-7000-8000-0000000c0005"
+} as const
+
+/** 目录文档的 uid：导航项经它们引用各分区 */
+export const SDOC_DIR_UIDS = {
+  recent: "0193f000-0000-7000-8000-0000000b0001",
+  favorites: "0193f000-0000-7000-8000-0000000b0002",
+  tags: "0193f000-0000-7000-8000-0000000b0003",
+  spaces: "0193f000-0000-7000-8000-0000000b0004",
+  inbox: "0193f000-0000-7000-8000-0000000b0005",
+  trash: "0193f000-0000-7000-8000-0000000b0006",
+  apps: "0193f000-0000-7000-8000-0000000b0007",
+  system: "0193f000-0000-7000-8000-0000000b0008"
+} as const
+
+function directory(
+  section: keyof typeof SDOC_DIR_UIDS,
+  title: string,
+  icon: string,
+  summary: string,
+  note?: string
+): SdocDocSummary {
+  return {
+    uid: SDOC_DIR_UIDS[section],
+    shortCode: section === "system" ? "settings" : section,
+    title,
+    kind: "document",
+    typeName: "目录",
+    icon,
+    summary,
+    tags: [],
+    updatedAt: "2026-12-14T00:00:00Z",
+    views: ["list", "text", "source"],
+    content: note ? { list: { section }, note } : { list: { section } }
+  }
+}
+
+/** 目录文档：内容是一个查询，打开时在导航二级面板列出结果 */
+export const SDOC_DIRECTORIES: SdocDocSummary[] = [
+  directory("recent", "最近", "clock", "按更新时间排列的文档"),
+  directory("favorites", "收藏", "star", "收藏的文档"),
+  directory("tags", "标签", "tags", "按标签筛选文档"),
+  directory("spaces", "空间列表", "globe", "所有空间"),
+  directory("inbox", "收集箱", "inbox", "待整理的碎片"),
+  directory("trash", "垃圾箱", "trash", "已删除的文档"),
+  directory("apps", "应用", "layout-grid", "所有应用文档"),
+  directory(
+    "system",
+    "设置",
+    "settings",
+    "数字座舱的定义文档",
+    "数字座舱由这些文档定义。打开后切换到「源码」视图即可修改，保存后立即生效，可随时恢复默认。"
+  )
+]
 
 export const SDOC_SPACES: SdocDocSummary[] = [
   {
@@ -96,7 +190,7 @@ export const SDOC_SPACES: SdocDocSummary[] = [
     summary: "个人知识与创作的默认空间",
     tags: [],
     updatedAt: "2026-12-12T10:00:00Z",
-    views: ["outline", "space3d"]
+    views: ["outline", "space3d", "text"]
   },
   {
     uid: "0193f000-0000-7000-8000-000000000102",
@@ -107,14 +201,14 @@ export const SDOC_SPACES: SdocDocSummary[] = [
     summary: "按位置记忆的知识点空间",
     tags: ["记忆"],
     updatedAt: "2026-12-11T08:30:00Z",
-    views: ["space3d", "outline"]
+    views: ["space3d", "outline", "text"]
   }
 ]
 
 export const SDOC_DOCS: SdocDocSummary[] = [
   {
     uid: WELCOME_DOC_UID,
-    shortCode: "wElc0me1",
+    shortCode: "welcome",
     title: "欢迎来到数字座舱",
     kind: "document",
     summary: "演练示例、最近空间与文档、待办与助理入口",
@@ -122,7 +216,7 @@ export const SDOC_DOCS: SdocDocSummary[] = [
     spaceUid: "0193f000-0000-7000-8000-000000000101",
     favorite: true,
     updatedAt: "2026-12-13T00:00:00Z",
-    views: ["paged", "outline"]
+    views: ["paged", "outline", "text"]
   },
   {
     uid: "0193f000-0000-7000-8000-000000000002",
@@ -134,7 +228,7 @@ export const SDOC_DOCS: SdocDocSummary[] = [
     tags: ["物理", "课件"],
     spaceUid: "0193f000-0000-7000-8000-000000000101",
     updatedAt: "2026-12-12T16:20:00Z",
-    views: ["paged", "outline", "sequence"]
+    views: ["paged", "outline", "sequence", "text"]
   },
   {
     uid: "0193f000-0000-7000-8000-000000000003",
@@ -147,7 +241,7 @@ export const SDOC_DOCS: SdocDocSummary[] = [
     spaceUid: "0193f000-0000-7000-8000-000000000101",
     favorite: true,
     updatedAt: "2026-12-12T09:10:00Z",
-    views: ["concept-map", "outline"]
+    views: ["concept-map", "outline", "text"]
   },
   {
     uid: "0193f000-0000-7000-8000-000000000004",
@@ -158,7 +252,7 @@ export const SDOC_DOCS: SdocDocSummary[] = [
     summary: "雨天、咖啡馆、读书与一个关于 AI 伦理的想法",
     tags: ["日记"],
     updatedAt: "2026-12-12T22:40:00Z",
-    views: ["paged", "outline"]
+    views: ["paged", "outline", "text"]
   },
   {
     uid: "0193f000-0000-7000-8000-000000000005",
@@ -170,7 +264,88 @@ export const SDOC_DOCS: SdocDocSummary[] = [
     tags: [],
     inInbox: true,
     updatedAt: "2026-12-13T07:50:00Z",
-    views: ["outline"]
+    views: ["outline", "text"]
+  },
+  {
+    uid: DASHBOARD_DOC_UID,
+    shortCode: "dashboard",
+    title: "仪表盘",
+    kind: "document",
+    typeName: "仪表盘",
+    icon: "layout-dashboard",
+    summary: "统计数据与助理实时状态",
+    tags: [],
+    updatedAt: "2026-12-14T00:00:00Z",
+    views: ["widgets", "text", "source"],
+    defaultView: "widgets",
+    // 内容层只放数据；结构（组件树）在视图层 layouts.widgets
+    content: {
+      subjects: [
+        { value: "数学", label: "数学" },
+        { value: "物理", label: "物理" },
+        { value: "语文", label: "语文" }
+      ]
+    },
+    // 组件树：容器 sense.hud 按 left、center、right 摆放子组件
+    layouts: {
+      widgets: {
+        widget: "sense.hud",
+        slots: {
+          center: [{ widget: "aaf.assistant-canvas" }],
+          left: [
+            // 概况：基础组件绑定外部数据源 /source/myStats，引擎用 TanStack Query 读取
+            {
+              id: "overview",
+              widget: "sense.card",
+              props: { title: "概况" },
+              children: [
+                {
+                  widget: "sense.value",
+                  props: { label: "文档（份）", value: { "@path": "/source/myStats/docCount" } }
+                },
+                {
+                  widget: "sense.value",
+                  props: { label: "空间（个）", value: { "@path": "/source/myStats/spaceCount" } }
+                },
+                {
+                  widget: "sense.value",
+                  props: {
+                    label: "知识点（个）",
+                    value: { "@path": "/source/myStats/knowledgeCount" }
+                  }
+                },
+                {
+                  widget: "sense.value",
+                  props: {
+                    label: "收藏（份）",
+                    value: { "@path": "/source/myStats/favoriteCount" }
+                  }
+                },
+                {
+                  widget: "sense.value",
+                  props: { label: "待整理（条）", value: { "@path": "/source/myStats/inboxCount" } }
+                }
+              ]
+            },
+            { widget: "sdoc.learning-week" },
+            // 由 DSL 定义的组件 sdoc.subject-picker：把本文档内容层的学科列表经 items 注入，
+            // 组件内部用 /props/items 读取；选中项是组件自己的交互状态，外层看不到
+            {
+              id: "collab-demo",
+              widget: "sdoc.subject-picker",
+              props: {
+                title: "协作演示",
+                items: { "@path": "/content/subjects" }
+              }
+            }
+          ],
+          right: [
+            { widget: "sdoc.assistant-status", props: { limit: 5 } },
+            { widget: "aaf.agent-run-stats" }
+          ]
+        }
+      }
+    }
   },
   {
     uid: "0193f000-0000-7000-8000-000000000006",
@@ -181,18 +356,12 @@ export const SDOC_DOCS: SdocDocSummary[] = [
     tags: [],
     trashed: true,
     updatedAt: "2026-12-01T12:00:00Z",
-    views: ["paged"]
+    views: ["paged", "text"]
   }
 ]
 
-export const SDOC_APPS: SdocApp[] = [
-  {
-    key: "dashboard",
-    name: "仪表盘",
-    description: "统计数据与助理实时状态",
-    icon: "layout-dashboard",
-    href: "/sdoc/dashboard"
-  },
+/** 应用清单：每项生成一份应用文档（见 SDOC_APP_DOCS），不单独作为数据源使用 */
+const SDOC_APPS: SdocApp[] = [
   {
     key: "knowledge-map",
     name: "知识地图",
@@ -264,3 +433,24 @@ export const SDOC_APPS: SdocApp[] = [
     href: "/studio"
   }
 ]
+
+/** 应用文档的 uid，按应用键生成 */
+export function appDocUid(key: string): string {
+  const index = SDOC_APPS.findIndex((app) => app.key === key)
+  return `0193f000-0000-7000-8000-0000000a${String(index + 1).padStart(4, "0")}`
+}
+
+/** 应用文档：主要用于挂载的智能模板，内容记录应用键与已上线应用的入口 */
+export const SDOC_APP_DOCS: SdocDocSummary[] = SDOC_APPS.map((app) => ({
+  uid: appDocUid(app.key),
+  shortCode: app.key,
+  title: app.name,
+  kind: "template",
+  typeName: "应用",
+  icon: app.icon,
+  summary: app.description,
+  tags: [],
+  updatedAt: "2026-12-14T00:00:00Z",
+  views: ["card", "text"],
+  content: app.href ? { app: { key: app.key, href: app.href } } : { app: { key: app.key } }
+}))

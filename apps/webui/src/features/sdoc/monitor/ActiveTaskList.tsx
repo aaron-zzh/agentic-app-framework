@@ -22,7 +22,8 @@ export function ActiveTaskList({ limit }: ActiveTaskListProps) {
 
   if (isLoading) return <Skeleton className="h-20 w-full rounded-lg" />
   if (isError) return <p className="text-muted-foreground text-xs">助理状态暂不可用</p>
-  if (count === 0) return <p className="text-muted-foreground text-xs">助理空闲，没有进行中的任务</p>
+  if (count === 0)
+    return <p className="text-muted-foreground text-xs">助理空闲，没有进行中的任务</p>
 
   return (
     <>

@@ -3,9 +3,10 @@
  * 主题与工作台（/dashboard）一致：跟随全站亮暗设置与用户选的主题色。
  *
  * 分区：导航区（顶栏、导航、导航二级面板）、主区域、右栏（aside）、底栏（panel）、浮层。
- * 导航二级面板、右栏、底栏可拖动分隔条调整大小，双击分隔条恢复默认，拖到最小以下收起；
+ * 导航二级面板是从导航右侧弹出的滚动列表，不占布局；右栏、底栏可拖动分隔条调整大小，双击分隔条恢复默认，拖到最小以下收起；
  * 大小与范围取自结构文档的 regions，未写的用外壳默认值；拖动后的布局本地保存。
  * 没有挂模块的区域不渲染；右栏与底栏默认收起，底栏收起后在主区域底部留展开把手，切换画板时在把手上方临时显示当前文档名称。导航与顶栏的布局、收起方式同 Studio。右栏宽度与底栏高度写入 CSS 变量，供浮层（助理按钮）避让。
+ * 右栏与底栏以容器组件 SenseContainer 承载，右击按 region:aside、region:panel 上下文弹出环形工具菜单。
  * 组织上下文就绪前显示启动页，失败时可重试；查询视角为 own（个人工作台，同 Studio）。
  * 详见 docs/design/sdoc/cockpit.md「分区」
  *
@@ -22,9 +23,15 @@ import { SplashScreen } from "@/components/common/SplashScreen"
 import { Button } from "@/components/ui/button"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { useAppStructure } from "@/features/sdoc/data/queries"
+import { SdocDebugPanel } from "@/features/sdoc/debug/SdocDebugPanel"
+import { SDOC_DEBUG_ENABLED } from "@/features/sdoc/runtime/debug-log"
 import { SlotOutlet } from "@/features/sdoc/runtime/module-registry"
 import { SdocRuntimeProvider } from "@/features/sdoc/runtime/SdocRuntimeProvider"
 import type { RegionSize, ResizableRegionKey } from "@/features/sdoc/runtime/structure"
+import { SenseContainer } from "@/features/sdoc/sense-ui/widgets/container"
+import { builtinSources } from "@/features/sdoc/sources/builtin-sources"
+import { builtinViews } from "@/features/sdoc/views/builtin-views"
+import { builtinWidgets } from "@/features/sdoc/widgets/builtin-widgets"
 import { useActiveTasks } from "@/lib/api/rest/ai/task"
 import { setBackendScope } from "@/lib/api/rest/backend-client"
 import { useAuth } from "@/lib/auth/use-auth"
@@ -38,7 +45,6 @@ import { useCockpitStore } from "./store"
 
 /** 结构文档未写 regions 时的外壳默认值 */
 const REGION_DEFAULTS: Record<ResizableRegionKey, RegionSize> = {
-  navPanel: { defaultSize: "256px", minSize: "200px", maxSize: "400px" },
   aside: { defaultSize: "288px", minSize: "240px", maxSize: "480px" },
   panel: { defaultSize: "200px", minSize: "120px", maxSize: "50%" }
 }
@@ -82,10 +88,8 @@ function CockpitRegions({ children }: { children: React.ReactNode }) {
   const { data: structure } = useAppStructure()
   const slots = structure?.slots ?? {}
   const region = (key: ResizableRegionKey) => structure?.regions?.[key] ?? REGION_DEFAULTS[key]
-  const has = (key: "navPanel" | "aside" | "panel") => (slots[key]?.length ?? 0) > 0
+  const has = (key: "aside" | "panel") => (slots[key]?.length ?? 0) > 0
 
-  const navPanelOpen = useCockpitStore((s) => s.navPanel !== null)
-  const closeNavPanel = useCockpitStore((s) => s.closeNavPanel)
   const asideOpen = useCockpitStore((s) => s.asideOpen)
   const setAsideOpen = useCockpitStore((s) => s.setAsideOpen)
   const panelOpen = useCockpitStore((s) => s.panelOpen)
@@ -93,22 +97,10 @@ function CockpitRegions({ children }: { children: React.ReactNode }) {
   const { data: activeTasks } = useActiveTasks()
   const hasActiveTasks = (activeTasks?.length ?? 0) > 0
 
-  // 二级面板只能由导航打开，拖动时只回写收起
-  const setNavPanelOpen = useCallback(
-    (open: boolean) => {
-      if (!open) closeNavPanel()
-    },
-    [closeNavPanel]
-  )
-  const navPanel = useRegion(navPanelOpen, setNavPanelOpen, rootRef)
   const aside = useRegion(asideOpen, setAsideOpen, rootRef, "--cockpit-aside-width")
   const panel = useRegion(panelOpen, setPanelOpen, rootRef, "--cockpit-panel-height")
 
-  const rowIds = [
-    ...(has("navPanel") ? ["navPanel"] : []),
-    "main",
-    ...(has("aside") ? ["aside"] : [])
-  ]
+  const rowIds = ["main", ...(has("aside") ? ["aside"] : [])]
   const columnIds = ["body", ...(has("panel") ? ["panel"] : [])]
   const row = useDefaultLayout({
     id: "aaf-sdoc-cockpit-row",
@@ -133,21 +125,6 @@ function CockpitRegions({ children }: { children: React.ReactNode }) {
           onLayoutChanged={row.onLayoutChanged}
           className="min-h-0 flex-1"
         >
-          {has("navPanel") && (
-            <>
-              <ResizablePanel
-                id="navPanel"
-                panelRef={navPanel.panelRef}
-                onResize={navPanel.onResize}
-                collapsible
-                collapsedSize={0}
-                {...region("navPanel")}
-              >
-                <SlotOutlet slot="navPanel" />
-              </ResizablePanel>
-              <ResizableHandle />
-            </>
-          )}
           <ResizablePanel id="main" minSize={MAIN_MIN_SIZE}>
             <ResizablePanelGroup
               orientation="vertical"
@@ -183,9 +160,13 @@ function CockpitRegions({ children }: { children: React.ReactNode }) {
                     collapsedSize={0}
                     {...region("panel")}
                   >
-                    <div className="h-full bg-background/60 backdrop-blur">
+                    <SenseContainer
+                      as="div"
+                      contexts={["region:panel"]}
+                      className="h-full bg-background/60 backdrop-blur"
+                    >
                       <SlotOutlet slot="panel" />
-                    </div>
+                    </SenseContainer>
                   </ResizablePanel>
                 </>
               )}
@@ -202,12 +183,14 @@ function CockpitRegions({ children }: { children: React.ReactNode }) {
                 collapsedSize={0}
                 {...region("aside")}
               >
-                <aside
+                <SenseContainer
+                  as="aside"
+                  contexts={["region:aside"]}
                   aria-label="属性"
                   className="flex h-full flex-col overflow-y-auto bg-background/60 backdrop-blur"
                 >
                   <SlotOutlet slot="aside" />
-                </aside>
+                </SenseContainer>
               </ResizablePanel>
             </>
           )}
@@ -215,6 +198,10 @@ function CockpitRegions({ children }: { children: React.ReactNode }) {
       </div>
       {/* 浮层放在根节点内，以便读取右栏宽度与底栏高度的 CSS 变量 */}
       <SlotOutlet slot="overlay" />
+      {/* 导航二级面板：从导航右侧弹出，不占布局 */}
+      <SlotOutlet slot="navPanel" />
+      {/* 调试日志只在开发模式挂载 */}
+      {SDOC_DEBUG_ENABLED && <SdocDebugPanel />}
     </div>
   )
 }
@@ -248,7 +235,12 @@ export function CockpitLayout({ children }: { children: React.ReactNode }) {
   if (orgStatus !== "ready") return <SplashScreen />
 
   return (
-    <SdocRuntimeProvider modules={cockpitModules}>
+    <SdocRuntimeProvider
+      modules={cockpitModules}
+      widgets={builtinWidgets}
+      views={builtinViews}
+      sources={builtinSources}
+    >
       <CockpitShellCommands />
       <CockpitEntryGate />
       <CockpitRegions>{children}</CockpitRegions>

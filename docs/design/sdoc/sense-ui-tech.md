@@ -3,10 +3,14 @@ level: Practice
 layer: Model
 purpose: Sense-UI 技术方案——前端包 @aaf/sense-ui 的结构与子路径、文档模型与指令引擎、组件与视图注册、时间线、画板宿主组件与宿主注入、迁入代码、webui 职责与路由、后端 sdoc.ui
 status: draft
-version: 0.10.2
+version: 0.13.0
 date: 2026-12-14
 author: AI/architect
 changelog:
+  - 2026-12-14 | v0.13.0 文档地址统一为 /sdoc/{短码}（数字座舱工作区，焦点画板打开该文档），取消 /d/[code] 与 /sdoc/[docId]
+  - 2026-12-14 | v0.12.1 数据绑定补分区：/content、/state、/source，组件树存视图层 layouts
+  - 2026-12-14 | v0.12.0 组件分层与存放补「与 A2UI 对齐」：组件属性以 zod 为源头生成 JSON Schema（draft 2020-12），数据绑定用 @path，可导出为 A2UI catalog
+  - 2026-12-14 | v0.11.0 包目录补 src/widgets/（语义组件的 React 实现）；新增「组件分层与存放」：容器、原子、复合三层，通用的进包，座舱专用的复合留在 webui；组件定义文档增 tier、family
   - 2026-12-14 | v0.10.2 组件与视图注册补「渲染器外观参考」：以 tmp/kokonutui 为基础参考，自己实现；动画库统一为 motion
   - 2026-12-12 | v0.10.1 DocMeta 增 apps；指令补 app.attach / app.detach 宏
   - 2026-12-12 | v0.10.0 撤销剪辑视图类型与 track / clip 指令及 timeline 子路径；分页视图补 tracks（视图级轨道）与页内节点 media 参数；layer.add 支持视图级；插件指令为宏
@@ -73,6 +77,7 @@ packages/sense-ui/
 │  │  ├─ commands/     DocCommand、applyCommand、逆指令、diffDoc
 │  │  ├─ templates/    template.apply 展开
 │  │  └─ timeline/     compileView、stateAt
+│  ├─ widgets/         通用语义组件（容器、原子、通用的复合）的 React 实现，一个组件一个文件，文件名小写（如 container.tsx）；第一个是 sense.container；层级记在组件定义的 tier 字段，不按层分子文件夹
 │  ├─ react/           DocSurface、ViewHost、视图切换器、时钟、播放控制、解析器上下文、分页与大纲渲染器、内置组件渲染器
 │  ├─ space3d/         ModelViewer（迁入）、三维视图渲染器、annotation、scene_control 词汇与 reduceSceneView
 │  ├─ editor/          useDocEditor、内容面板、页面 / 图层面板、视口叠加层、时间线、属性表单、SenseUiKit 类型
@@ -80,6 +85,25 @@ packages/sense-ui/
 ├─ catalog/            widgets / views / motion-presets / doc / doc-command 的 v1 JSON 与 templates/*.doc.json
 └─ fixtures/           指令、模板展开、投影、时间线金样
 ```
+
+### 组件分层与存放
+
+语义组件按实现粒度分三层，记在组件定义文档的 `tier`；与内容语义族（`family`）互相独立：
+
+| 层（`tier`） | 含义 | 进 sense-ui 吗 |
+|---|---|---|
+| `container` 容器 | 摆放子组件，只管版式与行为，如 `sense.container`、`sense.hud`、`sense.card` | 进 |
+| `atom` 原子 | 最小呈现单元，属性与动作都由文档绑定，如按钮、单选列表、数值 | 进 |
+| `composite` 复合 | 自带交互状态机或自取数据的黑盒，文档只控制摆放与少量属性 | 通用的进（如分页文档、概念图、三维视图渲染器）；座舱专用的不进 |
+
+座舱专用的复合组件（命令行、环形菜单、工作区、助理、助理协作画布、统计卡片）依赖外壳的命令总线、文档解析器与业务接口，留在 webui，通过应用结构与组件树按键引用。判定方法：不依赖座舱的 store、解析器与业务接口就能独立使用的才进包。
+
+组件定义与 Google A2UI 的 catalog 对齐（详见 [数字座舱 · 定义文档标准](cockpit.md#定义文档标准)）：
+
+- 组件属性以 zod 为源头，经 `z.toJSONSchema` 生成 JSON Schema（draft 2020-12），写进组件定义文档与 `catalog/`；同一份 zod 还给出组件实现的 props 类型。
+- 组件树中的数据绑定写成属性值 `{ "@path": "/分区/…" }`（JSON Pointer），与 A2UI 一致；数据模型按 `/content`（文档内容层，经指令修改）、`/state`（交互状态）、`/source`（外部数据源）分区，组件树本身存在文档的视图层 `layouts`（见 [数字座舱 · 结构与数据分离](cockpit.md#结构与数据分离)）。
+- 放置约束用 `allowedParents`、`allowedChildren`。
+- 语义组件独有的 `tier`、`semantics`、`family`、`provides` 与视图种类作为扩展字段；导出 A2UI catalog 时放进 `metadata.extensions`，外部智能体可直接使用我们的组件。
 
 `catalog/` 是唯一来源：后端校验用的目录 JSON 从这里复制，不在后端另写一份。内置示例文档由后端提供（见 [文档引擎技术方案 · sdoc.doc](document-tech.md#sdocdoc)），不放本包。
 
@@ -392,9 +416,8 @@ export interface SenseUiKit {
 ## webui 职责
 
 ```text
-apps/webui/src/app/(generative)/sdoc/                    我的文档列表
-apps/webui/src/app/(generative)/d/[code]/                短码入口：解析短码后进入智能文档页，可带 ?unit= 与 ?view=
-apps/webui/src/app/(generative)/sdoc/[docId]/            智能文档页：画板；左侧对话
+apps/webui/src/app/(generative)/sdoc/(cockpit)/          数字座舱工作区：/sdoc
+apps/webui/src/app/(generative)/sdoc/(cockpit)/[code]/   文档地址：/sdoc/{短码}，在工作区焦点画板打开该文档（唯一的文档地址格式）
 apps/webui/src/app/(present)/s/[slug]/                   文档分享页
 apps/webui/src/app/(present)/p/[slug]/                   AIGC 站点页
 apps/webui/src/app/(render)/render/doc/[token]/          逐帧渲染页，无外壳，视口固定为设计尺寸

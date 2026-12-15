@@ -1,6 +1,6 @@
 /**
  * 模块注册表与插槽渲染：外壳按应用结构文档的插槽挂载模块，模块属性由节点 props 注入。
- * 未注册的模块键渲染占位卡片并在控制台告警，不影响其他插槽。
+ * 未注册的模块键渲染占位卡片并记一条调试告警，不影响其他插槽。
  *
  * @example
  * const registry = createModuleRegistry([
@@ -17,6 +17,7 @@ import { Puzzle } from "lucide-react"
 import { useEffect } from "react"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { useAppStructure, useModuleDef } from "../data/queries"
+import { sdocDebug } from "./debug-log"
 import { useSdocRuntime } from "./SdocRuntimeProvider"
 import type { ModuleNode, SlotKey } from "./structure"
 
@@ -50,7 +51,7 @@ function ModulePlaceholder({ node }: { node: ModuleNode }) {
   const { data: def } = useModuleDef(node.module)
 
   useEffect(() => {
-    console.warn(`[sdoc] 模块未注册：${node.module}（节点 ${node.id}）`)
+    sdocDebug.warn("模块", `模块未注册：${node.module}（节点 ${node.id}）`)
   }, [node.module, node.id])
 
   return (

@@ -1,60 +1,31 @@
 /**
- * 画板宿主：画板头部（标题、种类、协作状态、视图切换、更多菜单）与内容区。
- * 打开文档时订阅该文档的协作通道；内容交给渲染引擎（当前为占位，DocSurface 接入后替换）；
- * 焦点画板接收命令总线投递的指令；右击或长按画板按上下文弹出环形工具菜单（输入框内保留浏览器菜单）。
+ * 画板宿主：画板头部（标题、协作状态、视图切换、更多菜单）与内容区。
+ * 视图切换以图标呈现，头部窄于 24rem 时隐藏；更多菜单（BoardMenu）汇集所有画板都支持的操作，包括切换视图与模式。
+ * 头部不显示文档的种类或类型（文件夹与普通文档对用户不作区分），类型在属性区查看。
+ * 画板以容器组件 SenseContainer 为基础：右击或长按按上下文（文档种类 → doc → board，空画板为 empty → board）弹出环形工具菜单。
+ * 打开文档时订阅该文档的协作通道；内容交给渲染引擎（中间实现，DocSurface 接入后替换），有内容的文档可切换到源码视图；
+ * 焦点画板接收命令总线投递的指令。
  *
  * @author AaronZZH & Kiro
  */
 
 "use client"
 
-import { MoreHorizontal } from "lucide-react"
-import { useEffect, useState } from "react"
-import { Badge } from "@/components/ui/badge"
-import { buttonVariants } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger
-} from "@/components/ui/dropdown-menu"
+import { type ReactNode, useEffect, useState } from "react"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { cn } from "@/lib/utils"
-import { useSdocApps, useSdocDoc } from "../data/queries"
+import { useSdocDoc } from "../data/queries"
 import type { CollabStatus } from "../runtime/collab"
 import type { SdocCommand } from "../runtime/command-bus"
-import { RenderEngine } from "../runtime/RenderEngine"
+import { getSdocIcon } from "../runtime/icons"
+import { defaultViewOf, RenderEngine, viewsOf } from "../runtime/RenderEngine"
 import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
 import { useCollabChannel } from "../runtime/use-collab-channel"
-import { type RadialMenuMode, useRadialMenuStore } from "../toolbox/radial-store"
-import { useLongPress } from "../toolbox/use-long-press"
+import { SenseContainer } from "../sense-ui/widgets/container"
+import { BoardMenu, type BoardMode } from "./BoardMenu"
 import type { WorkspaceBoard } from "./workspace-store"
-
-/** 视图种类显示名 */
-const VIEW_LABELS: Record<string, string> = {
-  paged: "分页",
-  outline: "大纲",
-  sequence: "串联",
-  "concept-map": "概念图",
-  space3d: "三维"
-}
-
-/** 种类显示名 */
-const KIND_LABELS: Record<string, string> = {
-  document: "文档",
-  template: "模板",
-  space: "空间",
-  knowledge: "知识点",
-  annotation: "标注",
-  widget: "组件",
-  plugin: "插件",
-  type: "类型"
-}
 
 /** 协作通道状态显示名与指示色 */
 const COLLAB_LABELS: Record<CollabStatus, { label: string; dot: string }> = {
@@ -69,27 +40,28 @@ interface BoardFrameProps {
   focused: boolean
   onFocus: () => void
   onClose: () => void
+  /** 自由排列中换位置的把手，放在头部左侧留白里，悬停头部时显示 */
+  dragHandle?: ReactNode
 }
 
-export function BoardFrame({ board, focused, onFocus, onClose }: BoardFrameProps) {
+export function BoardFrame({ board, focused, onFocus, onClose, dragHandle }: BoardFrameProps) {
   const { data: doc, isLoading } = useSdocDoc(board.docUid)
-  const { data: apps = [] } = useSdocApps()
-  const [view, setView] = useState<string | null>(null)
-  const currentView = view ?? doc?.views[0] ?? null
+  // 用户选的视图只对当时打开的那份文档有效；换文档后用新文档的默认视图
+  const [choice, setChoice] = useState<{ docUid: string | null; view: string } | null>(null)
+  const views = doc ? viewsOf(doc) : []
+  const chosen = choice && choice.docUid === board.docUid ? choice.view : null
+  const currentView = chosen && views.includes(chosen) ? chosen : doc ? defaultViewOf(doc) : null
+  const setView = (next: string) => setChoice({ docUid: board.docUid, view: next })
+  // 模式同样只对当时打开的文档有效，换文档后回到预览
+  const [modeChoice, setModeChoice] = useState<{ docUid: string | null; mode: BoardMode } | null>(
+    null
+  )
+  const currentMode: BoardMode =
+    modeChoice && modeChoice.docUid === board.docUid ? modeChoice.mode : "browse"
+  const setMode = (next: BoardMode) => setModeChoice({ docUid: board.docUid, mode: next })
   const channel = useCollabChannel(board.docUid)
-  const { commands } = useSdocRuntime()
+  const { commands, views: runtimeViews } = useSdocRuntime()
   const [lastCommand, setLastCommand] = useState<SdocCommand | null>(null)
-  const openRadial = useRadialMenuStore((s) => s.open)
-  // 上下文按优先级：文档种类 → 有文档 → 空画板
-  const openRadialAt = (x: number, y: number, mode: RadialMenuMode) =>
-    openRadial({
-      x,
-      y,
-      boardId: board.id,
-      contexts: doc ? [`kind:${doc.kind}`, "doc"] : ["empty"],
-      mode
-    })
-  const longPress = useLongPress((x, y) => openRadialAt(x, y, "press"))
 
   useEffect(
     () =>
@@ -105,41 +77,40 @@ export function BoardFrame({ board, focused, onFocus, onClose }: BoardFrameProps
   )
 
   return (
-    <section
+    <SenseContainer
       aria-label={doc?.title ?? "空画板"}
-      {...longPress}
-      onPointerDown={(e) => {
-        onFocus()
-        longPress.onPointerDown(e)
-      }}
+      contexts={doc ? [`kind:${doc.kind}`, "doc", "board"] : ["empty", "board"]}
+      boardId={board.id}
+      docUid={doc?.uid}
+      onPointerDown={onFocus}
       onFocus={onFocus}
-      onContextMenu={(e) => {
-        if (e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]")) {
-          return
-        }
-        e.preventDefault()
-        // 菜单已打开（如触屏长按后浏览器补发的 contextmenu）时不重复打开
-        if (useRadialMenuStore.getState().request) return
-        onFocus()
-        openRadialAt(e.clientX, e.clientY, "sticky")
-      }}
+      onContextMenu={onFocus}
       className={cn(
-        "flex h-full min-h-0 flex-col overflow-hidden rounded-xl border bg-card/60 backdrop-blur transition-colors",
-        focused ? "border-primary/60 shadow-[0_0_0_1px_var(--color-primary)]" : "border-border"
+        "flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card/60 backdrop-blur"
       )}
     >
-      <header className="flex h-10 shrink-0 items-center gap-2 border-b px-3">
+      <header className="group/board-header @container/board relative flex h-10 shrink-0 items-center gap-2 border-b px-3">
+        {/* 换位置的把手放在左侧留白里，悬停头部或键盘聚焦时显示，不推开标题 */}
+        {dragHandle && (
+          <span className="absolute inset-y-0 left-0 flex items-center opacity-0 pointer-coarse:opacity-100 transition-opacity focus-within:opacity-100 group-hover/board-header:opacity-100">
+            {dragHandle}
+          </span>
+        )}
+        {/* 焦点画板用小圆点标记，不改变边框；未聚焦时占位透明，标题不跳动 */}
+        <span
+          role="img"
+          aria-label={focused ? "焦点画板" : undefined}
+          aria-hidden={!focused}
+          title={focused ? "焦点画板" : undefined}
+          className={cn(
+            "size-1.5 shrink-0 rounded-full transition-colors",
+            focused ? "bg-primary" : "bg-transparent"
+          )}
+        />
         {isLoading ? (
           <Skeleton className="h-4 w-32" />
         ) : (
-          <>
-            <span className="truncate font-medium text-sm">{doc?.title ?? "空画板"}</span>
-            {doc && (
-              <Badge variant="outline" className="shrink-0">
-                {doc.typeName ?? KIND_LABELS[doc.kind] ?? doc.kind}
-              </Badge>
-            )}
-          </>
+          <span className="truncate font-medium text-sm">{doc?.title ?? "空画板"}</span>
         )}
         {channel && (
           <span
@@ -150,8 +121,9 @@ export function BoardFrame({ board, focused, onFocus, onClose }: BoardFrameProps
             {COLLAB_LABELS[channel.status].label}
           </span>
         )}
-        <div className="ml-auto flex items-center gap-1">
-          {doc && doc.views.length > 1 && currentView && (
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {/* 视图切换以图标呈现；头部窄于 24rem 时隐藏，改在「更多」菜单中切换 */}
+          {views.length > 1 && currentView && (
             <ToggleGroup
               size="sm"
               value={[currentView]}
@@ -160,54 +132,48 @@ export function BoardFrame({ board, focused, onFocus, onClose }: BoardFrameProps
                 if (next) setView(next)
               }}
               aria-label="视图"
+              className="@sm/board:flex hidden"
             >
-              {doc.views.map((v) => (
-                <ToggleGroupItem key={v} value={v} className="h-7 px-2 text-xs">
-                  {VIEW_LABELS[v] ?? v}
-                </ToggleGroupItem>
-              ))}
+              {views.map((v) => {
+                const registration = runtimeViews.get(v)
+                const Icon = getSdocIcon(registration?.icon ?? "square")
+                const label = registration?.label ?? v
+                return (
+                  <ToggleGroupItem
+                    key={v}
+                    value={v}
+                    aria-label={label}
+                    title={label}
+                    className="size-7 p-0"
+                  >
+                    <Icon className="size-3.5" />
+                  </ToggleGroupItem>
+                )
+              })}
             </ToggleGroup>
           )}
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              aria-label="画板操作"
-              className={buttonVariants({ variant: "ghost", size: "icon" })}
-            >
-              <MoreHorizontal className="size-4" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
-              {doc && (
-                <>
-                  <DropdownMenuGroup>
-                    <DropdownMenuLabel>用应用打开</DropdownMenuLabel>
-                    {apps
-                      .filter((app) => !app.href)
-                      .slice(0, 5)
-                      .map((app) => (
-                        <DropdownMenuItem key={app.key} disabled>
-                          {app.name}
-                        </DropdownMenuItem>
-                      ))}
-                  </DropdownMenuGroup>
-                  <DropdownMenuSeparator />
-                </>
-              )}
-              <DropdownMenuItem onClick={onClose}>关闭画板</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <BoardMenu
+            doc={doc ?? null}
+            views={views}
+            currentView={currentView}
+            onViewChange={setView}
+            mode={currentMode}
+            onModeChange={setMode}
+            onClose={onClose}
+          />
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+      <div className="relative min-h-0 flex-1">
         {doc ? (
           <RenderEngine
             source={{ kind: "version", doc }}
             view={currentView}
-            mode="browse"
+            mode={currentMode}
             lastCommand={lastCommand}
           />
         ) : (
-          <Empty>
+          <Empty className="h-full">
             <EmptyHeader>
               <EmptyTitle>空画板</EmptyTitle>
               <EmptyDescription>从左侧导航打开一份文档</EmptyDescription>
@@ -215,6 +181,6 @@ export function BoardFrame({ board, focused, onFocus, onClose }: BoardFrameProps
           </Empty>
         )}
       </div>
-    </section>
+    </SenseContainer>
   )
 }
