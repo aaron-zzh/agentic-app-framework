@@ -17,7 +17,7 @@ import {
   type WorkspaceLayout,
   type WorkspaceViewKey
 } from "@/features/sdoc/workspace/workspace-store"
-import { useCockpitStore } from "./store"
+import { useCockpitStore } from "../../features/sdoc/shell/store"
 
 const LAYOUTS: ReadonlySet<string> = new Set<WorkspaceLayout>([
   "single",

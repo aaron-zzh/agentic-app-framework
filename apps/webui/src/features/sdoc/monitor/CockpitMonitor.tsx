@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { ActiveTaskList } from "@/features/sdoc/monitor/ActiveTaskList"
 import { useFocusedDoc } from "@/features/sdoc/workspace/use-focused-doc"
-import { useCockpitStore } from "./store"
+import { useCockpitStore } from "../shell/store"
 
 export function CockpitMonitor() {
   const setPanelOpen = useCockpitStore((s) => s.setPanelOpen)

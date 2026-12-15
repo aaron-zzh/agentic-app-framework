@@ -3,10 +3,11 @@ level: Practice
 layer: Model
 purpose: 数字座舱（智能文档外壳）的组件架构与界面设计：外壳基础设施、应用框架组成、画板渲染链路、实时协作、DSL 注入、组件即文档，以及布局、入口、主题与组件划分
 status: draft
-version: 0.32.0
+version: 0.33.0
 date: 2026-12-14
 author: AaronZZH & Kiro
 changelog:
+  - 2026-12-14 | v0.33.0 座舱模块（导航、导航二级面板、顶栏、属性区、监控区）与外壳界面状态从 layouts/cockpit 移到 features/sdoc，layouts/cockpit 只留外壳本身；新增「装配引擎（待实现）」：模块拆为 sense-ui 展示组件与文档中的绑定，读 /source、/ui，动作走命令总线
   - 2026-12-14 | v0.32.0 新增「sense-ui 的边界」：暂存目录按包的边界写，只引用自身与第三方库；注册表类型、语义词表、schema 工具、条目形状移入 sense-ui/core；宿主能力（诊断、图标、素材、上下文菜单）经 SenseUiProvider 注入
   - 2026-12-14 | v0.31.0 画板视图切换改为图标，头部窄时隐藏；更多菜单汇集画板通用操作：视图、模式（预览 / 编辑）、复制链接、分享、用应用打开、关闭
   - 2026-12-14 | v0.30.0 工作区成为文档（类型「工作区」，数字座舱的子文档）：视图 bento 自由排列（便当网格，拖动换位置、拖右下角调宽高）为默认，panels 分栏可切换；工作区模块属性 welcomeDocUid 改为 source，欢迎文档移进工作区文档内容
@@ -530,7 +531,7 @@ related:
 |---|---|---|
 | 容器、原子 | 通用，放 `sense-ui/widgets/`（一个组件一个文件，文件名小写）；暂存在 `features/sdoc/sense-ui/widgets/`，已迁入五个基础组件（见[基础语义组件](#基础语义组件)），大屏版式待迁入 | `sense.container`、`sense.card`、`sense.button` |
 | 复合（通用） | 不依赖座舱，放 `sense-ui/widgets/`，建包时随 `core` 描述一起迁入 | 以后的分页文档、概念图、三维视图渲染器 |
-| 复合（座舱专用） | 留在 webui 的 `features/sdoc/` 与 `layouts/cockpit/`，只在应用结构与组件树里按键引用，不进 sense-ui | 命令行、环形菜单、工作区、助理、助理协作画布、统计卡片 |
+| 复合（座舱专用） | 留在 webui：模块在 `features/sdoc/`，外壳本身在 `layouts/cockpit/`；只在应用结构与组件树里按键引用，不进 sense-ui | 命令行、环形菜单、工作区、助理、助理协作画布、统计卡片 |
 
 目录暂不按层分子文件夹，层级记在 `tier` 字段里；某一层的文件多到难找时再拆。
 
@@ -580,11 +581,28 @@ related:
 |---|---|---|---|
 | 文档数据：定义文档、数据文档、内容层与视图层 | TanStack Query，按 uid 缓存 | 导航区数据文档、仪表盘、组件定义 | 保存后整体刷新智能文档查询；绑定 `/content` 读的就是这份缓存 |
 | 外部数据源 | TanStack Query | 个人统计（`/source/myStats`） | 组件树根节点收集树中绑定的数据源，用 `useQueries` 读取；查询键与其他地方一致，共用缓存 |
-| 外壳的界面状态，跨区域共享 | Zustand（`layouts/cockpit/store.ts`、`workspace-store.ts`） | 导航折叠、二级面板打开的目录、右栏与底栏开合、工作区布局与焦点 | 只存键与 uid，不复制文档数据；部分本地持久化 |
+| 外壳的界面状态，跨区域共享 | Zustand（`features/sdoc/shell/store.ts`、`workspace-store.ts`） | 导航折叠、二级面板打开的目录、右栏与底栏开合、工作区布局与焦点 | 只存键与 uid，不复制文档数据；部分本地持久化 |
 | 组件内部的交互状态 | 组件树的作用域（`state`，React 状态） | 学科选择的选中项 | 不进版本、不持久化，外层看不到 |
 | 单个代码组件的临时状态 | 组件自己的 React 状态 | 源码编辑器里未保存的文本 | 不共享 |
 
 判断方法：数据属于文档或数据源，放 TanStack Query；只是界面怎么摆，且多个区域要共享，放 Zustand；只在一个组件树内有意义，放作用域。不把 TanStack Query 里的数据复制进 Zustand，避免两份真理源。
+
+#### 装配引擎（待实现）
+
+座舱模块（导航、顶栏、属性区、监控区等）现在把「画什么」与「数据从哪来、动作去哪」写在同一个文件里。后期拆成两半，由装配引擎接起来，不给每个模块手写 Redux 式的 container 组件：
+
+- 展示：sense-ui 中的模块级语义组件（复合层），只接收属性、只发出动作，如 `sense.nav-rail`（分组、导航项、当前项、是否折叠；动作 `select`、`toggle`）；
+- 接线：写在应用结构的模块节点里，与组件树同一套绑定，由引擎解析：
+
+| 方向 | 写法 | 引擎做什么 |
+|---|---|---|
+| 读数据 | `{ "@path": "/source/名…" }` | 按名字取注册的数据源，经 TanStack Query 读取；复杂的派生（如导航项打开文档还是发命令、哪一项是当前项）注册为具名数据源，如 `navModel`，相当于 Redux 的 selector |
+| 读界面状态 | `{ "@path": "/ui/键" }` | 新分区 `/ui`，对应外壳界面状态（`features/sdoc/shell/store.ts`），只存键与 uid |
+| 发动作 | `on: { 动作: { command, payload } }` | 投递到命令总线，由外壳命令处理器或焦点画板执行，相当于 Redux 的 thunk；工具箱、命令行与助理复用同一组命令 |
+
+数据的归属不变：持久的业务数据在文档（`/content`），实时与派生数据走数据源（`/source`），界面状态在 `/ui`，组件内部状态在 `/state`；宿主能力（图标、素材、诊断、上下文菜单）经 `SenseUiProvider` 注入，不经绑定。外壳代码直接使用组件时照常传属性，引擎只处理文档中声明的部分。
+
+先拆导航：它照 Studio 侧栏做，抽成 `sense.nav-rail` 后 Studio 侧栏是第二个使用方，属性契约不会只照座舱写。拆完的模块在 webui 中只剩数据源与命令的注册，模块文件随之删除。
 
 #### 示例：导航区
 
@@ -1020,7 +1038,12 @@ related:
 | `CockpitLayout` | `layouts/cockpit/` | 外壳：入口、运行时、插槽（topbar、nav、navPanel、main、aside、panel、overlay）与可拖动分区，插槽内容与区域大小由应用结构文档决定 |
 | `cockpitModules` | `layouts/cockpit/cockpit-modules.tsx` | 模块键 → 实现与默认属性 |
 | `CockpitEntryGate` | `layouts/cockpit/` | 首次进入视频，可跳过，本地记录已看过 |
-| `CockpitTopbar`、`CockpitNav`、`CockpitNavPanel`、`CockpitProperties`、`CockpitMonitor` | `layouts/cockpit/` | 外壳模块，属性由结构文档注入；导航读取导航文档，二级面板以弹出的滚动列表呈现目录文档 |
+| `CockpitShellCommands`、`FocusDocNotice` | `layouts/cockpit/` | 外壳命令处理（shell.*）、切换画板时的文档名提示 |
+| `CockpitNav`、`CockpitNavPanel` | `features/sdoc/nav/` | 导航模块与导航二级面板，属性由结构文档注入；导航读取导航文档，二级面板以弹出的滚动列表呈现目录文档 |
+| `CockpitTopbar` | `features/sdoc/topbar/` | 顶栏模块 |
+| `CockpitProperties` | `features/sdoc/properties/` | 属性区模块 |
+| `CockpitMonitor` | `features/sdoc/monitor/` | 监控区模块 |
+| `useCockpitStore` | `features/sdoc/shell/store.ts` | 外壳界面状态（Zustand） |
 | `SenseContainer`（`container.tsx`） | `features/sdoc/sense-ui/widgets/` | 第一个语义组件，容器：上下文链、右击与长按、指令目标。`sense-ui/` 是 `@aaf/sense-ui` 的暂存目录，布局与包内一致，建包时整体迁入；其余内置组件（`widgets/` 下的卡片、大屏版式等）之后逐个迁入，一个组件一个文件 |
 | `SdocDebugPanel`、`debug-log` | `features/sdoc/debug/`、`features/sdoc/runtime/` | 开发模式的调试弹窗与调试日志 |
 | `DirectoryView`、`DirectoryWheel` | `features/sdoc/directory/` | 目录的两种呈现：平铺列表（画板）与弧形滚动列表（导航二级面板） |

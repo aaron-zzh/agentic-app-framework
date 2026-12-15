@@ -17,7 +17,7 @@ import { DirectoryWheel } from "@/features/sdoc/directory/DirectoryWheel"
 import { isDirectoryContent } from "@/features/sdoc/runtime/structure"
 import { useOpenDoc } from "@/features/sdoc/workspace/use-open-doc"
 import { cn } from "@/lib/utils"
-import { useCockpitStore } from "./store"
+import { useCockpitStore } from "../shell/store"
 
 /** 导航展开与收起时的宽度（px），与 CockpitNav 一致 */
 const NAV_WIDTH = 180

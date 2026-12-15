@@ -11,7 +11,7 @@ import { AnimatePresence, motion } from "framer-motion"
 import { useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { sdocMedia } from "@/features/sdoc/media"
-import { useCockpitStore } from "./store"
+import { useCockpitStore } from "../../features/sdoc/shell/store"
 
 /** 最长停留时长（毫秒），到时自动进入 */
 const MAX_ENTRY_MS = 5000

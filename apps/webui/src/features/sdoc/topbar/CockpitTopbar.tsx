@@ -41,7 +41,7 @@ import { useOpenDoc } from "@/features/sdoc/workspace/use-open-doc"
 import { WORKSPACE_PATH } from "@/features/sdoc/workspace/workspace-path"
 import { useActiveTasks } from "@/lib/api/rest/ai/task"
 import { cn } from "@/lib/utils"
-import { useCockpitStore } from "./store"
+import { useCockpitStore } from "../shell/store"
 
 /** 顶栏可显示的操作 */
 export type TopbarAction =

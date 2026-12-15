@@ -41,7 +41,7 @@ import { CockpitEntryGate } from "./CockpitEntryGate"
 import { CockpitShellCommands } from "./CockpitShellCommands"
 import { cockpitModules } from "./cockpit-modules"
 import { FocusDocNotice } from "./FocusDocNotice"
-import { useCockpitStore } from "./store"
+import { useCockpitStore } from "../../features/sdoc/shell/store"
 
 /** 结构文档未写 regions 时的外壳默认值 */
 const REGION_DEFAULTS: Record<ResizableRegionKey, RegionSize> = {

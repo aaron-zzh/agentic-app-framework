@@ -47,7 +47,7 @@ import { useFocusedDoc } from "@/features/sdoc/workspace/use-focused-doc"
 import { useOpenDoc } from "@/features/sdoc/workspace/use-open-doc"
 import { isWorkspacePath } from "@/features/sdoc/workspace/workspace-path"
 import { cn } from "@/lib/utils"
-import { useCockpitStore } from "./store"
+import { useCockpitStore } from "../shell/store"
 
 /** 属性类型取自模块定义同一份 zod（module-props 的 navProps） */
 export type CockpitNavProps = z.input<typeof navProps>

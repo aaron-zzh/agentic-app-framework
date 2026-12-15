@@ -16,12 +16,12 @@ import { CommandLine } from "@/features/sdoc/command-line/CommandLine"
 import { createModuleRegistry, defineModule } from "@/features/sdoc/runtime/module-registry"
 import { Toolbox } from "@/features/sdoc/toolbox/Toolbox"
 import { Workspace } from "@/features/sdoc/workspace/Workspace"
-import { CockpitMonitor } from "./CockpitMonitor"
-import { CockpitNav } from "./CockpitNav"
-import { CockpitNavPanel } from "./CockpitNavPanel"
-import { CockpitProperties } from "./CockpitProperties"
-import { CockpitTopbar } from "./CockpitTopbar"
-import { useCockpitStore } from "./store"
+import { CockpitMonitor } from "../../features/sdoc/monitor/CockpitMonitor"
+import { CockpitNav } from "../../features/sdoc/nav/CockpitNav"
+import { CockpitNavPanel } from "../../features/sdoc/nav/CockpitNavPanel"
+import { CockpitProperties } from "../../features/sdoc/properties/CockpitProperties"
+import { CockpitTopbar } from "../../features/sdoc/topbar/CockpitTopbar"
+import { useCockpitStore } from "../../features/sdoc/shell/store"
 
 /**
  * 助理模块：右下角浮动按钮 + 助理面板，开合状态属外壳界面状态。
