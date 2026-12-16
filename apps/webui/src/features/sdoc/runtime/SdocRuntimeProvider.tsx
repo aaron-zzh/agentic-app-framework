@@ -45,6 +45,7 @@ const SENSE_UI_HOST: SenseUiHost = {
   report: (source, message, detail) => sdocDebug.warn(source, message, detail),
   icon: getSdocIcon,
   asset: (path) => $url.cdn(path),
+  loadAsset: (ref) => localAssetResolver.load(ref),
   openMenu: (request) => {
     const radial = useRadialMenuStore.getState()
     // 菜单已打开（如触屏长按后浏览器补发的 contextmenu）时不重复打开

@@ -57,7 +57,8 @@ export const useGuideStore = create<GuideState>()(
             ...marks.map((mark) => ({ ...mark, id: `mark-${++markSeq}` }))
           ]
         })),
-      dismissMark: (id) => set((state) => ({ marks: state.marks.filter((item) => item.id !== id) })),
+      dismissMark: (id) =>
+        set((state) => ({ marks: state.marks.filter((item) => item.id !== id) })),
       clearMarks: () => set({ marks: [] })
     }),
     {

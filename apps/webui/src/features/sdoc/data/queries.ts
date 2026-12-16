@@ -24,6 +24,7 @@ export const sdocQueryKeys = {
   apps: (keys?: string[]) => ["sdoc", "apps", keys ?? "all"] as const,
   structure: (uid: string) => ["sdoc", "structure", uid] as const,
   moduleDef: (key: string) => ["sdoc", "module-def", key] as const,
+  viewDef: (key: string) => ["sdoc", "view-def", key] as const,
   widgetDefs: () => ["sdoc", "widget-defs"] as const,
   myStats: () => ["sdoc", "my-stats"] as const,
   modified: (uid: string) => ["sdoc", "modified", uid] as const,
@@ -102,6 +103,16 @@ export function useModuleDef(key: string) {
   })
 }
 
+/** 视图种类的定义文档（内容层）；key 为空时不查 */
+export function useViewDef(key: string | null) {
+  const { docs } = useSdocRuntime()
+  return useQuery({
+    queryKey: sdocQueryKeys.viewDef(key ?? ""),
+    queryFn: () => docs.getViewDef(key ?? ""),
+    enabled: Boolean(key)
+  })
+}
+
 /** 当前用户的个人统计 */
 export function useSdocMyStats() {
   const { docs } = useSdocRuntime()
@@ -148,6 +159,17 @@ export function useResetSdocDocSource() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (uid: string) => docs.resetDocSource(uid),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: sdocQueryKeys.all })
+  })
+}
+
+/** 改文档的内容层（如演示的讲稿与配音）；保存后刷新智能文档查询 */
+export function useUpdateSdocDocContent() {
+  const { docs } = useSdocRuntime()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ uid, content }: { uid: string; content: unknown }) =>
+      docs.updateDocContent(uid, content),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: sdocQueryKeys.all })
   })
 }

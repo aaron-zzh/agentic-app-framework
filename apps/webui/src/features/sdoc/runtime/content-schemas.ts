@@ -10,6 +10,8 @@
 
 import { z } from "zod"
 import { listItemSchema } from "../sense-ui/core/list-item"
+import { contentLayerSchema } from "../sense-ui/core/model/content.schema"
+import { pagedViewSchema } from "../sense-ui/core/model/paged-view.schema"
 import { docRef } from "../sense-ui/core/schema"
 
 /** 目录文档可列出的分区：apps 为应用文档，system 为座舱自身的定义文档 */
@@ -153,6 +155,13 @@ export const folderContentSchema = z
   .optional()
   .describe("文件夹的子文档由包含关系 contains 列出；内容层只放块")
 
+// ─── 文档模板 ───
+
+/** 文档模板（类型「文档模板」）的内容层：套用时原样复制进新文档的块 */
+export const docTemplateContentSchema = z.object({
+  blocks: blocksSchema.describe("块：套用后成为新文档的内容")
+})
+
 // ─── 目录 ───
 
 /** 目录（类型「目录」）的内容层：一个查询，打开时列出结果（类似 Linux 中目录也是文件，只是内容不同） */
@@ -180,3 +189,41 @@ export const dashboardLayoutsSchema = z.object({
     )
     .describe("组件树")
 })
+
+// ─── 在线演示（见 docs/design/sdoc/presentation.md） ───
+
+/** 演示（类型「演示」）与演示模板（类型「演示模板」）的内容层：单元树 + 关系 */
+export const presentationContentSchema = contentLayerSchema
+
+/** 演示与演示模板的视图层：分页视图的数据存在 layouts.paged */
+export const presentationLayoutsSchema = z.object({ paged: pagedViewSchema })
+
+/** 插件（类型「插件」）：打包的模块、组件、命令与读取器，由应用或模板启用 */
+export const pluginContentSchema = z.object({
+  key: z.string().describe("插件键，如 presentation.import"),
+  modules: z.array(z.string()).default([]).describe("带的模块键"),
+  widgets: z.array(z.string()).default([]).describe("带的组件键"),
+  commands: z.array(z.string()).default([]).describe("提供的命令（宏，执行时展开为核心指令）"),
+  readers: z.array(z.string()).optional().describe("导入插件：支持的格式"),
+  when: z.enum(["always", "edit"]).default("always").describe("何时出现：任何模式，或只在编辑模式")
+})
+
+/** 视图定义（类型「视图」）：视图种类的契约，不存任何文档的视图数据 */
+export const viewDefContentSchema = z.object({
+  key: z.string().describe("视图种类键，如 paged"),
+  category: z.enum(["projected", "composed"]).describe("自动投影或编排"),
+  renderer: z.string().describe("渲染器键：由代码注册，如 sense.paged-player"),
+  timeline: z.boolean().describe("是否有时间线（可播放、可逐帧渲染）"),
+  widgets: z.array(z.string()).describe("可用的组件键"),
+  layoutSchema: z.unknown().optional().describe("视图数据的 JSON Schema（编排视图）"),
+  defaults: z.record(z.string(), z.unknown()).optional().describe("默认设置，如设计尺寸"),
+  gestures: z
+    .record(z.string(), z.string())
+    .optional()
+    .describe(
+      "手势 → 指令：手势控制工具识别到的手势按此转成指令交给视图，未列出的手势画板不接受；如 swipe-left → paged.next"
+    )
+})
+
+export type PluginContent = z.output<typeof pluginContentSchema>
+export type ViewDefContent = z.output<typeof viewDefContentSchema>

@@ -13,7 +13,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { AppLauncher } from "@/features/sdoc/apps/AppLauncher"
 import { AssistantDock } from "@/features/sdoc/assistant/AssistantDock"
 import { CommandLine } from "@/features/sdoc/command-line/CommandLine"
+import { GestureControl } from "@/features/sdoc/gesture/GestureControl"
+import { ImportDialog } from "@/features/sdoc/presentation/ImportDialog"
+import { RecordDialog } from "@/features/sdoc/presentation/RecordDialog"
 import { createModuleRegistry, defineModule } from "@/features/sdoc/runtime/module-registry"
+import { TemplatePickerDialog } from "@/features/sdoc/templates/TemplatePickerDialog"
 import { Toolbox } from "@/features/sdoc/toolbox/Toolbox"
 import { Workspace } from "@/features/sdoc/workspace/Workspace"
 import { CockpitMonitor } from "../../features/sdoc/monitor/CockpitMonitor"
@@ -74,5 +78,9 @@ export const cockpitModules = createModuleRegistry([
   defineModule("sdoc.properties", CockpitProperties, {}),
   defineModule("sdoc.monitor", CockpitMonitor, {}),
   defineModule("sdoc.assistant", CockpitAssistant, {}),
-  defineModule("sdoc.app-launcher", CockpitAppLauncher, { apps: [] })
+  defineModule("sdoc.app-launcher", CockpitAppLauncher, { apps: [] }),
+  defineModule("sdoc.presentation-import", ImportDialog, {}),
+  defineModule("sdoc.presentation-record", RecordDialog, {}),
+  defineModule("sdoc.template-picker", TemplatePickerDialog, {}),
+  defineModule("sdoc.gesture-control", GestureControl, {})
 ])

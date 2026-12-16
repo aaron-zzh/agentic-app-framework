@@ -21,48 +21,48 @@ const PRESET_VOICE_PAGE_SIZE = 200
 export const digitalHumanApi = {
   /** 数字人分页列表 */
   list: (params: DigitalHumanListParams = {}) =>
-    backendApi.get<PageResult<DigitalHuman>>("/api/digital-humans", { params }),
+    backendApi.get<PageResult<DigitalHuman>>("/digital-humans", { params }),
 
   /** 数字人详情 */
-  get: (id: DigitalHumanId) => backendApi.get<DigitalHuman>(`/api/digital-humans/${id}`),
+  get: (id: DigitalHumanId) => backendApi.get<DigitalHuman>(`/digital-humans/${id}`),
 
   /** 更新数字人（Patch，需携带 expectedVersion） */
   update: (id: DigitalHumanId, data: DigitalHumanUpdateInput) =>
-    backendApi.put<DigitalHuman>(`/api/digital-humans/${id}`, data, { showSuccess: "保存成功" }),
+    backendApi.put<DigitalHuman>(`/digital-humans/${id}`, data, { showSuccess: "保存成功" }),
 
   /** 删除数字人 */
   delete: (id: DigitalHumanId) =>
-    backendApi.delete<void>(`/api/digital-humans/${id}`, { showSuccess: "删除成功" }),
+    backendApi.delete<void>(`/digital-humans/${id}`, { showSuccess: "删除成功" }),
 
   /** 切换音色 */
   changeVoice: (id: DigitalHumanId, data: ChangeVoiceInput) =>
-    backendApi.post<DigitalHuman>(`/api/digital-humans/${id}/change-voice`, data, {
+    backendApi.post<DigitalHuman>(`/digital-humans/${id}/change-voice`, data, {
       showSuccess: "音色切换成功"
     }),
 
   /** 关联助理 */
   linkAssistant: (id: DigitalHumanId, assistantId: DigitalHumanId, syncModelConfig: boolean) =>
     backendApi.post<DigitalHuman>(
-      `/api/digital-humans/${id}/link-assistant`,
+      `/digital-humans/${id}/link-assistant`,
       { assistantId, syncModelConfig },
       { showSuccess: "助理关联成功" }
     ),
 
   /** 取消关联助理 */
   unlinkAssistant: (id: DigitalHumanId) =>
-    backendApi.delete<DigitalHuman>(`/api/digital-humans/${id}/link-assistant`, {
+    backendApi.delete<DigitalHuman>(`/digital-humans/${id}/link-assistant`, {
       showSuccess: "已取消关联"
     }),
 
   /** 归档数字人 */
   archive: (id: DigitalHumanId) =>
-    backendApi.post<DigitalHuman>(`/api/digital-humans/${id}/archive`, undefined, {
+    backendApi.post<DigitalHuman>(`/digital-humans/${id}/archive`, undefined, {
       showSuccess: "已归档"
     }),
 
   /** 恢复数字人 */
   restore: (id: DigitalHumanId) =>
-    backendApi.post<DigitalHuman>(`/api/digital-humans/${id}/restore`, undefined, {
+    backendApi.post<DigitalHuman>(`/digital-humans/${id}/restore`, undefined, {
       showSuccess: "已恢复"
     }),
 

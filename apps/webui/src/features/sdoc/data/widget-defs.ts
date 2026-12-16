@@ -13,12 +13,26 @@ import { z } from "zod"
 import type { WidgetDefContent } from "../runtime/structure"
 import { propsSchema } from "../sense-ui/core/schema"
 import { semantic } from "../sense-ui/core/semantics"
+import {
+  avatarPropsSchema,
+  captionPropsSchema,
+  pagedImagePropsSchema,
+  pagedPlayerPropsSchema,
+  pagedTextPropsSchema,
+  pdfPagePropsSchema
+} from "../sense-ui/paged/paged-widgets.schema"
 import { buttonPropsSchema } from "../sense-ui/widgets/button.schema"
 import { cardPropsSchema } from "../sense-ui/widgets/card.schema"
 import { cardFlipPropsSchema } from "../sense-ui/widgets/card-flip.schema"
 import { cardStackPropsSchema } from "../sense-ui/widgets/card-stack.schema"
+import { carouselCardsPropsSchema } from "../sense-ui/widgets/carousel-cards.schema"
 import { containerPropsSchema } from "../sense-ui/widgets/container.schema"
+import { emptyStatePropsSchema } from "../sense-ui/widgets/empty-state.schema"
+import { lightboxGridPropsSchema } from "../sense-ui/widgets/lightbox-grid.schema"
 import { optionItemSchema, optionListPropsSchema } from "../sense-ui/widgets/option-list.schema"
+import { pullCordPropsSchema } from "../sense-ui/widgets/pull-cord.schema"
+import { rainGlassPropsSchema } from "../sense-ui/widgets/rain-glass.schema"
+import { threeScenePropsSchema } from "../sense-ui/widgets/three-scene.schema"
 import { valuePropsSchema } from "../sense-ui/widgets/value.schema"
 import type { SdocDocSummary } from "./fixtures"
 
@@ -219,6 +233,197 @@ const WIDGET_DEFS: WidgetDefDoc[] = [
       },
       uses: ["sense.card", "sense.option-list", "sense.value", "sense.button"]
     }
+  },
+  {
+    uid: "0193f000-0000-7000-8000-00000000e011",
+    title: "拉绳开关",
+    description:
+      "吊灯下的拉绳：拉过一定长度切换一次，松手后晃回原位（移植自 Kokonut UI Pull Cord，MIT）；悬挂样式只有灯与绳，如画板全屏时的退出开关",
+    content: {
+      key: "sense.pull-cord",
+      tier: "atom",
+      family: "输入",
+      renderer: "PullCord",
+      semantics: ["boolean"],
+      instructions: "一个开关；适合开灯、退出沉浸状态这类有趣味的切换，不适合表单中的普通开关",
+      props: propsSchema(pullCordPropsSchema),
+      actions: { change: { description: "切换", value: "切换后的状态" } }
+    }
+  },
+  {
+    uid: "0193f000-0000-7000-8000-00000000e012",
+    title: "卡片轨道",
+    description:
+      "一排可甩动的卡片：松手按速度吸附到最近一张，两端回弹，滚动带纵深倾斜（移植自 Kokonut UI Carousel Cards，MIT）；如分页播放器底部的多页预览",
+    content: {
+      key: "sense.carousel-cards",
+      tier: "composite",
+      family: "数据",
+      renderer: "CarouselCards",
+      semantics: ["item-list"],
+      instructions: "横向浏览并选择一组有封面的条目（页、图片、作品）；条目少于 3 个时用普通列表",
+      props: propsSchema(carouselCardsPropsSchema),
+      actions: { select: { description: "选中卡片", value: "卡片序号" } }
+    }
+  },
+  {
+    uid: "0193f000-0000-7000-8000-00000000e013",
+    title: "空状态",
+    description:
+      "空白处的引导：虚线卡片叠着两张，悬停主按钮时卡片抬起；带新建与上传两个动作（移植自 Kokonut UI Empty State，MIT）；如空画板",
+    content: {
+      key: "sense.empty-state",
+      tier: "composite",
+      family: "反馈",
+      renderer: "EmptyState",
+      semantics: [],
+      instructions: "区域还没有内容时说明并给出下一步；动作不超过两个，主动作放前",
+      props: propsSchema(emptyStatePropsSchema),
+      actions: {
+        primary: { description: "主动作（如新建）" },
+        secondary: { description: "次动作（如上传）" }
+      }
+    }
+  }
+]
+
+/** 在线演示：分页视图的节点组件与分页播放器（见 docs/design/sdoc/presentation.md「组件」） */
+const PRESENTATION_WIDGET_DEFS: WidgetDefDoc[] = [
+  {
+    uid: "0193f000-0000-7000-8000-00000000e101",
+    title: "PDF 页",
+    description: "用 pdf.js 把 PDF 的指定页等比画进框内；作页背景时为整页",
+    content: {
+      key: "sense.pdf-page",
+      tier: "atom",
+      family: "媒体",
+      renderer: "PdfPageNode",
+      semantics: ["pdf"],
+      instructions: "呈现 PDF 原页；绑定 pdf 单元，page 指定页码",
+      props: propsSchema(pdfPagePropsSchema),
+      actions: {}
+    }
+  },
+  {
+    uid: "0193f000-0000-7000-8000-00000000e102",
+    title: "文字",
+    description: "标题或段落，按节点样式排版，不随时间重排",
+    content: {
+      key: "sense.text",
+      tier: "atom",
+      family: "文本",
+      renderer: "TextNode",
+      semantics: ["heading", "text"],
+      props: propsSchema(pagedTextPropsSchema),
+      actions: {}
+    }
+  },
+  {
+    uid: "0193f000-0000-7000-8000-00000000e103",
+    title: "图片",
+    description: "等比放入框内的图片",
+    content: {
+      key: "sense.image",
+      tier: "atom",
+      family: "媒体",
+      renderer: "ImageNode",
+      semantics: ["image"],
+      props: propsSchema(pagedImagePropsSchema),
+      actions: {}
+    }
+  },
+  {
+    uid: "0193f000-0000-7000-8000-00000000e104",
+    title: "字幕",
+    description: "按配音单元的句子时间显示当前句",
+    content: {
+      key: "sense.caption",
+      tier: "atom",
+      family: "媒体",
+      renderer: "CaptionNode",
+      semantics: ["narration"],
+      props: propsSchema(captionPropsSchema),
+      actions: {}
+    }
+  },
+  {
+    uid: "0193f000-0000-7000-8000-00000000e105",
+    title: "数字人",
+    description: "圆形的数字人画面：预览时为静态的形象头像；录制时由后端叠加数字人视频",
+    content: {
+      key: "sense.avatar",
+      tier: "atom",
+      family: "媒体",
+      renderer: "AvatarNode",
+      semantics: ["avatar"],
+      props: propsSchema(avatarPropsSchema),
+      actions: {}
+    }
+  },
+  {
+    uid: "0193f000-0000-7000-8000-00000000e107",
+    title: "雨窗背景",
+    description:
+      "隔着下雨的玻璃看一张图：水滴聚拢流下、折射景物，拖动擦去雾气（移植自 Kokonut UI，MIT）；实时特效，录制时需换成按时间求值的版本",
+    content: {
+      key: "sense.rain-glass",
+      tier: "atom",
+      family: "背景",
+      renderer: "RainGlass",
+      semantics: [],
+      instructions: "作页面或区域的背景，铺满父元素；src 为窗外的景（同源或带 CORS 的图片）",
+      props: propsSchema(rainGlassPropsSchema),
+      actions: {}
+    }
+  },
+  {
+    uid: "0193f000-0000-7000-8000-00000000e108",
+    title: "三维场景",
+    description:
+      "用 React Three Fiber 渲染内置三维场景：旋转方块（悬停变色、点击放大）或飞鸟模型群（振翅动画），可拖动旋转视角；实时特效，录制时需换成按时间求值的版本",
+    content: {
+      key: "sense.three-scene",
+      tier: "atom",
+      family: "媒体",
+      renderer: "ThreeScene",
+      semantics: ["model"],
+      instructions: "在框内呈现三维场景；preset 选内置场景，birds 需在 models 中给出模型地址",
+      props: propsSchema(threeScenePropsSchema),
+      actions: {}
+    }
+  },
+  {
+    uid: "0193f000-0000-7000-8000-00000000e109",
+    title: "灯箱图集",
+    description:
+      "图片网格，点缩略图从格子飞出放大成全屏查看，左右切换，向下拖或 Esc 飞回（移植自 Kokonut UI Lightbox Grid，MIT）",
+    content: {
+      key: "sense.lightbox-grid",
+      tier: "composite",
+      family: "媒体",
+      renderer: "LightboxGrid",
+      semantics: ["image"],
+      instructions: "呈现一组图片并可逐张放大查看；分页视图中绑定含 image 子单元的 section",
+      props: propsSchema(lightboxGridPropsSchema),
+      actions: {}
+    }
+  },
+  {
+    uid: "0193f000-0000-7000-8000-00000000e106",
+    title: "分页播放器",
+    description: "分页视图的渲染器：按时间画页背景、节点、转场、字幕与视图级轨道，带播放控件",
+    content: {
+      key: "sense.paged-player",
+      tier: "composite",
+      renderer: "PagedPlayer",
+      semantics: [],
+      props: propsSchema(pagedPlayerPropsSchema),
+      actions: {
+        play: { description: "播放" },
+        pause: { description: "暂停" },
+        seek: { description: "跳到某一时刻", value: "全片时间（毫秒）" }
+      }
+    }
   }
 ]
 
@@ -241,4 +446,6 @@ function widgetDoc(def: WidgetDefDoc): SdocDocSummary {
 }
 
 /** 组件定义文档（完整文档） */
-export const SDOC_WIDGET_DOCS: SdocDocSummary[] = WIDGET_DEFS.map(widgetDoc)
+export const SDOC_WIDGET_DOCS: SdocDocSummary[] = [...WIDGET_DEFS, ...PRESENTATION_WIDGET_DEFS].map(
+  widgetDoc
+)

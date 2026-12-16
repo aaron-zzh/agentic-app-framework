@@ -7,8 +7,10 @@
  * - NEXT_PUBLIC_UPLOAD_MODE=oss → 切换到 useOssUpload（预签名 PUT 直传，不向浏览器暴露 STS 凭证）
  * - 指定 endpoint → 强制 multipart 走该后端端点（如 /api/asset/models/files），不走 OSS 直传
  *
+ * 无状态的单文件上传 uploadFile：进度与取消由调用方传入，适合批量上传时逐个显示进度。
+ *
  * 文件类型支持：
- * - 图片：自动 Canvas 压缩（webp/jpeg）+ 获取尺寸
+ * - 图片：默认 Canvas 压缩（webp/jpeg）+ 获取尺寸；compress: false 时上传原图
  * - 非图片：原文件直传，不压缩
  *
  * @example
@@ -49,6 +51,8 @@ export interface FileUploadOptions {
   outputFormat?: "image/webp" | "image/jpeg" | "image/png"
   /** 跳过图片压缩的文件大小阈值（字节），小于此值不压缩，默认 100KB */
   skipCompressBelow?: number
+  /** 是否压缩图片，默认 true；需要原图的场景（如演示导入、素材原片）传 false */
+  compress?: boolean
 }
 
 export interface UploadResult {
@@ -156,6 +160,90 @@ export async function compressImage(
   return new File([blob], name, { type: format })
 }
 
+// ─── 单文件上传（无状态） ────────────────────────────────────────────────────
+
+/** 单次上传的进度回调与取消信号：每个文件各自一份，可同时上传多个文件 */
+export interface UploadFileHelpers {
+  /** 上传进度 0～100 */
+  onProgress?: (percent: number) => void
+  signal?: AbortSignal
+}
+
+/**
+ * 上传一个文件（图片自动压缩）：默认 POST /system/files/upload，指定 endpoint 时 POST 该端点（multipart/form-data）。
+ * 不持有状态，进度与取消由调用方传入，适合批量上传时逐个显示进度；useFileUpload 也经它上传。
+ * 不走 NEXT_PUBLIC_UPLOAD_MODE=oss 的预签名直传。
+ */
+export async function uploadFile(
+  file: File,
+  options: FileUploadOptions = {},
+  { onProgress, signal }: UploadFileHelpers = {}
+): Promise<UploadResult> {
+  const {
+    storagePurpose = "MASTER",
+    endpoint,
+    maxWidth = 1920,
+    maxHeight = 1920,
+    quality = 0.9,
+    outputFormat,
+    skipCompressBelow = 100 * 1024,
+    compress = true
+  } = options
+
+  // 1. 图片压缩（非图片自动跳过；compress 为 false 时上传原图）
+  const compressed = compress
+    ? await compressImage(file, { maxWidth, maxHeight, quality, outputFormat, skipCompressBelow })
+    : file
+
+  // 2. 获取图片尺寸（仅图片文件）
+  let width: number | undefined
+  let height: number | undefined
+  if (compressed.type.startsWith("image/")) {
+    const bitmap = await createImageBitmap(compressed)
+    width = bitmap.width
+    height = bitmap.height
+    bitmap.close()
+  }
+
+  // 3. 上传
+  const form = new FormData()
+  form.append("file", compressed)
+  const onUploadProgress = (e: AxiosProgressEvent) => {
+    if (e.total) onProgress?.(Math.round((e.loaded / e.total) * 100))
+  }
+  // 让 axios 自动设置 multipart boundary
+  const headers = { "Content-Type": undefined as unknown as string }
+  let storedFile: EndpointUploadResponse
+  if (endpoint) {
+    storedFile = await backendApi.post<EndpointUploadResponse>(buildApiUrl(endpoint), form, {
+      headers,
+      signal,
+      onUploadProgress
+    })
+  } else {
+    const vo = await backendApi.post<StoredFile>("/system/files/upload", form, {
+      params: { storagePurpose },
+      headers,
+      signal,
+      onUploadProgress
+    })
+    storedFile = { fileId: vo.fileId, url: vo.url, key: vo.key }
+  }
+
+  onProgress?.(100)
+  return {
+    fileId: storedFile.fileId,
+    url: storedFile.url ?? "",
+    key: storedFile.key,
+    name: storedFile.fileName ?? storedFile.originalName ?? compressed.name,
+    size: storedFile.fileSize ?? storedFile.size ?? compressed.size,
+    width,
+    height,
+    ...(storedFile.format ? { format: storedFile.format } : {}),
+    ...(storedFile.contentHash ? { contentHash: storedFile.contentHash } : {})
+  }
+}
+
 // ─── Hook 实现 ──────────────────────────────────────────────────────────────
 
 export function useFileUpload(options: FileUploadOptions = {}) {
@@ -166,45 +254,15 @@ export function useFileUpload(options: FileUploadOptions = {}) {
     maxHeight = 1920,
     quality = 0.9,
     outputFormat,
-    skipCompressBelow = 100 * 1024
+    skipCompressBelow = 100 * 1024,
+    compress = true
   } = options
 
   const [uploading, setUploading] = useState(false)
   const [progress, setProgress] = useState(0)
   const abortRef = useRef<AbortController | null>(null)
 
-  /** 后端直传：默认 POST /system/files/upload，指定 endpoint 时 POST 该端点（multipart/form-data） */
-  const uploadToBackend = useCallback(
-    async (file: File, signal: AbortSignal): Promise<EndpointUploadResponse> => {
-      const form = new FormData()
-      form.append("file", file)
-
-      const onUploadProgress = (e: AxiosProgressEvent) => {
-        if (e.total) setProgress(Math.round((e.loaded / e.total) * 100))
-      }
-      // 让 axios 自动设置 multipart boundary
-      const headers = { "Content-Type": undefined as unknown as string }
-
-      if (endpoint) {
-        return backendApi.post<EndpointUploadResponse>(buildApiUrl(endpoint), form, {
-          headers,
-          signal,
-          onUploadProgress
-        })
-      }
-
-      const vo = await backendApi.post<StoredFile>("/system/files/upload", form, {
-        params: { storagePurpose },
-        headers,
-        signal,
-        onUploadProgress
-      })
-      return { fileId: vo.fileId, url: vo.url, key: vo.key }
-    },
-    [endpoint, storagePurpose]
-  )
-
-  /** 上传单个文件（图片自动压缩） */
+  /** 上传单个文件（图片自动压缩），进度写入 hook 状态 */
   const upload = useCallback(
     async (file: File): Promise<UploadResult> => {
       setUploading(true)
@@ -213,46 +271,35 @@ export function useFileUpload(options: FileUploadOptions = {}) {
       const { signal } = abortRef.current
 
       try {
-        // 1. 图片压缩（非图片自动跳过）
-        const compressed = await compressImage(file, {
-          maxWidth,
-          maxHeight,
-          quality,
-          outputFormat,
-          skipCompressBelow
-        })
-
-        // 2. 获取图片尺寸（仅图片文件）
-        let width: number | undefined
-        let height: number | undefined
-        if (compressed.type.startsWith("image/")) {
-          const bitmap = await createImageBitmap(compressed)
-          width = bitmap.width
-          height = bitmap.height
-          bitmap.close()
-        }
-
-        // 3. 上传
-        const storedFile = await uploadToBackend(compressed, signal)
-
-        setProgress(100)
-        return {
-          fileId: storedFile.fileId,
-          url: storedFile.url ?? "",
-          key: storedFile.key,
-          name: storedFile.fileName ?? storedFile.originalName ?? compressed.name,
-          size: storedFile.fileSize ?? storedFile.size ?? compressed.size,
-          width,
-          height,
-          ...(storedFile.format ? { format: storedFile.format } : {}),
-          ...(storedFile.contentHash ? { contentHash: storedFile.contentHash } : {})
-        }
+        return await uploadFile(
+          file,
+          {
+            storagePurpose,
+            endpoint,
+            maxWidth,
+            maxHeight,
+            quality,
+            outputFormat,
+            skipCompressBelow,
+            compress
+          },
+          { onProgress: setProgress, signal }
+        )
       } finally {
         setUploading(false)
         abortRef.current = null
       }
     },
-    [maxWidth, maxHeight, quality, outputFormat, skipCompressBelow, uploadToBackend]
+    [
+      storagePurpose,
+      endpoint,
+      maxWidth,
+      maxHeight,
+      quality,
+      outputFormat,
+      skipCompressBelow,
+      compress
+    ]
   )
 
   /** 批量上传 */

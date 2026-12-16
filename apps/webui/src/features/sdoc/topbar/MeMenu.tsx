@@ -48,7 +48,7 @@ export function MeMenu() {
         name: user?.nickname || user?.username || "用户",
         email: user?.email,
         avatar: user?.avatar || $url.cdn("/assets/avatar/avatar.png"),
-        plan: subscription?.planName
+        plan: subscription?.planName ?? undefined
       }}
       items={ITEMS}
       theme={toTheme(theme)}

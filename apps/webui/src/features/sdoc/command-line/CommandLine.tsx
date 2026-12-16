@@ -199,7 +199,9 @@ export function CommandLine({ placeholder }: CommandLineProps) {
     }
     const { entry } = option
     commands.dispatch(toolboxCommand(entry))
-    setRecent((keys) => [entry.key, ...keys.filter((key) => key !== entry.key)].slice(0, RECENT_LIMIT))
+    setRecent((keys) =>
+      [entry.key, ...keys.filter((key) => key !== entry.key)].slice(0, RECENT_LIMIT)
+    )
     // 行尾闪过对勾再收起面板
     setDone(option.key)
     doneTimer.current = window.setTimeout(() => {
@@ -257,7 +259,8 @@ export function CommandLine({ placeholder }: CommandLineProps) {
     "aria-autocomplete": "list",
     "aria-expanded": open,
     "aria-controls": open ? listId : undefined,
-    "aria-activedescendant": open && activeOption ? paletteOptionId(listId, activeOption.key) : undefined
+    "aria-activedescendant":
+      open && activeOption ? paletteOptionId(listId, activeOption.key) : undefined
   } as const
 
   return (

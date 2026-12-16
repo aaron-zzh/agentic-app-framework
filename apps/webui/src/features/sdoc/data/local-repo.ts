@@ -21,6 +21,7 @@ import {
 } from "../runtime/structure"
 import { issueText } from "../sense-ui/core/schema"
 import { COCKPIT_APP_DOC } from "./cockpit"
+import { COMING_SOON_DOC } from "./coming-soon"
 import {
   SDOC_APP_DOCS,
   SDOC_DIRECTORIES,
@@ -30,8 +31,11 @@ import {
 } from "./fixtures"
 import { SDOC_FOLDER_DOCS } from "./folders"
 import { COCKPIT_GUIDE_DOC } from "./guide"
+import { importedDocs } from "./imported-docs"
 import { SDOC_MODULE_DOCS } from "./module-defs"
 import { COCKPIT_NAV_DOC } from "./nav"
+import { PRESENTATION_SYSTEM_DOCS, SAMPLE_PRESENTATION_DOC } from "./presentation"
+import { SDOC_TEMPLATE_DOCS } from "./templates"
 import { SDOC_TYPE_DOCS, SDOC_TYPE_SCHEMAS } from "./types"
 import { SDOC_WIDGET_DOCS } from "./widget-defs"
 import { WORKSPACE_DOC } from "./workspace"
@@ -58,7 +62,10 @@ const SYSTEM_DOCS: SdocDocSummary[] = [
   ...SDOC_DIRECTORIES,
   ...SDOC_TYPE_DOCS,
   ...SDOC_MODULE_DOCS,
-  ...SDOC_WIDGET_DOCS
+  ...SDOC_WIDGET_DOCS,
+  ...PRESENTATION_SYSTEM_DOCS,
+  ...SDOC_TEMPLATE_DOCS,
+  COMING_SOON_DOC
 ]
 
 /** 定义文档（模块、组件）的校验：它们的形状尚未写成类型文档，由代码校验 */
@@ -135,32 +142,82 @@ function apply(docs: SdocDocSummary[]): SdocDocSummary[] {
 
 const BUILTIN_DOCS: SdocDocSummary[] = [
   ...SDOC_DOCS,
+  SAMPLE_PRESENTATION_DOC,
   ...SDOC_SPACES,
   ...SDOC_APP_DOCS,
   ...SYSTEM_DOCS
 ]
 
+/** 导入生成的演示，最近导入的在前 */
+function importedPresentations(): SdocDocSummary[] {
+  return importedDocs.list().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+}
+
 export const localRepo = {
-  /** 普通文档（不含空间） */
-  userDocs: () => apply(SDOC_DOCS),
+  /** 普通文档（不含空间）：内置文档、示例演示，以及导入或从模板新建的文档 */
+  userDocs: () => [...apply([...SDOC_DOCS, SAMPLE_PRESENTATION_DOC]), ...importedPresentations()],
   spaces: () => apply(SDOC_SPACES),
   appDocs: () => apply(SDOC_APP_DOCS),
   systemDocs: () => apply(SYSTEM_DOCS),
 
   /** 包含该文档的父文档（按 contains 反查） */
   parentsOf(uid: string): SdocDocSummary[] {
-    return apply(BUILTIN_DOCS.filter((doc) => doc.contains?.includes(uid)))
+    return [...apply(BUILTIN_DOCS), ...importedDocs.list()].filter((doc) =>
+      doc.contains?.includes(uid)
+    )
   },
 
   get(uid: string): SdocDocSummary | null {
     const doc = BUILTIN_DOCS.find((item) => item.uid === uid)
-    return doc ? withOverride(doc, readOverrides()) : null
+    return doc ? withOverride(doc, readOverrides()) : importedDocs.get(uid)
   },
 
   /** 按短码取文档（短码与 uid 一一对应，生成后不变） */
   getByShortCode(code: string): SdocDocSummary | null {
     const doc = BUILTIN_DOCS.find((item) => item.shortCode === code)
-    return doc ? withOverride(doc, readOverrides()) : null
+    if (doc) return withOverride(doc, readOverrides())
+    return importedDocs.list().find((item) => item.shortCode === code) ?? null
+  },
+
+  /** 短码是否已被占用（新建文档生成短码时避开） */
+  isShortCodeTaken(code: string): boolean {
+    return (
+      BUILTIN_DOCS.some((doc) => doc.shortCode === code) ||
+      importedDocs.list().some((doc) => doc.shortCode === code)
+    )
+  },
+
+  /** 新建文档（如导入课件生成的演示）：逐份按类型校验，任何一份不合法都不写入 */
+  createDocs(docs: SdocDocSummary[]): void {
+    for (const doc of docs) {
+      if (localRepo.get(doc.uid)) throw new Error(`${doc.title}：uid 已存在`)
+      if (localRepo.isShortCodeTaken(doc.shortCode)) throw new Error(`${doc.title}：短码已被占用`)
+      const error = validateSource(doc, doc.content, doc.layouts)
+      if (error) throw new Error(`${doc.title}：${error}`)
+    }
+    importedDocs.put(docs)
+  },
+
+  /** 改文档的内容层（如演示的讲稿与配音），按类型校验：新建的文档直接改写，内置文档记为本地修改 */
+  updateContent(uid: string, content: unknown): SdocDocSummary {
+    const builtin = localRepo.get(uid)
+    const doc = importedDocs.get(uid) ?? builtin
+    if (!doc) throw new Error("文档不存在")
+    const error = validateSource(doc, content, doc.layouts)
+    if (error) throw new Error(error)
+    if (importedDocs.get(uid)) return importedDocs.updateContent(uid, content)
+    const overrides = readOverrides()
+    const updatedAt = new Date().toISOString()
+    overrides[uid] = doc.layouts
+      ? { content, layouts: doc.layouts, updatedAt }
+      : { content, updatedAt }
+    writeOverrides(overrides)
+    return { ...doc, content, updatedAt }
+  },
+
+  /** 删除新建的文档；内置文档不能删除 */
+  deleteDocs(uids: readonly string[]): void {
+    importedDocs.remove(uids)
   },
 
   /** 源码是否被本地修改过 */
@@ -174,7 +231,8 @@ export const localRepo = {
    */
   saveSource(uid: string, source: unknown): SdocDocSummary {
     const doc = BUILTIN_DOCS.find((item) => item.uid === uid)
-    if (!doc) throw new Error("文档不存在")
+    // 新建的文档没有内置版本，源码直接改写内容层
+    if (!doc) return localRepo.updateContent(uid, source)
     let content: unknown = source
     let layouts: Record<string, unknown> | undefined
     if (doc.layouts !== undefined) {

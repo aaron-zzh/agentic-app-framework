@@ -197,7 +197,13 @@ function Separator() {
 }
 
 /** 长按退出：按住时反色层从左向右铺满，铺满即退出；中途松开提示继续按住 */
-function HoldSignOut({ duration, onComplete }: { duration: number; onComplete: (via: Via) => void }) {
+function HoldSignOut({
+  duration,
+  onComplete
+}: {
+  duration: number
+  onComplete: (via: Via) => void
+}) {
   const [holding, setHolding] = useState(false)
   const [done, setDone] = useState(false)
   const [nudge, setNudge] = useState(false)

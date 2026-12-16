@@ -45,6 +45,9 @@ const content: NavDocContent = {
       key: "secondary",
       style: "section",
       items: [
+        { key: "presentation", ref: appDocUid("presentation") },
+        { key: "video-edit", ref: appDocUid("video-edit") },
+        { key: "file-manager", ref: appDocUid("file-manager") },
         { key: "knowledge-map", ref: appDocUid("knowledge-map") },
         { key: "fifth-world", ref: appDocUid("fifth-world") },
         { key: "inbox", ref: SDOC_DIR_UIDS.inbox },

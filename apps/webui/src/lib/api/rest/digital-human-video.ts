@@ -46,15 +46,15 @@ const KEYS = {
 
 const digitalHumanVideoApi = {
   list: (digitalHumanId: string, params: VideoListParams = {}) =>
-    backendApi.get<DigitalHumanVideoPage>(`/api/digital-humans/${digitalHumanId}/videos`, {
+    backendApi.get<DigitalHumanVideoPage>(`/digital-humans/${digitalHumanId}/videos`, {
       params
     }),
 
   getById: (digitalHumanId: string, videoId: string) =>
-    backendApi.get<DigitalHumanVideo>(`/api/digital-humans/${digitalHumanId}/videos/${videoId}`),
+    backendApi.get<DigitalHumanVideo>(`/digital-humans/${digitalHumanId}/videos/${videoId}`),
 
   delete: (digitalHumanId: string, videoId: string) =>
-    backendApi.delete<void>(`/api/digital-humans/${digitalHumanId}/videos/${videoId}`, {
+    backendApi.delete<void>(`/digital-humans/${digitalHumanId}/videos/${videoId}`, {
       showSuccess: "删除成功"
     })
 }

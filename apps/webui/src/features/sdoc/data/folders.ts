@@ -1,7 +1,9 @@
 /**
  * 文件夹文档（本地数据）：种类 space、类型「文件夹」，完整文档。文件夹没有内容层，
  * 它的「内容」就是一个文档列表，用包含关系 contains 表达（有序的子文档 uid，子文档是独立文档）。
- * - 空间：导航「空间」引用它，包含下面四个文件夹；
+ * - 空间：导航「空间」引用它，包含模板、示例与下面四个文件夹；
+ * - 模板：模板库列出的模板，以模板库视图打开；
+ * - 示例：可直接体验的示例文档，如在线演示的示例演示；
  * - 组件文档、模块文档、类型文档：定义文档，分别包含全部组件定义、模块定义、类型定义；
  * - 数据文档：外壳、模块与视图读取的数据文档，如数字座舱、导航区、仪表盘、目录。
  * 类型文档是定义、不是数据，不放进数据文档。
@@ -15,6 +17,8 @@ import { COCKPIT_STRUCTURE_UID } from "./cockpit"
 import { DASHBOARD_DOC_UID, SDOC_DIR_UIDS, SDOC_FOLDER_UIDS, type SdocDocSummary } from "./fixtures"
 import { SDOC_MODULE_DOCS } from "./module-defs"
 import { COCKPIT_NAV_UID } from "./nav"
+import { PRESENTATION_TEMPLATE_DOC, PRESENTATION_UIDS } from "./presentation"
+import { SDOC_TEMPLATE_DOCS } from "./templates"
 import { SDOC_TYPE_DOCS } from "./types"
 import { SDOC_WIDGET_DOCS } from "./widget-defs"
 import { WORKSPACE_DOC_UID } from "./workspace"
@@ -33,11 +37,46 @@ export const SPACE_FOLDER_DOC: SdocDocSummary = {
   updatedAt: DEFINED_AT,
   views: ["text"],
   contains: [
+    SDOC_FOLDER_UIDS.templates,
+    SDOC_FOLDER_UIDS.examples,
     SDOC_FOLDER_UIDS.widgets,
     SDOC_FOLDER_UIDS.modules,
     SDOC_FOLDER_UIDS.types,
     SDOC_FOLDER_UIDS.data
   ]
+}
+
+export const EXAMPLES_FOLDER_DOC: SdocDocSummary = {
+  uid: SDOC_FOLDER_UIDS.examples,
+  shortCode: "examples",
+  title: "示例",
+  kind: "space",
+  typeName: "文件夹",
+  icon: "sparkles",
+  summary: "可直接打开体验的示例文档，如在线演示的示例演示",
+  tags: [],
+  updatedAt: DEFINED_AT,
+  views: ["text"],
+  contains: [PRESENTATION_UIDS.sample]
+}
+
+/**
+ * 模板：模板库列出的模板（可套用的与即将推出的），以模板库视图打开，按分类筛选、点「使用」新建文档。
+ * 应用与应用结构也是模板，但不用来新建文档，不放进来。
+ */
+export const TEMPLATES_FOLDER_DOC: SdocDocSummary = {
+  uid: SDOC_FOLDER_UIDS.templates,
+  shortCode: "templates",
+  title: "模板",
+  kind: "space",
+  typeName: "文件夹",
+  icon: "layout-template",
+  summary: "从模板新建文档：项目管理、办公、演示、教学、数据、思维等分类",
+  tags: [],
+  updatedAt: DEFINED_AT,
+  views: ["template-gallery", "text"],
+  defaultView: "template-gallery",
+  contains: [PRESENTATION_TEMPLATE_DOC.uid, ...SDOC_TEMPLATE_DOCS.map((doc) => doc.uid)]
 }
 
 export const WIDGETS_FOLDER_DOC: SdocDocSummary = {
@@ -138,6 +177,8 @@ export const DATA_FOLDER_DOC: SdocDocSummary = {
 
 export const SDOC_FOLDER_DOCS: SdocDocSummary[] = [
   SPACE_FOLDER_DOC,
+  TEMPLATES_FOLDER_DOC,
+  EXAMPLES_FOLDER_DOC,
   WIDGETS_FOLDER_DOC,
   MODULES_FOLDER_DOC,
   TYPES_FOLDER_DOC,

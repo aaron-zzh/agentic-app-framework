@@ -42,6 +42,12 @@ const content: AppStructureContent = {
                   {
                     label: "编辑",
                     items: [
+                      {
+                        key: "new-doc",
+                        label: "从模板新建",
+                        icon: "file-plus",
+                        command: "doc.new"
+                      },
                       { key: "pen", label: "神笔", icon: "pen-tool", command: "tool.pen" },
                       { key: "shape", label: "形状", icon: "shapes", command: "tool.shape" },
                       {
@@ -51,6 +57,24 @@ const content: AppStructureContent = {
                         command: "tool.arrange"
                       },
                       { key: "voice", label: "语音", icon: "mic", command: "tool.voice" }
+                    ]
+                  },
+                  // 在线演示的插件命令：导入插件、录制插件（见 data/presentation.ts）
+                  {
+                    label: "在线演示",
+                    items: [
+                      {
+                        key: "import-course",
+                        label: "导入课件",
+                        icon: "file-up",
+                        command: "presentation.import"
+                      },
+                      {
+                        key: "record-video",
+                        label: "录制视频",
+                        icon: "clapperboard",
+                        command: "presentation.record"
+                      }
                     ]
                   },
                   {
@@ -76,6 +100,12 @@ const content: AppStructureContent = {
                       { key: "panel", label: "监控", icon: "panel-bottom", command: "shell.panel" },
                       { key: "theme", label: "亮暗", icon: "sun-moon", command: "shell.theme" },
                       { key: "assistant", label: "助理", icon: "bot", command: "shell.assistant" },
+                      {
+                        key: "gesture",
+                        label: "手势控制",
+                        icon: "hand",
+                        command: "shell.gesture"
+                      },
                       { key: "apps", label: "应用", icon: "layout-grid", command: "shell.apps" },
                       {
                         key: "settings",
@@ -139,6 +169,7 @@ const content: AppStructureContent = {
                   "kind:space": ["arrange", "shape", "pen", "layout-split", "assistant", "aside"],
                   doc: ["pen", "shape", "arrange", "voice", "assistant", "aside"],
                   empty: [
+                    "new-doc",
                     "apps",
                     "assistant",
                     "layout-single",
@@ -177,6 +208,10 @@ const content: AppStructureContent = {
     panel: [{ id: "monitor", module: "sdoc.monitor" }],
     overlay: [
       { id: "assistant", module: "sdoc.assistant" },
+      { id: "presentation-import", module: "sdoc.presentation-import" },
+      { id: "presentation-record", module: "sdoc.presentation-record" },
+      { id: "template-picker", module: "sdoc.template-picker" },
+      { id: "gesture-control", module: "sdoc.gesture-control" },
       {
         id: "app-launcher",
         module: "sdoc.app-launcher",
@@ -190,6 +225,7 @@ const content: AppStructureContent = {
             "course",
             "presentation",
             "video-edit",
+            "file-manager",
             "smart-diary",
             "exam-review",
             "projects",

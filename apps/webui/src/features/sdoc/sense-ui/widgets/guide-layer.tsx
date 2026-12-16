@@ -113,16 +113,15 @@ function Spotlight({ box, interactive }: { box: Box; interactive: boolean }) {
     width: box.width + PAD * 2,
     height: box.height + PAD * 2
   }
-  const transition = reduced ? { duration: 0 } : { type: "spring" as const, duration: 0.4, bounce: 0 }
+  const transition = reduced
+    ? { duration: 0 }
+    : { type: "spring" as const, duration: 0.4, bounce: 0 }
   const blockers: [string, CSSProperties][] = interactive
     ? [
         ["top", { left: 0, top: 0, right: 0, height: hole.attrY }],
         ["bottom", { left: 0, top: hole.attrY + hole.height, right: 0, bottom: 0 }],
         ["left", { left: 0, top: hole.attrY, width: hole.attrX, height: hole.height }],
-        [
-          "right",
-          { left: hole.attrX + hole.width, top: hole.attrY, right: 0, height: hole.height }
-        ]
+        ["right", { left: hole.attrX + hole.width, top: hole.attrY, right: 0, height: hole.height }]
       ]
     : [["all", { inset: 0 }]]
 
@@ -132,7 +131,13 @@ function Spotlight({ box, interactive }: { box: Box; interactive: boolean }) {
         <defs>
           <mask id="sense-guide-mask">
             <rect width="100%" height="100%" fill="white" />
-            <motion.rect initial={false} animate={hole} transition={transition} rx={10} fill="black" />
+            <motion.rect
+              initial={false}
+              animate={hole}
+              transition={transition}
+              rx={10}
+              fill="black"
+            />
           </mask>
         </defs>
         <rect width="100%" height="100%" fill="rgb(0 0 0 / 0.5)" mask="url(#sense-guide-mask)" />
@@ -215,7 +220,7 @@ function TourStep({
           >
             <Popover.Popup
               aria-label={step.title}
-              className="w-72 rounded-xl border bg-popover p-4 text-popover-foreground shadow-xl outline-none transition-[opacity,transform] duration-200 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0"
+              className="w-72 rounded-xl border bg-popover p-4 text-popover-foreground shadow-xl outline-none transition-[opacity,transform] duration-200 data-[starting-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0"
             >
               <div className="flex items-start gap-2">
                 {Icon && <Icon className="mt-0.5 size-4 shrink-0 text-primary" />}

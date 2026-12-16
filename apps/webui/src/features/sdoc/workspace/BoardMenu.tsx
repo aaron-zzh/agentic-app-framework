@@ -3,6 +3,7 @@
  * - 视图：文档注册的视图，带图标；头部宽度不够、图标切换隐藏时在这里切换；
  * - 模式：浏览（预览）与编辑，交给渲染引擎；
  * - 复制链接（文档的短路径 /sdoc/{短码}）、分享（待接入）、用应用打开（待接入）；
+ * - 全屏：画板铺满窗口，拉灯绳或按 Esc 退出；
  * - 关闭画板。
  *
  * @author AaronZZH & Kiro
@@ -10,7 +11,7 @@
 
 "use client"
 
-import { AppWindow, Eye, Link, MoreHorizontal, Pencil, Share2, X } from "lucide-react"
+import { AppWindow, Eye, Link, Maximize2, MoreHorizontal, Pencil, Share2, X } from "lucide-react"
 import { toast } from "sonner"
 import { buttonVariants } from "@/components/ui/button"
 import {
@@ -42,6 +43,7 @@ interface BoardMenuProps {
   onViewChange: (view: string) => void
   mode: BoardMode
   onModeChange: (mode: BoardMode) => void
+  onFullscreen: () => void
   onClose: () => void
 }
 
@@ -62,6 +64,7 @@ export function BoardMenu({
   onViewChange,
   mode,
   onModeChange,
+  onFullscreen,
   onClose
 }: BoardMenuProps) {
   const { views: runtimeViews } = useSdocRuntime()
@@ -144,6 +147,10 @@ export function BoardMenu({
             <DropdownMenuSeparator />
           </>
         )}
+        <DropdownMenuItem onClick={onFullscreen}>
+          <Maximize2 className="size-4" />
+          全屏
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={onClose}>
           <X className="size-4" />
           关闭画板

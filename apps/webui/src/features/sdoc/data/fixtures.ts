@@ -4,6 +4,13 @@
  * @author AaronZZH & Kiro
  */
 
+import { PRESENTATION_APP_DETAILS } from "./presentation"
+
+/** 应用文档在应用键之外的组成（适用类型、视图、模板、插件、工具）；没有的应用只记应用键 */
+const APP_DETAILS: Record<string, Record<string, unknown>> = {
+  presentation: PRESENTATION_APP_DETAILS
+}
+
 /** 文档种类，见领域模型「文档种类」 */
 export type SdocKind =
   | "document"
@@ -21,7 +28,7 @@ export interface SdocDocSummary {
   shortCode: string
   title: string
   kind: SdocKind
-  /** 业务类型名称，如「课程」「日记」 */
+  /** 业务类型名称，如「演示」「日记」 */
   typeName?: string
   summary: string
   tags: string[]
@@ -54,6 +61,35 @@ export interface SdocDocSummary {
    * 如数字座舱应用文档包含导航区数据文档。
    */
   contains?: string[]
+  /** 元数据层中与模板相关的字段：模板的分类与套用结果，或由模板创建的文档的来源 */
+  meta?: SdocDocMeta
+}
+
+/** 套用模板后新建的文档：标题、种类、类型与视图 */
+export interface SdocTemplateCreates {
+  title: string
+  kind: SdocKind
+  /** 不写为普通文档 */
+  typeName?: string
+  icon?: string
+  views: string[]
+  defaultView?: string
+}
+
+/** 元数据层（当前只放模板相关的字段，见 docs/design/sdoc/document-engine.md「模板即文档」） */
+export interface SdocDocMeta {
+  /** 模板：适用场景 */
+  purpose?: string
+  /** 模板：模板库中的分类键（见 data/templates.ts 的 TEMPLATE_CATEGORIES） */
+  category?: string
+  /** 模板：封面图片地址，不写时用图标 */
+  cover?: string
+  /** 模板：套用后新建什么文档；不写则不能套用 */
+  creates?: SdocTemplateCreates
+  /** 模板：即将推出，模板库列出但不能使用 */
+  comingSoon?: boolean
+  /** 由模板创建的文档：来源模板的 uid（派生关系 derived_from） */
+  template?: string
 }
 
 /**
@@ -72,6 +108,10 @@ export interface SdocApp {
   icon: string
   /** 站内跳转地址；为空表示即将上线 */
   href?: string
+  /** 应用首页视图：应用文档的默认视图，如在线演示的 presentation-home；不写时用卡片视图 */
+  homeView?: string
+  /** 首页之外的应用视图，排在首页之后，如文件管理的统计 file-stats */
+  extraViews?: string[]
 }
 
 /** 个人统计（「我的」应用）：文档与知识按本地数据计算，学习数据为示例 */
@@ -126,7 +166,9 @@ export const SDOC_FOLDER_UIDS = {
   widgets: "0193f000-0000-7000-8000-0000000c0002",
   data: "0193f000-0000-7000-8000-0000000c0003",
   modules: "0193f000-0000-7000-8000-0000000c0004",
-  types: "0193f000-0000-7000-8000-0000000c0005"
+  types: "0193f000-0000-7000-8000-0000000c0005",
+  examples: "0193f000-0000-7000-8000-0000000c0006",
+  templates: "0193f000-0000-7000-8000-0000000c0007"
 } as const
 
 /** 目录文档的 uid：导航项经它们引用各分区 */
@@ -223,12 +265,12 @@ export const SDOC_DOCS: SdocDocSummary[] = [
     shortCode: "eng4Strk",
     title: "四冲程发动机",
     kind: "document",
-    typeName: "课程",
+    typeName: "演示",
     summary: "进气、压缩、做功、排气四个冲程的讲解课件",
     tags: ["物理", "课件"],
     spaceUid: "0193f000-0000-7000-8000-000000000101",
     updatedAt: "2026-12-12T16:20:00Z",
-    views: ["paged", "outline", "sequence", "text"]
+    views: ["paged", "outline", "text"]
   },
   {
     uid: "0193f000-0000-7000-8000-000000000003",
@@ -379,20 +421,24 @@ const SDOC_APPS: SdocApp[] = [
   {
     key: "course",
     name: "课程",
-    description: "导入课件，逐页讲解、配音与数字人",
+    description: "把多份演示组织为章节，跟踪学习进度（待开发）",
     icon: "graduation-cap"
   },
   {
     key: "presentation",
-    name: "演示动画",
-    description: "分页动画演示与视频生成",
-    icon: "presentation"
+    name: "在线演示",
+    description: "分页演示：导入课件、讲稿配音、数字人讲解与录制成视频",
+    icon: "presentation",
+    href: "/sdoc/presentation",
+    homeView: "presentation-home"
   },
   {
     key: "video-edit",
     name: "视频剪辑",
     description: "图片、视频与配音的多轨剪辑",
-    icon: "clapperboard"
+    icon: "clapperboard",
+    href: "/sdoc/video-edit",
+    homeView: "video-edit-home"
   },
   {
     key: "smart-diary",
@@ -431,6 +477,16 @@ const SDOC_APPS: SdocApp[] = [
     description: "AI 生图、视频、文案与项目创作",
     icon: "sparkles",
     href: "/studio"
+  },
+  // 应用文档 uid 按清单位置生成（appDocUid），新应用只能加在末尾
+  {
+    key: "file-manager",
+    name: "文件管理",
+    description: "上传、预览、下载与删除图片、视频、文档等附件",
+    icon: "folder-open",
+    href: "/sdoc/file-manager",
+    homeView: "file-manager",
+    extraViews: ["file-stats"]
   }
 ]
 
@@ -451,6 +507,13 @@ export const SDOC_APP_DOCS: SdocDocSummary[] = SDOC_APPS.map((app) => ({
   summary: app.description,
   tags: [],
   updatedAt: "2026-12-14T00:00:00Z",
-  views: ["card", "text"],
-  content: app.href ? { app: { key: app.key, href: app.href } } : { app: { key: app.key } }
+  views: app.homeView
+    ? [app.homeView, ...(app.extraViews ?? []), "card", "text"]
+    : ["card", "text"],
+  defaultView: app.homeView,
+  content: {
+    app: app.href ? { key: app.key, href: app.href } : { key: app.key },
+    // 应用的组成：适用类型、加入的视图、带的模板、启用的插件与工具（见 presentation.ts）
+    ...APP_DETAILS[app.key]
+  }
 }))

@@ -37,6 +37,7 @@
     "@lexical/selection": "^0.45.0",
     "@lexical/utils": "^0.45.0",
     "@lexical/yjs": "^0.45.0",
+    "@mediapipe/tasks-vision": "0.10.17",
     "@monaco-editor/react": "^4.7.0",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",

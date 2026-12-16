@@ -11,8 +11,11 @@ import {
   type SdocDocSummary,
   type SdocMyStats
 } from "../data/fixtures"
+import { importRecords } from "../data/import-records"
+import { localAssets } from "../data/local-assets"
 import { localRepo } from "../data/local-repo"
 import { sdocMedia } from "../media"
+import { type ViewDefContent, viewDefContentSchema } from "./content-schemas"
 import {
   type AppStructureDoc,
   isAppStructureContent,
@@ -33,6 +36,8 @@ export interface DocResolver {
   listDocs(section: SdocListSection): Promise<SdocDocSummary[]>
   getStructure(uid: string): Promise<AppStructureDoc | null>
   getModuleDef(key: string): Promise<ModuleDefDoc | null>
+  /** 按视图种类键取视图定义（类型「视图」的内容层）；没有定义文档的视图返回 null */
+  getViewDef(key: string): Promise<ViewDefContent | null>
   /** 全部组件定义（内容层），渲染组件树时按键查找由 DSL 定义的组件 */
   listWidgetDefs(): Promise<WidgetDefContent[]>
   /** 应用文档派生的应用清单；传 keys 时按其顺序返回 */
@@ -47,11 +52,26 @@ export interface DocResolver {
   resetDocSource(uid: string): Promise<void>
   /** 文档源码是否被本地修改过 */
   isDocSourceModified(uid: string): Promise<boolean>
+  /** 新建文档（如导入 PDF 生成的演示文档）；任何一份不合法都不写入 */
+  createDocs(docs: SdocDocSummary[]): Promise<void>
+  /** 改文档的内容层（如演示页的讲稿）；形状不合法时 reject */
+  updateDocContent(uid: string, content: unknown): Promise<SdocDocSummary>
+  /** 删除新建的文档 */
+  deleteDocs(uids: readonly string[]): Promise<void>
 }
 
-/** 素材地址解析：CDN、签名地址等 */
+/**
+ * 素材解析：CDN、签名地址等同步解析；按素材引用（AssetRef）异步取地址：
+ * static 为站点静态文件，local 为浏览器本地素材，sys.file 为平台文件（先找本地副本，再找导入时记下的地址）。
+ * 后端素材存储接入后，load 改为按平台文件 ID 取签名地址，save 与 remove 改为平台文件，只替换实现。
+ */
 export interface AssetResolver {
   resolve(path: string): string
+  /** 取可直接显示的地址；素材不存在时为 null */
+  load(ref: { source: string; id: string }): Promise<string | null>
+  /** 保存二进制素材到本地，返回本地素材 ID；传 id 时按该 ID 保存 */
+  save(blob: Blob, id?: string): Promise<string>
+  remove(ids: readonly string[]): Promise<void>
 }
 
 function selectDocs(section: SdocListSection): SdocDocSummary[] {
@@ -145,6 +165,14 @@ export const localDocResolver: DocResolver = {
     }
     return null
   },
+  async getViewDef(key) {
+    for (const doc of localRepo.systemDocs()) {
+      if (doc.typeName !== "视图") continue
+      const parsed = viewDefContentSchema.safeParse(doc.content)
+      if (parsed.success && parsed.data.key === key) return parsed.data
+    }
+    return null
+  },
   async listWidgetDefs() {
     return localRepo
       .systemDocs()
@@ -183,9 +211,39 @@ export const localDocResolver: DocResolver = {
   },
   async isDocSourceModified(uid) {
     return localRepo.isOverridden(uid)
+  },
+  async createDocs(docs) {
+    localRepo.createDocs(docs)
+  },
+  async updateDocContent(uid, content) {
+    return localRepo.updateContent(uid, content)
+  },
+  async deleteDocs(uids) {
+    localRepo.deleteDocs(uids)
   }
 }
 
+/** 平台文件在本地素材库中的副本 ID */
+export function localCopyId(fileId: string) {
+  return `sys-file:${fileId}`
+}
+
 export const localAssetResolver: AssetResolver = {
-  resolve: sdocMedia
+  resolve: sdocMedia,
+  async load(ref) {
+    switch (ref.source) {
+      case "static":
+        return sdocMedia(ref.id)
+      case "local":
+        return localAssets.url(ref.id)
+      case "sys.file":
+        return (await localAssets.url(localCopyId(ref.id))) ?? importRecords.fileUrl(ref.id)
+      case "url":
+        return ref.id
+      default:
+        return null
+    }
+  },
+  save: (blob, id) => localAssets.save(blob, id),
+  remove: (ids) => localAssets.remove(ids)
 }

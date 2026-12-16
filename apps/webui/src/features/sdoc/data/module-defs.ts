@@ -149,5 +149,56 @@ export const SDOC_MODULE_DOCS: SdocDocSummary[] = [
     part: "导航区",
     props: propsSchema(appLauncherProps),
     reads: ["应用"]
+  }),
+  moduleDoc({
+    uid: "0193f000-0000-7000-8000-00000000d011",
+    key: "sdoc.presentation-import",
+    title: "导入课件",
+    summary:
+      "导入插件的模块（浮层）：收到 presentation.import 时打开导入对话框，选一份 PDF，上传备份并套用演示模板生成演示，完成后在焦点画板打开",
+    part: "工具箱",
+    props: propsSchema(emptyProps),
+    commands: ["presentation.import"]
+  }),
+  moduleDoc({
+    uid: "0193f000-0000-7000-8000-00000000d012",
+    key: "sdoc.presentation-timeline",
+    title: "时间线面板",
+    summary:
+      "剪辑插件的模块：演示在编辑模式下显示于播放器下方，按页排列时间条与句子；选中一页可改讲稿、按句配音",
+    part: "工作区",
+    props: propsSchema(emptyProps),
+    commands: ["presentation.set-transcript", "presentation.narrate"]
+  }),
+  moduleDoc({
+    uid: "0193f000-0000-7000-8000-00000000d013",
+    key: "sdoc.presentation-record",
+    title: "录制视频",
+    summary:
+      "录制插件的模块（浮层）：收到 presentation.record 时打开录制对话框，选数字人与比例，提交后端录制任务（后端待接入）",
+    part: "工具箱",
+    props: propsSchema(emptyProps),
+    commands: ["presentation.record"]
+  }),
+  moduleDoc({
+    uid: "0193f000-0000-7000-8000-00000000d014",
+    key: "sdoc.template-picker",
+    title: "从模板新建",
+    summary:
+      "浮层：收到 doc.new 时打开模板库对话框，按分类筛选「空间 → 模板」中的模板，点「使用」套用模板新建文档并在焦点画板打开",
+    part: "工具箱",
+    props: propsSchema(emptyProps),
+    reads: ["文件夹", "文档模板", "演示模板"],
+    commands: ["doc.new"]
+  }),
+  moduleDoc({
+    uid: "0193f000-0000-7000-8000-00000000d015",
+    key: "sdoc.gesture-control",
+    title: "手势控制",
+    summary:
+      "全局工具（浮层）：收到 shell.gesture 时开关摄像头手势识别（MediaPipe，本机计算）；识别到的手势以 gesture 指令投递到焦点画板，画板按当前视图定义的 gestures 转成指令，未定义的不接受",
+    part: "工具箱",
+    props: propsSchema(emptyProps),
+    commands: ["shell.gesture", "gesture"]
   })
 ]

@@ -5,18 +5,20 @@
  * 画板以容器组件 SenseContainer 为基础：右击或长按按上下文（文档种类 → doc → board，空画板为 empty → board）弹出环形工具菜单。
  * 打开文档时订阅该文档的协作通道；内容交给渲染引擎（中间实现，DocSurface 接入后替换），有内容的文档可切换到源码视图；
  * 焦点画板接收命令总线投递的指令。
+ * 全屏（更多菜单）：画板铺满窗口，盖住导航区与其他区域，头部隐藏；鼠标移动（触屏轻点）时右上角垂下拉绳开关（sense.pull-cord），静止后收起，拉一下或按 Esc 退出。
+ * 全屏是外壳界面状态（useCockpitStore.fullscreenBoard），不持久化。
  *
  * @author AaronZZH & Kiro
  */
 
 "use client"
 
-import { type ReactNode, useEffect, useState } from "react"
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { Upload } from "lucide-react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { cn } from "@/lib/utils"
-import { useSdocDoc } from "../data/queries"
+import { useSdocDoc, useViewDef } from "../data/queries"
 import type { CollabStatus } from "../runtime/collab"
 import type { SdocCommand } from "../runtime/command-bus"
 import { getSdocIcon } from "../runtime/icons"
@@ -24,6 +26,11 @@ import { defaultViewOf, RenderEngine, viewsOf } from "../runtime/RenderEngine"
 import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
 import { useCollabChannel } from "../runtime/use-collab-channel"
 import { SenseContainer } from "../sense-ui/widgets/container"
+import { EmptyState } from "../sense-ui/widgets/empty-state"
+import { gestureCamera } from "../sense-ui/gesture/gesture-camera"
+import { isGestureKey } from "../sense-ui/gesture/gesture-keys"
+import { PullCord } from "../sense-ui/widgets/pull-cord"
+import { useCockpitStore } from "../shell/store"
 import { BoardMenu, type BoardMode } from "./BoardMenu"
 import type { WorkspaceBoard } from "./workspace-store"
 
@@ -34,6 +41,9 @@ const COLLAB_LABELS: Record<CollabStatus, { label: string; dot: string }> = {
   connected: { label: "协作中", dot: "bg-emerald-500" },
   disconnected: { label: "已断开", dot: "bg-destructive" }
 }
+
+/** 全屏时鼠标静止多久后收起灯绳 */
+const CORD_IDLE_MS = 2500
 
 interface BoardFrameProps {
   board: WorkspaceBoard
@@ -62,6 +72,72 @@ export function BoardFrame({ board, focused, onFocus, onClose, dragHandle }: Boa
   const channel = useCollabChannel(board.docUid)
   const { commands, views: runtimeViews } = useSdocRuntime()
   const [lastCommand, setLastCommand] = useState<SdocCommand | null>(null)
+  const fullscreen = useCockpitStore((s) => s.fullscreenBoard === board.id)
+  const setFullscreenBoard = useCockpitStore((s) => s.setFullscreenBoard)
+
+  // 全屏时按 Esc 退出；画板关闭时一并退出
+  useEffect(() => {
+    if (!fullscreen) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) setFullscreenBoard(null)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [fullscreen, setFullscreenBoard])
+
+  // 全屏时灯绳只在鼠标移动后浮现，静止 CORD_IDLE_MS 后收起，不挡内容；拖着绳子时一直显示
+  const [cordShown, setCordShown] = useState(false)
+  useEffect(() => {
+    if (!fullscreen) {
+      setCordShown(false)
+      return
+    }
+    let timer = 0
+    let holding = false
+    const hideLater = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        if (!holding) setCordShown(false)
+      }, CORD_IDLE_MS)
+    }
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return
+      setCordShown(true)
+      hideLater()
+    }
+    const onDown = (event: PointerEvent) => {
+      holding = true
+      // 触屏没有悬停移动：轻点一下浮现
+      if (event.pointerType === "touch") {
+        setCordShown(true)
+        hideLater()
+      }
+    }
+    const onUp = () => {
+      holding = false
+      hideLater()
+    }
+    window.addEventListener("pointermove", onMove)
+    window.addEventListener("pointerdown", onDown)
+    window.addEventListener("pointerup", onUp)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener("pointermove", onMove)
+      window.removeEventListener("pointerdown", onDown)
+      window.removeEventListener("pointerup", onUp)
+    }
+  }, [fullscreen])
+  useEffect(
+    () => () => {
+      if (useCockpitStore.getState().fullscreenBoard === board.id) setFullscreenBoard(null)
+    },
+    [board.id, setFullscreenBoard]
+  )
+
+  // 手势：只接受当前视图定义了指令的手势（视图定义文档的 gestures），转成该指令交给视图，并回报手势工具
+  const { data: viewDef } = useViewDef(doc ? currentView : null)
+  const gestureMap = useRef<Record<string, string> | undefined>(undefined)
+  gestureMap.current = viewDef?.gestures
 
   useEffect(
     () =>
@@ -71,7 +147,16 @@ export function BoardFrame({ board, focused, onFocus, onClose, dragHandle }: Boa
           target.kind === "focused"
             ? focused
             : target.kind === "board" && target.boardId === board.id
-        if (mine) setLastCommand(command)
+        if (!mine) return
+        if (command.type === "gesture") {
+          const gesture = command.payload?.gesture
+          if (!isGestureKey(gesture)) return
+          const mapped = gestureMap.current?.[gesture]
+          gestureCamera.feedback({ gesture, accepted: Boolean(mapped), command: mapped })
+          if (mapped) setLastCommand({ target, type: mapped, payload: { gesture } })
+          return
+        }
+        setLastCommand(command)
       }),
     [commands, focused, board.id]
   )
@@ -86,10 +171,36 @@ export function BoardFrame({ board, focused, onFocus, onClose, dragHandle }: Boa
       onFocus={onFocus}
       onContextMenu={onFocus}
       className={cn(
-        "flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card/60 backdrop-blur"
+        "flex h-full min-h-0 flex-col overflow-hidden",
+        fullscreen
+          ? "fade-in-0 zoom-in-95 fixed inset-0 z-[45] animate-in bg-background duration-200"
+          : "rounded-xl border border-border bg-card/60 backdrop-blur"
       )}
     >
-      <header className="group/board-header @container/board relative flex h-10 shrink-0 items-center gap-2 border-b px-3">
+      {fullscreen && (
+        // 灯绳从窗口上沿垂下，拉一下退出全屏；鼠标移动时浮现，静止一会儿后收起，收起时不可点
+        <div
+          className={cn(
+            "absolute -top-14 right-4 z-10 transition-[opacity,translate] duration-500 ease-out",
+            cordShown
+              ? "translate-y-0 opacity-100"
+              : "[&_*]:pointer-events-none! -translate-y-8 opacity-0"
+          )}
+        >
+          <PullCord
+            bare
+            checked
+            label="退出全屏"
+            onCheckedChange={() => setFullscreenBoard(null)}
+          />
+        </div>
+      )}
+      <header
+        className={cn(
+          "group/board-header @container/board relative flex h-10 shrink-0 items-center gap-2 border-b px-3",
+          fullscreen && "hidden"
+        )}
+      >
         {/* 换位置的把手放在左侧留白里，悬停头部或键盘聚焦时显示，不推开标题 */}
         {dragHandle && (
           <span className="absolute inset-y-0 left-0 flex items-center opacity-0 pointer-coarse:opacity-100 transition-opacity focus-within:opacity-100 group-hover/board-header:opacity-100">
@@ -159,6 +270,7 @@ export function BoardFrame({ board, focused, onFocus, onClose, dragHandle }: Boa
             onViewChange={setView}
             mode={currentMode}
             onModeChange={setMode}
+            onFullscreen={() => setFullscreenBoard(board.id)}
             onClose={onClose}
           />
         </div>
@@ -173,12 +285,21 @@ export function BoardFrame({ board, focused, onFocus, onClose, dragHandle }: Boa
             lastCommand={lastCommand}
           />
         ) : (
-          <Empty className="h-full">
-            <EmptyHeader>
-              <EmptyTitle>空画板</EmptyTitle>
-              <EmptyDescription>从左侧导航打开一份文档</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          // 空画板：新建（从模板新建，doc.new）或上传（导入为演示，presentation.import）；按下时画板已成为焦点，结果在本画板打开
+          <EmptyState
+            title="空画板"
+            description="新建、上传或打开文档"
+            primary={{
+              label: "新建",
+              onClick: () => commands.dispatch({ target: { kind: "focused" }, type: "doc.new" })
+            }}
+            secondary={{
+              label: "上传",
+              icon: <Upload />,
+              onClick: () =>
+                commands.dispatch({ target: { kind: "focused" }, type: "presentation.import" })
+            }}
+          />
         )}
       </div>
     </SenseContainer>

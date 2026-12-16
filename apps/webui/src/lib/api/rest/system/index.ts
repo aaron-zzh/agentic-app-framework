@@ -1,4 +1,5 @@
 export * from "./config"
 export * from "./demo"
 export * from "./document"
+export * from "./file"
 export * from "./todo"

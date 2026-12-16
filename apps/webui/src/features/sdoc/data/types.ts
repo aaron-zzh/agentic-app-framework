@@ -14,8 +14,13 @@ import {
   dashboardContentSchema,
   dashboardLayoutsSchema,
   directoryContentSchema,
+  docTemplateContentSchema,
   folderContentSchema,
   navDocContentSchema,
+  pluginContentSchema,
+  presentationContentSchema,
+  presentationLayoutsSchema,
+  viewDefContentSchema,
   workspaceContentSchema
 } from "../runtime/content-schemas"
 import type { TypeDefContent } from "../runtime/structure"
@@ -74,7 +79,7 @@ const TYPE_DEFS: TypeDef[] = [
     summary:
       "一组文档：子文档由包含关系 contains 列出；内容层可选，只放块（说明、列表、分页），如空间、类型文档",
     baseKind: "space",
-    views: ["text", "rich-text", "card-flip", "card-stack", "source"],
+    views: ["text", "rich-text", "card-flip", "card-stack", "template-gallery", "source"],
     schemas: { content: folderContentSchema }
   },
   {
@@ -105,6 +110,55 @@ const TYPE_DEFS: TypeDef[] = [
     baseKind: "document",
     views: ["text", "source"],
     schemas: { content: guideContentSchema }
+  },
+  {
+    uid: "0193f000-0000-7000-8000-00000000f008",
+    shortCode: "t-presentation",
+    typeName: "演示",
+    summary:
+      "一份可播放的分页演示：内容层是章节、PDF、文字与讲稿配音单元，视图层 layouts.paged 是分页数据（页、图层、节点、时间与动效），如导入的 PDF 课件",
+    baseKind: "document",
+    views: ["paged", "outline", "text", "source"],
+    schemas: { content: presentationContentSchema, layouts: presentationLayoutsSchema }
+  },
+  {
+    uid: "0193f000-0000-7000-8000-00000000f009",
+    shortCode: "t-presentation-template",
+    typeName: "演示模板",
+    summary:
+      "演示的版式：结构与演示相同，单元带 slot、数据为空；每页是一个版式（封面、PDF 页、图文），导入或新建演示时套用",
+    baseKind: "template",
+    views: ["paged", "text", "source"],
+    schemas: { content: presentationContentSchema, layouts: presentationLayoutsSchema }
+  },
+  {
+    uid: "0193f000-0000-7000-8000-00000000f00a",
+    shortCode: "t-plugin",
+    typeName: "插件",
+    summary: "打包模块、组件、命令与读取器，由应用或模板启用，如在线演示的导入、剪辑、录制",
+    baseKind: "plugin",
+    views: ["text", "source"],
+    schemas: { content: pluginContentSchema }
+  },
+  {
+    uid: "0193f000-0000-7000-8000-00000000f00b",
+    shortCode: "t-view",
+    typeName: "视图",
+    summary:
+      "视图种类的定义：类别、渲染器、是否有时间线、可用组件与视图数据的 schema；不存任何文档的视图数据",
+    baseKind: "widget",
+    views: ["text", "source"],
+    schemas: { content: viewDefContentSchema }
+  },
+  {
+    uid: "0193f000-0000-7000-8000-00000000f00c",
+    shortCode: "t-doc-template",
+    typeName: "文档模板",
+    summary:
+      "富文本文档的模板：内容层是块，套用时复制进一份新的普通文档；元数据写分类与套用结果，如一页纸项目管理、会议记录",
+    baseKind: "template",
+    views: ["rich-text", "text", "source"],
+    schemas: { content: docTemplateContentSchema }
   }
 ]
 
