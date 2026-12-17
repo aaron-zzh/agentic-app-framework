@@ -317,7 +317,6 @@ function Viewer({
   }
 
   return (
-    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: 整个查看器的按键：Esc、方向键与焦点循环
     <div
       ref={dialogRef}
       role="dialog"

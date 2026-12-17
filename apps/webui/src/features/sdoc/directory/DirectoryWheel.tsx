@@ -1,7 +1,8 @@
 /**
- * 目录滚轮：按目录文档的查询列出文档，一次显示五项，弧形排列，中间一项抬高放大，带一点立体感；
+ * 目录滚轮：按目录文档的查询列出文档（只取摘要），一次显示五项，弧形排列，中间一项抬高放大，带一点立体感；
  * 每项是不透明的无边框卡片，阴影明显，只有中间（选中）项有一圈细边框；底板由弹出层提供。鼠标滚轮或方向键滚动，上下按钮也可翻页，点击卡片或在中间项按 Enter 打开。
  * 少于五项时居中显示，不能滚动；「标签」目录上方显示标签云，选中标签后只列带该标签的文档。
+ * 垃圾箱中的文档同样可打开（只读查看，在画板菜单中恢复）。
  * 由导航二级面板（弹出层）使用；画板里的目录用 DirectoryView 平铺列出。
  *
  * @author AaronZZH & Kiro
@@ -66,12 +67,10 @@ interface WheelProps {
   docs: SdocDocSummary[]
   /** 显示业务类型徽标（座舱定义文档用） */
   showType: boolean
-  /** 不可打开（垃圾箱） */
-  disabled: boolean
   onOpen: (doc: SdocDocSummary) => void
 }
 
-function Wheel({ docs, showType, disabled, onOpen }: WheelProps) {
+function Wheel({ docs, showType, onOpen }: WheelProps) {
   const [lo, hi] = indexRange(docs.length)
   const [index, setIndex] = useState(lo)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -110,14 +109,14 @@ function Wheel({ docs, showType, disabled, onOpen }: WheelProps) {
       } else if (e.key === "ArrowDown" || e.key === "PageDown") {
         e.preventDefault()
         step(1)
-      } else if (e.key === "Enter" && !disabled) {
+      } else if (e.key === "Enter") {
         const doc = docs[index]
         if (doc) onOpen(doc)
       }
     }
     document.addEventListener("keydown", onKeyDown)
     return () => document.removeEventListener("keydown", onKeyDown)
-  }, [step, docs, index, disabled, onOpen])
+  }, [step, docs, index, onOpen])
 
   const arrowClass =
     "flex size-7 items-center justify-center rounded-full bg-card text-muted-foreground shadow-md shadow-black/30 transition-colors hover:text-foreground disabled:opacity-30"
@@ -151,15 +150,13 @@ function Wheel({ docs, showType, disabled, onOpen }: WheelProps) {
             >
               <button
                 type="button"
-                disabled={disabled}
                 tabIndex={d === 0 ? 0 : -1}
                 onClick={() => onOpen(doc)}
                 className={cn(
-                  "flex h-14 w-full items-center gap-3 rounded-2xl px-3 text-left transition-colors disabled:cursor-default",
+                  "flex h-14 w-full items-center gap-3 rounded-2xl px-3 text-left transition-colors",
                   d === 0
                     ? "bg-popover shadow-2xl shadow-black/50 ring-1 ring-primary/40"
-                    : "bg-card shadow-black/30 shadow-lg hover:bg-accent",
-                  disabled && "opacity-70"
+                    : "bg-card shadow-black/30 shadow-lg hover:bg-accent"
                 )}
               >
                 <Icon className={cn("size-5 shrink-0", d === 0 ? "text-primary" : "opacity-70")} />
@@ -232,8 +229,7 @@ export function DirectoryWheel({ content, onOpen }: DirectoryWheelProps) {
           // 换目录或换标签时从头开始
           key={`${section}:${tag ?? ""}`}
           docs={docs}
-          showType={section === "system"}
-          disabled={section === "trash"}
+          showType={section === "system" || section === "mine"}
           onOpen={onOpen}
         />
       )}

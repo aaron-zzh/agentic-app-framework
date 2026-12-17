@@ -104,15 +104,15 @@ export function CommandPalette({
     if (!body || !content) return
     let controls: ReturnType<typeof animate> | undefined
     let first = true
-    const fit = () => {
+    const fitHeight = () => {
       const height = `${content.offsetHeight}px`
       controls?.stop()
       if (first || reduced) body.style.height = height
       else controls = animate(body, { height }, { type: "spring", bounce: 0, duration: 0.3 })
       first = false
     }
-    fit()
-    const observer = new ResizeObserver(fit)
+    fitHeight()
+    const observer = new ResizeObserver(fitHeight)
     observer.observe(content)
     return () => {
       observer.disconnect()
@@ -121,6 +121,7 @@ export function CommandPalette({
   }, [reduced])
 
   // 选中行保持在列表的滚动范围内（只滚列表，不滚页面）
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sections 变化时行位置改变，需重新对齐
   useLayoutEffect(() => {
     const list = listRef.current
     const row = activeKey ? document.getElementById(paletteOptionId(id, activeKey)) : null
@@ -151,6 +152,7 @@ export function CommandPalette({
           >
             {sections.map((section) =>
               section.rows.length === 0 ? null : (
+                // biome-ignore lint/a11y/useSemanticElements: listbox 内的分组必须是 role=group，不能用 fieldset
                 <div key={section.key} role="group" aria-labelledby={`${id}-group-${section.key}`}>
                   <div
                     id={`${id}-group-${section.key}`}

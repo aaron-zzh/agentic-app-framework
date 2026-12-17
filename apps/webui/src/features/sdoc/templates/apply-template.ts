@@ -41,7 +41,7 @@ export function applyTemplate(template: SdocDocSummary): SdocDocSummary {
   const ids = unitIdMap(template.content)
   return {
     uid: newUuidV7(),
-    // 撞码由仓库写入时核对
+    // 占位：新建时短码由后端生成，这里的不提交
     shortCode: newShortCode(() => false),
     title: creates.title,
     kind: creates.kind,

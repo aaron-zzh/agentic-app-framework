@@ -21,6 +21,7 @@ import {
   DialogTitle
 } from "@/components/ui/dialog"
 import { useDigitalHumans } from "@/lib/api/rest/digital-human"
+import { isOfType, SDOC_TYPE_CODES } from "../runtime/doc-types"
 import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
 import { useFocusedDoc } from "../workspace/use-focused-doc"
 import { pickPresenter } from "./use-presenter"
@@ -32,7 +33,7 @@ export function RecordDialog() {
   const humans = (data?.list ?? []).filter((item) => item.status === "active")
   const [chosen, setChosen] = useState<number>()
   const { doc } = useFocusedDoc()
-  const isPresentation = doc?.typeName === "演示"
+  const isPresentation = isOfType(doc, SDOC_TYPE_CODES.presentation)
   const digitalHumanId = chosen ?? pickPresenter(data?.list)?.id
 
   useEffect(

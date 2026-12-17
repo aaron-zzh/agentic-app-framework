@@ -11,10 +11,9 @@ import { useMemo } from "react"
 import { Badge } from "@/components/ui/badge"
 import type { SdocDocSummary } from "../data/fixtures"
 import { useSdocWidgetDefs } from "../data/queries"
-import { SDOC_TYPE_DOCS } from "../data/types"
 import { checkDisplay, type DisplayCheckLevel } from "../runtime/display-check"
 import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
-import { isTypeDefContent, isWidgetNode } from "../runtime/structure"
+import { isPropsSchema, isWidgetNode } from "../runtime/structure"
 import type { JsonSchema } from "../sense-ui/core/schema"
 import { contentSchema } from "../sense-ui/core/schema"
 import { semanticLabel } from "../sense-ui/core/semantics"
@@ -40,13 +39,12 @@ export function DisplayCheckPanel({ doc }: { doc: SdocDocSummary }) {
   )
   if (!isWidgetNode(tree) || !widgetDefs) return null
 
-  const typeDoc = SDOC_TYPE_DOCS.find(
-    (item) => isTypeDefContent(item.content) && item.content.typeName === doc.typeName
-  )
+  // 内容层 schema 取后端返回的业务类型（已沿继承链合并）
+  const typeContentSchema = doc.type?.contentSchema
   const items = checkDisplay(tree, {
     widgetDefs,
     sourceSchemas,
-    contentSchema: isTypeDefContent(typeDoc?.content) ? typeDoc.content.contentSchema : undefined,
+    contentSchema: isPropsSchema(typeContentSchema) ? typeContentSchema : undefined,
     content: doc.content
   })
   if (items.length === 0) return null

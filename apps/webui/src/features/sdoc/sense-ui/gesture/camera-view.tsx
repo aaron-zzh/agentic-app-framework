@@ -16,11 +16,27 @@ import { GESTURE_LABELS } from "./gesture-keys"
 
 /** 手部骨架：MediaPipe 21 个关键点的连线 */
 const BONES: [number, number][] = [
-  [0, 1], [1, 2], [2, 3], [3, 4],
-  [0, 5], [5, 6], [6, 7], [7, 8],
-  [5, 9], [9, 10], [10, 11], [11, 12],
-  [9, 13], [13, 14], [14, 15], [15, 16],
-  [13, 17], [0, 17], [17, 18], [18, 19], [19, 20]
+  [0, 1],
+  [1, 2],
+  [2, 3],
+  [3, 4],
+  [0, 5],
+  [5, 6],
+  [6, 7],
+  [7, 8],
+  [5, 9],
+  [9, 10],
+  [10, 11],
+  [11, 12],
+  [9, 13],
+  [13, 14],
+  [14, 15],
+  [15, 16],
+  [13, 17],
+  [0, 17],
+  [17, 18],
+  [18, 19],
+  [19, 20]
 ]
 
 /** 手势反馈显示的时长 */
@@ -89,7 +105,8 @@ function useStatusText() {
   }, [feedback])
 
   if (camera.status === "loading") return { text: "正在加载手势识别…", tone: "muted" as const }
-  if (camera.status === "error") return { text: camera.error ?? "手势识别不可用", tone: "error" as const }
+  if (camera.status === "error")
+    return { text: camera.error ?? "手势识别不可用", tone: "error" as const }
   if (fresh && feedback) {
     const label = GESTURE_LABELS[feedback.gesture]
     return feedback.accepted

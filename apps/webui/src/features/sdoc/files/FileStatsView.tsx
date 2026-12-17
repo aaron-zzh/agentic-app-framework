@@ -115,7 +115,7 @@ function ActivityChart({ files }: { files: FileRecord[] }) {
       title="上传趋势"
       className="@3xl:col-span-2"
       action={
-        <div className="flex rounded-md border p-0.5" role="group" aria-label="统计时段">
+        <fieldset className="m-0 flex min-w-0 rounded-md border p-0.5" aria-label="统计时段">
           {PERIODS.map((item) => (
             <button
               key={item.key}
@@ -130,7 +130,7 @@ function ActivityChart({ files }: { files: FileRecord[] }) {
               {item.label}
             </button>
           ))}
-        </div>
+        </fieldset>
       }
     >
       <BaseChart option={option} className="h-64 w-full" />
@@ -259,7 +259,6 @@ export function FileStatsView({ doc }: ViewRenderProps) {
         {query.isLoading ? (
           <div className="grid @3xl:grid-cols-4 @xl:grid-cols-2 gap-3">
             {Array.from({ length: 4 }, (_, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: 占位骨架没有标识
               <Skeleton key={i} className="h-24 rounded-xl" />
             ))}
           </div>

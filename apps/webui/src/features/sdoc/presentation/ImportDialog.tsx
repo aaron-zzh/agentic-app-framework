@@ -3,7 +3,7 @@
  * 只负责上传与编排，与格式无关：
  * 1. 选文件（拖入、点击或粘贴，sense.file-upload）：按导入插件文档的 readers 接受 PDF、图片或 Markdown，一次只导入一种格式；
  *    选中即逐个上传为平台文件（uploadFile，每个文件一行进度），失败可重试；
- * 2. 全部上传完成后点「生成演示」：按格式取读取器读本地文件 → assembleDeck 组装 → 统一保存（DocResolver.createDocs）；
+ * 2. 全部上传完成后点「生成演示」：按格式取读取器读本地文件 → assembleDeck 组装 → 新建为本人私有文档（createSdocDocs，来源 IMPORT）；
  *    PDF 与图片在本地素材库留一份副本作渲染来源；完成后焦点画板以分页视图打开新演示。
  * 舞台比例（标准或跟随原文件）只对 PDF 与图片有效；Markdown 用标准 16:9。
  * 后端解析接入后，第 2 步改为调用后端（传平台文件 ID），上传与保存不变。
@@ -13,8 +13,7 @@
 
 "use client"
 
-import { useQueryClient } from "@tanstack/react-query"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import {
@@ -31,7 +30,7 @@ import { cn } from "@/lib/utils"
 import { importRecords } from "../data/import-records"
 import { newUuidV7 } from "../data/imported-docs"
 import { PRESENTATION_UIDS, type StageRatio } from "../data/presentation"
-import { sdocQueryKeys, useSdocDoc } from "../data/queries"
+import { useCreateSdocDocs, useSdocDoc } from "../data/queries"
 import { localCopyId } from "../runtime/resolvers"
 import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
 import { type FileError, FileUpload, formatBytes } from "../sense-ui/widgets/file-upload"
@@ -62,8 +61,8 @@ function formatsOf(content: unknown): DeckFormat[] {
 type Phase = { kind: "idle" } | { kind: "generating"; done: number; total: number }
 
 export function ImportDialog() {
-  const { commands, docs, assets } = useSdocRuntime()
-  const queryClient = useQueryClient()
+  const { commands, assets } = useSdocRuntime()
+  const { mutateAsync: createDocs } = useCreateSdocDocs()
   const openDoc = useOpenDoc()
   const { data: plugin } = useSdocDoc(PRESENTATION_UIDS.pluginImport)
   const formats = useMemo(() => formatsOf(plugin?.content), [plugin?.content])
@@ -81,13 +80,13 @@ export function ImportDialog() {
   const queued = useRef(new Map<File, DeckFormat>())
   const abortRef = useRef<AbortController | null>(null)
 
-  const reset = () => {
+  const reset = useCallback(() => {
     uploaded.current.clear()
     queued.current.clear()
     setDoneFiles([])
     setPending(0)
     setSession((n) => n + 1)
-  }
+  }, [])
 
   useEffect(
     () =>
@@ -97,7 +96,7 @@ export function ImportDialog() {
           setOpen(true)
         }
       }),
-    [commands]
+    [commands, reset]
   )
 
   // 卸载时停止进行中的生成
@@ -181,7 +180,7 @@ export function ImportDialog() {
         }
       }
       if (controller.signal.aborted) throw new DOMException("已取消导入", "AbortError")
-      await docs.createDocs([doc])
+      await createDocs({ docs: [doc], source: "IMPORT" })
       importRecords.put({
         id: newUuidV7(),
         docUid: doc.uid,
@@ -196,7 +195,6 @@ export function ImportDialog() {
         durationMs: Date.now() - startedAt,
         importedAt: new Date().toISOString()
       })
-      await queryClient.invalidateQueries({ queryKey: sdocQueryKeys.all })
       setOpen(false)
       openDoc(doc.uid)
       toast.success(`已导入「${doc.title}」`, {
@@ -237,6 +235,7 @@ export function ImportDialog() {
             <p className="text-muted-foreground text-xs">舞台比例</p>
             <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="舞台比例">
               {RATIO_OPTIONS.map((option) => (
+                // biome-ignore lint/a11y/useSemanticElements: 卡片式单选，原生 radio 无法承载这种内容与样式
                 <button
                   key={option.value}
                   type="button"

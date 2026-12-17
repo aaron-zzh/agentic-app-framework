@@ -1,6 +1,7 @@
 /**
  * 条目解析：把文档包含的子文档（contains）转成条目（标题、摘要、图标、引用），
- * 以及按列表块的声明取条目（items 字面值，或 from: "contains"）。经 TanStack Query 按 uid 读取，与其他地方共用缓存。
+ * 以及按列表块的声明取条目（items 字面值，或 from: "contains"）。经 TanStack Query 按 uid 读取子文档摘要，与其他地方共用缓存，
+ * 同一轮渲染内的读取由解析器合并为一次请求。
  *
  * @author AaronZZH & Kiro
  */
@@ -25,7 +26,7 @@ function toItem(doc: SdocDocSummary): ListItem {
   }
 }
 
-/** 子文档 → 条目；尚未读到的子文档暂不列出 */
+/** 子文档 → 条目（只读摘要）；尚未读到的子文档暂不列出 */
 export function useContainsItems(uids: readonly string[]): {
   items: ListItem[]
   isLoading: boolean
@@ -33,8 +34,8 @@ export function useContainsItems(uids: readonly string[]): {
   const { docs } = useSdocRuntime()
   const results = useQueries({
     queries: uids.map((uid) => ({
-      queryKey: sdocQueryKeys.doc(uid),
-      queryFn: () => docs.getDoc(uid)
+      queryKey: sdocQueryKeys.summary(uid),
+      queryFn: () => docs.getDocSummary(uid)
     }))
   })
   const items = results.flatMap((result) => (result.data ? [toItem(result.data)] : []))

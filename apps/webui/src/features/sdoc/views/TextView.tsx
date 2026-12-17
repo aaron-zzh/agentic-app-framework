@@ -1,7 +1,8 @@
 /**
  * 纯文本视图（视图种类 text，自动投影视图）：任何文档都可用纯文本查看。
  * - 头部：标题、短码、摘要（不显示种类与类型，文件夹与普通文档对用户不作区分）；被其他文档包含时显示「所属」，点击回到上一层；
- * - 包含的子文档：编号列表，每行是标题与摘要，点击在当前画板打开（仍是纯文本视图，可逐层进入）；
+ * - 包含的子文档：编号列表，每行是标题与摘要（只读子文档摘要），点击在当前画板打开（仍是纯文本视图，可逐层进入）；
+ *   子文档不存在或无权读取时显示「文档不存在或无权读取」占位，不可点击；
  * - 内容层与视图层：转成缩进的「键：值」纯文本，不渲染组件。
  * 只读；改内容到源码视图。
  *
@@ -11,7 +12,7 @@
 "use client"
 
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { useSdocDoc, useSdocParents } from "../data/queries"
+import { useSdocDocSummary, useSdocParents } from "../data/queries"
 import type { ViewRenderProps } from "../runtime/view-registry"
 import { useOpenDoc } from "../workspace/use-open-doc"
 
@@ -53,9 +54,19 @@ export function toTextLines(value: unknown, depth = 0): string[] {
   return [`${pad}${scalarText(value)}`]
 }
 
+/** 子文档摘要读到为 null（不存在或无权读取）时的占位；uid 留在 title 提示里供排查 */
+const MISSING_CHILD = "文档不存在或无权读取"
+
 function ChildLine({ uid, index }: { uid: string; index: number }) {
-  const { data: child } = useSdocDoc(uid)
+  const { data: child } = useSdocDocSummary(uid)
   const openDoc = useOpenDoc()
+  if (child === null) {
+    return (
+      <li className="text-muted-foreground" title={uid}>
+        {index + 1}. {MISSING_CHILD}
+      </li>
+    )
+  }
   return (
     <li>
       <button

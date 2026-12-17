@@ -4,14 +4,19 @@
  * 展开 180px，收起为 64px 图标栏（图标下方显示小字名称）；折叠按钮是侧栏右缘的圆形按钮。
  *
  * 导航项即文档引用（类似 Linux 中目录也是文件）：
- * - 引用目录文档：在导航二级面板列出其查询结果，再次点击关闭；
- * - 引用已上线的应用文档：跳转到应用页面；
+ * - 引用目录文档（类型「目录」）：在导航二级面板列出其查询结果，再次点击关闭；
+ * - 引用已上线的应用文档（类型「应用」，内容层有入口地址）：跳转到应用页面；
  * - 引用其他文档（如仪表盘、未上线的应用）：在工作区的焦点画板打开；
  * - command 项：shell.contacts 弹出联系人面板，其余经命令总线投递。
+ * 导航项可用 open 显式指定打开方式（board 在焦点画板打开，如「垃圾箱」目录在画板中列出并可恢复；panel 在二级面板列出，
+ * 只对目录有效，其他文档回落到焦点画板），不写时按上述类型决定。
  * 名称与图标不写时取被引文档的标题与图标。
  *
  * 数据注入：应用结构（数字座舱应用文档）经节点 props.source 注入导航区数据文档的引用；本模块按引用经 TanStack Query
- * 读取该文档，内容按类型「导航」的 zod（navDocContentSchema）校验。导航折叠、打开的目录等界面状态在 Zustand（store.ts），只存键与 uid，
+ * 读取该文档（完整），内容按类型「导航」的 zod（navDocContentSchema）校验。导航项引用的文档只读摘要（标题、图标、类型），
+ * 各项读取在合并窗口内由解析器合并为一次请求；应用文档的入口地址取自应用清单（useSdocApps，按 uid 对应），
+ * 不再单读完整文档。读取不记「打开」。
+ * 导航折叠、打开的目录等界面状态在 Zustand（store.ts），只存键与 uid，
  * 不复制文档数据。导航区数据文档是数字座舱应用文档的子文档，可在画板「源码」视图中修改。
  * 以容器组件 SenseContainer 承载，右击按 region:nav 上下文弹出环形工具菜单。
  *
@@ -30,16 +35,16 @@ import { ContactsPanel } from "@/components/common/ContactsPanel"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { SDOC_DIR_UIDS } from "@/features/sdoc/data/fixtures"
 import type { navProps } from "@/features/sdoc/data/module-props"
-import { useSdocDoc } from "@/features/sdoc/data/queries"
+import { useSdocApps, useSdocDoc, useSdocDocSummary } from "@/features/sdoc/data/queries"
 import {
   type NavEntry,
   type NavGroup,
   navDocContentSchema
 } from "@/features/sdoc/runtime/content-schemas"
 import { sdocDebug } from "@/features/sdoc/runtime/debug-log"
+import { isOfType, SDOC_TYPE_CODES } from "@/features/sdoc/runtime/doc-types"
 import { getSdocIcon } from "@/features/sdoc/runtime/icons"
 import { useSdocRuntime } from "@/features/sdoc/runtime/SdocRuntimeProvider"
-import { isDirectoryContent } from "@/features/sdoc/runtime/structure"
 import { issueText } from "@/features/sdoc/sense-ui/core/schema"
 import { SenseContainer } from "@/features/sdoc/sense-ui/widgets/container"
 import { useTagFilterStore } from "@/features/sdoc/tags/tag-filter-store"
@@ -55,17 +60,20 @@ export type CockpitNavProps = z.input<typeof navProps>
 /** 导航项的三种样式：分组项（同 Studio 分区项）、图标行、底部项 */
 type ItemVariant = "section" | "icon" | "footer"
 
-/** 应用文档内容中记录的入口地址 */
-function appHrefOf(content: unknown): string | undefined {
-  const href = (content as { app?: { href?: unknown } } | undefined)?.app?.href
-  return typeof href === "string" ? href : undefined
-}
-
 function NavItem({ entry, variant }: { entry: NavEntry; variant: ItemVariant }) {
   const collapsed = useCockpitStore((s) => s.navCollapsed)
   const navPanel = useCockpitStore((s) => s.navPanel)
   const toggleNavPanel = useCockpitStore((s) => s.toggleNavPanel)
-  const { data: doc } = useSdocDoc(entry.ref ?? null)
+  // 导航项只需标题、图标与类型：读摘要（各项在合并窗口内合并为一次请求）
+  const { data: doc } = useSdocDocSummary(entry.ref ?? null)
+  // 打开方式：open 为 board 时一律在焦点画板打开；为 panel 时目录进二级面板，非目录文档没有可列出的结果，回落到焦点画板打开；
+  // 不写时按类型决定（目录进二级面板，已上线的应用跳转，其余在焦点画板打开）
+  const directory = isOfType(doc, SDOC_TYPE_CODES.directory)
+  const inPanel = entry.open === "board" ? false : directory
+  // 应用的入口地址取自应用清单（与画板菜单同一查询，不另发请求），按文档 uid 对应；显式指定 open 时不跳转
+  const app = isOfType(doc, SDOC_TYPE_CODES.app) && entry.open === undefined
+  const { data: apps } = useSdocApps()
+  const appHref = app && doc ? apps?.find((item) => item.uid === doc.uid)?.href : undefined
   const { doc: focusedDoc } = useFocusedDoc()
   const { commands } = useSdocRuntime()
   const openDoc = useOpenDoc()
@@ -74,9 +82,7 @@ function NavItem({ entry, variant }: { entry: NavEntry; variant: ItemVariant }) 
 
   const label = entry.label ?? doc?.title ?? entry.key
   const Icon = getSdocIcon(entry.icon ?? doc?.icon ?? "square")
-  const directory = doc !== null && doc !== undefined && isDirectoryContent(doc.content)
-  const appHref = doc ? appHrefOf(doc.content) : undefined
-  const active = directory
+  const active = inPanel
     ? navPanel === entry.ref
     : appHref
       ? pathname === appHref
@@ -92,7 +98,7 @@ function NavItem({ entry, variant }: { entry: NavEntry; variant: ItemVariant }) 
       return
     }
     if (!doc) return
-    if (directory) toggleNavPanel(doc.uid)
+    if (inPanel) toggleNavPanel(doc.uid)
     else if (appHref) router.push(appHref)
     else openDoc(doc.uid)
   }

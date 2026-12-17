@@ -1,8 +1,8 @@
 /**
  * API 客户端基础抽象。
  *
- * 按协议分化：基础 ApiClient 只负责 axios 能力，RestApiClient/GraphqlClient
- * 分别处理 REST 和 GraphQL 的响应语义。
+ * 基础 ApiClient 只负责 axios 能力，RestApiClient 处理 REST 的响应语义；
+ * GraphQL 经 backendClient 发送以复用认证与刷新逻辑，见 graphql/client.ts。
  */
 
 import axios, {
@@ -12,7 +12,7 @@ import axios, {
   type AxiosResponse
 } from "axios"
 import { ApiError } from "./errors"
-import type { ApiResult, GraphqlResponse } from "./types"
+import type { ApiResult } from "./types"
 
 const DEFAULT_TIMEOUT = 30_000
 
@@ -121,18 +121,5 @@ export class RestApiClient extends ApiClient {
       )
     }
     return super.normalizeError(error)
-  }
-}
-
-export class GraphqlClient extends ApiClient {
-  async query<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
-    const response = await this.post<GraphqlResponse<T>>("", { query, variables })
-    if (response.errors?.length) {
-      throw new ApiError(0, response.errors.map((error) => error.message).join("; "))
-    }
-    if (!response.data) {
-      throw new ApiError(0, "GraphQL 响应缺少 data")
-    }
-    return response.data
   }
 }

@@ -1,0 +1,178 @@
+# 智能文档（sdoc）GraphQL Schema，设计见 docs/design/sdoc/document-tech.md「接口」。
+# 对外一律使用文档 uid，内部 id 不出现在响应中。
+
+"任意 JSON 值"
+scalar JSON
+
+extend type Query {
+  "按 uid 或短码读取一份文档的当前版本；不存在或无权读取时为 null。只读，不记打开（打开用 markSdocDocOpened）"
+  sdocDoc(ref: String!): SdocDoc
+  "文档列表：条件可组合，均为空时列全部可读文档；first 默认 50、至多 200"
+  sdocDocs(filter: SdocDocFilter, first: Int = 50, offset: Int = 0): SdocDocPage!
+}
+
+extend type Mutation {
+  "记本人打开了这份文档（画板真正打开时调用，供「最近」分区排序）；无权读取时为 false"
+  markSdocDocOpened(ref: String!): Boolean!
+  """
+  复制为本人的私有文档：只本人可见、可改；来源须可读（含内置文档）。title 为空时为「原标题（副本）」。
+  包含关系照搬（子文档是引用，不随之复制）；定义文档（组件、模块、视图、插件、应用）与垃圾箱中的文档不能复制
+  """
+  copySdocDoc(ref: String!, title: String): SdocDoc!
+  "新建本人私有文档（uid 由前端生成，短码由服务端生成）；整批成功或整批失败。用户只能新建 document、template、space、knowledge、annotation，不能新建定义文档"
+  createSdocDocs(inputs: [SdocDocCreateInput!]!): [SdocDoc!]!
+  "保存新版本：只允许所有者保存未进垃圾箱的非内置文档；baseVersionNo 须等于当前版本号，否则 errors[].extensions.code = CONFLICT；同一 idempotencyKey 重复提交不产生第二个版本"
+  saveSdocVersion(input: SdocDocSaveInput!): SdocDoc!
+  "移入垃圾箱（只允许所有者，内置文档拒绝），返回实际改变的份数"
+  trashSdocDocs(refs: [String!]!): Int!
+  "从垃圾箱恢复，返回实际改变的份数"
+  restoreSdocDocs(refs: [String!]!): Int!
+  "彻底删除：只能删除垃圾箱中的文档，返回份数"
+  deleteSdocDocs(refs: [String!]!): Int!
+  "收藏、收集箱（每人状态，任何可读文档都可设置）；为空的项不变"
+  setSdocDocUserState(ref: String!, favorite: Boolean, inInbox: Boolean): SdocDoc!
+}
+
+"新建一份文档"
+input SdocDocCreateInput {
+  "前端生成的 UUIDv7"
+  uid: ID!
+  kind: String!
+  "业务类型名，如 演示；为空时没有类型"
+  typeName: String
+  "元数据：title、summary、icon、tags、views、defaultView、contains、meta 等"
+  meta: JSON!
+  content: JSON
+  layouts: JSON
+  "来源文档（套用的模板、导入的来源）的 uid 或短码"
+  derivedFrom: String
+  "EDIT / IMPORT / TEMPLATE；为空时有来源为 TEMPLATE，否则 EDIT"
+  source: String
+}
+
+"保存一个新版本（整份元数据、内容层与视图层）"
+input SdocDocSaveInput {
+  ref: String!
+  "修改所基于的版本号，须等于当前版本号"
+  baseVersionNo: Int!
+  meta: JSON!
+  content: JSON
+  layouts: JSON
+  "EDIT / SOURCE / IMPORT / TEMPLATE；为空时为 EDIT"
+  source: String
+  "重试同一次保存时不变"
+  idempotencyKey: String
+}
+
+"文档列表分区，对应前端 SDOC_LIST_SECTIONS"
+enum SdocDocSection {
+  "空间"
+  SPACES
+  "本人所有的非内置文档（种类不限，不含垃圾箱），按更新时间排序"
+  MINE
+  "本人打开过或本人所有的普通文档，按最近打开排序（目录不算普通文档）"
+  RECENT
+  "带标签的普通文档"
+  TAGS
+  "本人收藏"
+  FAVORITES
+  "本人收集箱"
+  INBOX
+  "本人垃圾箱"
+  TRASH
+  "应用类型（含子类型）的文档"
+  APPS
+  "应用以外的内置文档"
+  SYSTEM
+}
+
+"文档列表筛选"
+input SdocDocFilter {
+  section: SdocDocSection
+  "类型短码，含其子类型，如 t-presentation"
+  type: String
+  "上级文档的 uid 或短码：列它包含的文档，按包含顺序"
+  parent: String
+  tag: String
+  "按 uid 或短码批量取（如导航入口引用的文档）；与其他条件同时给出时取交集，至多 200 个"
+  refs: [String!]
+}
+
+"一页文档"
+type SdocDocPage {
+  items: [SdocDoc!]!
+  "符合条件的总数"
+  total: Int!
+}
+
+"""
+文档：文档头、摘要（投影层 sdoc_node）与当前快照。
+列表与引用只取摘要字段即可；doc 读整份快照，较重，只在需要内容、视图层时请求（按批加载）
+"""
+type SdocDoc {
+  uid: ID!
+  shortCode: String!
+  kind: String!
+  "类型名，仅用于显示；判断类型用 type.lineage"
+  typeName: String
+  "业务类型：前端据此推导可用视图、内容与视图层结构和字段；没有类型或类型文档无权读取时为 null（按批加载）"
+  type: SdocType
+  title: String!
+  "摘要"
+  summary: String!
+  "lucide 图标名"
+  icon: String
+  tags: [String!]!
+  builtin: Boolean!
+  "ACTIVE / TRASHED"
+  status: String!
+  versionNo: Int!
+  "更新时间（ISO-8601）"
+  updatedAt: String
+  "本人收藏"
+  favorite: Boolean!
+  "本人收集箱"
+  inInbox: Boolean!
+  "整份文档 JSON（PostgreSQL 当前快照）：uid、shortCode、kind、typeName、元数据、content、layouts（按批加载）"
+  doc: JSON!
+  "包含本文档的父文档（PostgreSQL 一层反查，与 sdocDoc 同形），只含有权读取的"
+  parents: [SdocDoc!]!
+  "组合树（Neo4j 沿 CONTAINS 展开 1..depth 层，depth 取 1-5），回 PostgreSQL 鉴权并取标题；未入库或无权读取的子文档不返回"
+  composition(depth: Int = 5): [SdocCompositionNode!]!
+}
+
+"组合树中的一个位置；同一文档经多条路径到达时出现多次"
+type SdocCompositionNode {
+  uid: ID!
+  "直接父文档 uid，用于在客户端拼成树"
+  parentUid: ID!
+  title: String!
+  kind: String!
+  "距根的层数，从 1 开始"
+  depth: Int!
+  "在父文档 contains 中的序号，从 0 开始"
+  order: Int!
+}
+
+"业务类型：取自类型文档的内容层，沿 extends 合并继承"
+type SdocType {
+  "类型文档 uid"
+  uid: ID!
+  "类型文档短码，如 t-presentation；代码中按它判断类型，不按类型名"
+  shortCode: String!
+  title: String!
+  "类型名（显示用）"
+  typeName: String!
+  "基础种类，未声明时取父类型"
+  baseKind: String!
+  "从自身到根的类型短码；判断「是不是某类」用 lineage 包含"
+  lineage: [String!]!
+  "实例允许的视图，未声明时取父类型"
+  views: [String!]!
+  "内容层 JSON Schema，未声明时取父类型"
+  contentSchema: JSON
+  "视图层 JSON Schema（视图键 → 视图数据），未声明时取父类型"
+  layoutsSchema: JSON
+  "字段定义，沿继承链按 id 合并，子类型覆盖父类型"
+  fields: [JSON!]!
+}

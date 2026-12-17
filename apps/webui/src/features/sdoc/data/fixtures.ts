@@ -22,24 +22,54 @@ export type SdocKind =
   | "plugin"
   | "type"
 
+/**
+ * 业务类型：取自类型文档的内容层，沿 extends 合并继承（同后端 GraphQL SdocType）。
+ * 代码中按 shortCode / lineage 判断类型，不按类型名。
+ */
+export interface SdocDocType {
+  uid: string
+  /** 类型文档短码，如 t-presentation */
+  shortCode: string
+  title: string
+  /** 类型名（显示用） */
+  typeName: string
+  baseKind: string
+  /** 从自身到根的类型短码 */
+  lineage: string[]
+  views: string[]
+  /** 内容层 JSON Schema，未声明时为 null；读文档摘要时不取（undefined） */
+  contentSchema?: unknown
+  /** 视图层 JSON Schema，未声明时为 null；读文档摘要时不取（undefined） */
+  layoutsSchema?: unknown
+  /** 字段定义；读文档摘要时不取（undefined） */
+  fields?: unknown[]
+}
+
 /** 文档摘要：列表与画板头部使用 */
 export interface SdocDocSummary {
   uid: string
   shortCode: string
   title: string
   kind: SdocKind
-  /** 业务类型名称，如「演示」「日记」 */
+  /** 业务类型名称，如「演示」「日记」；仅用于显示，判断类型用 type.lineage（见 runtime/doc-types） */
   typeName?: string
+  /** 业务类型（后端 SdocType）：判断类型、取内容层 schema 等；本地数据没有 */
+  type?: SdocDocType
   summary: string
   tags: string[]
+  /** 内置文档（随部署发布，用户不可改）；定缓存保鲜时间用，本地数据没有 */
+  builtin?: boolean
   spaceUid?: string
   favorite?: boolean
   inInbox?: boolean
   trashed?: boolean
   updatedAt: string
+  /** 当前版本号：保存新版本时作基线（baseVersionNo）；前端新建、尚未保存的文档没有 */
+  versionNo?: number
   /**
    * 文档注册的视图种类，画板右上角的视图切换只列这些；纯文本（text）与源码（source）也要显式注册。
    * 视图种类须在视图种类注册表中登记，并在该文档类型允许的视图内（类型文档的 views）。
+   * 只存在于快照中：读文档摘要（DocResolver.getDocSummary 等）时为空数组，需要视图的地方读完整文档。
    */
   views: string[]
   /** 默认视图：打开文档时先用它；不写或不在 views 内时用 views 的第一个 */
@@ -63,6 +93,11 @@ export interface SdocDocSummary {
   contains?: string[]
   /** 元数据层中与模板相关的字段：模板的分类与套用结果，或由模板创建的文档的来源 */
   meta?: SdocDocMeta
+  /**
+   * 快照元数据原样，保存时以它为底：快照 doc 中除身份层、内容层、视图层与本人或存储状态以外的全部顶层键
+   * （含前端未映射的键）。只读，改元数据改上面的映射字段；只有完整文档有，摘要、本地数据与新建草稿没有。
+   */
+  docMeta?: Record<string, unknown>
 }
 
 /** 套用模板后新建的文档：标题、种类、类型与视图 */
@@ -101,6 +136,8 @@ export function docSource(doc: SdocDocSummary): unknown {
 
 /** 应用：主要用于挂载的智能模板；由应用文档（typeName 为「应用」）派生 */
 export interface SdocApp {
+  /** 应用文档的 uid，导航等处按它把文档引用对应到应用 */
+  uid: string
   key: string
   name: string
   description: string
@@ -402,8 +439,8 @@ export const SDOC_DOCS: SdocDocSummary[] = [
   }
 ]
 
-/** 应用清单：每项生成一份应用文档（见 SDOC_APP_DOCS），不单独作为数据源使用 */
-const SDOC_APPS: SdocApp[] = [
+/** 应用清单：每项生成一份应用文档（见 SDOC_APP_DOCS），不单独作为数据源使用；uid 由 appDocUid 按位置生成 */
+const SDOC_APPS: Omit<SdocApp, "uid">[] = [
   {
     key: "knowledge-map",
     name: "知识地图",

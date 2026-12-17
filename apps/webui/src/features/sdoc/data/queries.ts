@@ -1,69 +1,159 @@
 /**
- * 智能文档查询：经外壳提供的 DocResolver 读取，当前为本地实现，接口就绪后只替换解析器。
+ * 智能文档查询：经外壳提供的 DocResolver 读取（GraphQL 实现，见 runtime/graphql-doc-resolver.ts）。
+ * 单篇文档分两种查询键：完整文档（useSdocDoc，含内容层、视图层与 views）与摘要（useSdocDocSummary，只有标题、摘要、图标、类型等），
+ * 互不覆盖；只显示标题与图标处用摘要。同一轮渲染内的单篇读取由解析器合并为一次请求。
+ * 模块定义、视图定义各读一次全量列表，按键用 select 取出。
+ * 读取不记「打开」；画板显示文档时调 useMarkSdocDocOpened。
+ * 保鲜时间按类别统一定义（见下方 DEFINITION_CACHE / USER_CACHE / DOC_CACHE）；画板菜单「刷新」用 useRefreshSdocDoc。
+ * 写入：保存类修改（useSaveSdocDocSource、useUpdateSdocDocContent）以完整文档缓存为基线，成功后写回返回的文档并只失效
+ * 该文档相关的查询、各分区列表与定义查询（定义类文档）；冲突时提示刷新，不自动覆盖。新建、垃圾箱、收藏与收集箱各有 hook。
  *
  * @example
  * const { data: docs } = useSdocDocs({ section: "recent" })
+ * const { data: decks } = useSdocDocs({ section: "recent", type: SDOC_TYPE_CODES.presentation, full: true })
  * const { data: doc } = useSdocDoc(uid)
+ * const { data: entry } = useSdocDocSummary(uid)
  * const save = useSaveSdocDocSource()
  * save.mutate({ uid, source })
+ * const create = useCreateSdocDocs()
+ * await create.mutateAsync({ docs: [draft], source: "IMPORT" })
+ * const trash = useTrashSdocDocs()
+ * trash.mutate([doc])
+ * const userState = useSetSdocDocUserState()
+ * userState.mutate({ doc, favorite: true })
+ * const copy = useCopySdocDoc()
+ * copy.mutate({ ref: doc.uid })
+ * const refresh = useRefreshSdocDoc()
+ * void refresh(doc)
  *
  * @author AaronZZH & Kiro
  */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  type QueryClient,
+  type QueryKey,
+  useMutation,
+  useQuery,
+  useQueryClient
+} from "@tanstack/react-query"
+import { useCallback } from "react"
+import { toast } from "sonner"
+import { isOfType, SDOC_TYPE_CODES } from "../runtime/doc-types"
+import { type DocResolver, SdocConflictError, type SdocCreateSource } from "../runtime/resolvers"
 import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
 import type { SdocListSection } from "../runtime/structure"
 import { COCKPIT_STRUCTURE_UID } from "./cockpit"
+import type { SdocDocSummary } from "./fixtures"
+
+/*
+ * 保鲜时间按类别（见 docs/design/sdoc/document-tech.md「前端缓存」），只在这里定义：
+ * - 定义类（模块、视图、组件定义列表，应用结构，应用列表）会话内不过期，也不被回收，只在明确失效时重取；
+ * - 用户文档与列表保鲜较短，切回窗口时重取（全局默认 refetchOnWindowFocus 为 false，这里显式打开）；
+ * - 单篇文档与摘要取回前不知类别，按取回的数据定：内置文档同定义类，其余同用户文档。
+ */
+
+/** 定义类查询：会话内不过期、不回收 */
+const DEFINITION_CACHE = { staleTime: Number.POSITIVE_INFINITY, gcTime: Number.POSITIVE_INFINITY }
+
+/** 用户文档的保鲜时间 */
+const USER_STALE_MS = 30_000
+
+/** 用户文档与列表：保鲜较短，切回窗口时重取 */
+const USER_CACHE = { staleTime: USER_STALE_MS, refetchOnWindowFocus: true }
+
+/** 单篇文档与摘要的保鲜时间：内置文档会话内不过期，其余（含未找到）按用户文档 */
+function docStaleTime(query: { state: { data: SdocDocSummary | null | undefined } }): number {
+  return query.state.data?.builtin ? Number.POSITIVE_INFINITY : USER_STALE_MS
+}
+
+/** 单篇文档与摘要：保鲜时间按取回的数据定；内置文档不过期，切回窗口也不会重取 */
+const DOC_CACHE = { staleTime: docStaleTime, refetchOnWindowFocus: true }
 
 export const sdocQueryKeys = {
   all: ["sdoc"] as const,
-  docs: (section: SdocListSection) => ["sdoc", "docs", section] as const,
+  /** 分区列表；按分区前缀 ["sdoc", "docs", section] 可整体失效 */
+  docs: (section: SdocListSection, type?: string, full?: boolean) =>
+    ["sdoc", "docs", section, type ?? "all", full ? "full" : "summary"] as const,
+  /** 完整文档（按 uid） */
   doc: (uid: string) => ["sdoc", "doc", uid] as const,
+  /** 文档摘要（按 uid 或短码） */
+  summary: (ref: string) => ["sdoc", "summary", ref] as const,
   shortCode: (code: string) => ["sdoc", "short-code", code] as const,
   parents: (uid: string) => ["sdoc", "parents", uid] as const,
   apps: (keys?: string[]) => ["sdoc", "apps", keys ?? "all"] as const,
   structure: (uid: string) => ["sdoc", "structure", uid] as const,
-  moduleDef: (key: string) => ["sdoc", "module-def", key] as const,
-  viewDef: (key: string) => ["sdoc", "view-def", key] as const,
+  moduleDefs: () => ["sdoc", "module-defs"] as const,
+  viewDefs: () => ["sdoc", "view-defs"] as const,
   widgetDefs: () => ["sdoc", "widget-defs"] as const,
   myStats: () => ["sdoc", "my-stats"] as const,
-  modified: (uid: string) => ["sdoc", "modified", uid] as const,
+  /** 保存类修改的 mutationKey：画板头部的保存状态按它与文档 uid 筛选 */
+  save: () => ["sdoc", "save"] as const,
+  /** 复制为本人文档的 mutationKey：不是对来源文档的保存，不计入保存状态 */
+  copy: () => ["sdoc", "copy"] as const,
   tags: () => ["sdoc", "tags"] as const
 }
 
-export function useSdocDocs({ section }: { section: SdocListSection }) {
+/**
+ * 分区内的文档；传 type（类型短码，含子类型）时只列该类型。
+ * 默认只取摘要；条目要读内容层、视图层或 views 时传 full。
+ */
+export function useSdocDocs({
+  section,
+  type,
+  full
+}: {
+  section: SdocListSection
+  type?: string
+  full?: boolean
+}) {
   const { docs } = useSdocRuntime()
   return useQuery({
-    queryKey: sdocQueryKeys.docs(section),
-    queryFn: () => docs.listDocs(section)
+    queryKey: sdocQueryKeys.docs(section, type, full),
+    queryFn: () => docs.listDocs(section, { type, full }),
+    ...USER_CACHE
   })
 }
 
-/** 包含该文档的父文档 */
+/** 包含该文档的父文档（摘要） */
 export function useSdocParents(uid: string) {
   const { docs } = useSdocRuntime()
   return useQuery({
     queryKey: sdocQueryKeys.parents(uid),
-    queryFn: () => docs.listParents(uid)
+    queryFn: () => docs.listParents(uid),
+    ...USER_CACHE
   })
 }
 
+/** 完整文档：画板、要读内容层或视图层的地方用 */
 export function useSdocDoc(uid: string | null) {
   const { docs } = useSdocRuntime()
   return useQuery({
     queryKey: sdocQueryKeys.doc(uid ?? ""),
     queryFn: () => (uid ? docs.getDoc(uid) : null),
-    enabled: uid !== null
+    enabled: uid !== null,
+    ...DOC_CACHE
   })
 }
 
-/** 按短码取文档；code 为空时不查询 */
+/** 文档摘要（按 uid 或短码）：只显示标题、摘要、图标或判断类型处用；ref 为空时不查询 */
+export function useSdocDocSummary(ref: string | null) {
+  const { docs } = useSdocRuntime()
+  return useQuery({
+    queryKey: sdocQueryKeys.summary(ref ?? ""),
+    queryFn: () => (ref ? docs.getDocSummary(ref) : null),
+    enabled: ref !== null,
+    ...DOC_CACHE
+  })
+}
+
+/** 按短码取完整文档；code 为空时不查询 */
 export function useSdocDocByShortCode(code: string | null) {
   const { docs } = useSdocRuntime()
   return useQuery({
     queryKey: sdocQueryKeys.shortCode(code ?? ""),
     queryFn: () => (code ? docs.getDocByShortCode(code) : null),
-    enabled: code !== null
+    enabled: code !== null,
+    ...DOC_CACHE
   })
 }
 
@@ -72,7 +162,8 @@ export function useSdocApps(keys?: string[]) {
   const { docs } = useSdocRuntime()
   return useQuery({
     queryKey: sdocQueryKeys.apps(keys),
-    queryFn: () => docs.listApps(keys)
+    queryFn: () => docs.listApps(keys),
+    ...DEFINITION_CACHE
   })
 }
 
@@ -81,7 +172,8 @@ export function useAppStructure(uid: string = COCKPIT_STRUCTURE_UID) {
   const { docs } = useSdocRuntime()
   return useQuery({
     queryKey: sdocQueryKeys.structure(uid),
-    queryFn: () => docs.getStructure(uid)
+    queryFn: () => docs.getStructure(uid),
+    ...DEFINITION_CACHE
   })
 }
 
@@ -91,25 +183,31 @@ export function useSdocWidgetDefs() {
   return useQuery({
     queryKey: sdocQueryKeys.widgetDefs(),
     queryFn: () => docs.listWidgetDefs(),
-    select: (defs) => new Map(defs.map((def) => [def.key, def]))
+    select: (defs) => new Map(defs.map((def) => [def.key, def])),
+    ...DEFINITION_CACHE
   })
 }
 
+/** 模块定义：全部模块定义共用一次查询，按模块键取出；没有定义时为 null */
 export function useModuleDef(key: string) {
   const { docs } = useSdocRuntime()
   return useQuery({
-    queryKey: sdocQueryKeys.moduleDef(key),
-    queryFn: () => docs.getModuleDef(key)
+    queryKey: sdocQueryKeys.moduleDefs(),
+    queryFn: () => docs.listModuleDefs(),
+    select: (defs) => defs.find((def) => def.key === key) ?? null,
+    ...DEFINITION_CACHE
   })
 }
 
-/** 视图种类的定义文档（内容层）；key 为空时不查 */
+/** 视图种类的定义文档（内容层）：全部视图定义共用一次查询，按键取出；key 为空时不查，没有定义时为 null */
 export function useViewDef(key: string | null) {
   const { docs } = useSdocRuntime()
   return useQuery({
-    queryKey: sdocQueryKeys.viewDef(key ?? ""),
-    queryFn: () => docs.getViewDef(key ?? ""),
-    enabled: Boolean(key)
+    queryKey: sdocQueryKeys.viewDefs(),
+    queryFn: () => docs.listViewDefs(),
+    select: (defs) => defs.find((def) => def.key === key) ?? null,
+    enabled: Boolean(key),
+    ...DEFINITION_CACHE
   })
 }
 
@@ -118,7 +216,8 @@ export function useSdocMyStats() {
   const { docs } = useSdocRuntime()
   return useQuery({
     queryKey: sdocQueryKeys.myStats(),
-    queryFn: () => docs.getMyStats()
+    queryFn: () => docs.getMyStats(),
+    ...USER_CACHE
   })
 }
 
@@ -127,49 +226,258 @@ export function useSdocTags() {
   const { docs } = useSdocRuntime()
   return useQuery({
     queryKey: sdocQueryKeys.tags(),
-    queryFn: () => docs.listTags()
-  })
-}
-
-/** 文档源码是否被本地修改过（「源码」视图显示「恢复默认」） */
-export function useSdocDocModified(uid: string) {
-  const { docs } = useSdocRuntime()
-  return useQuery({
-    queryKey: sdocQueryKeys.modified(uid),
-    queryFn: () => docs.isDocSourceModified(uid)
+    queryFn: () => docs.listTags(),
+    ...USER_CACHE
   })
 }
 
 /**
- * 保存文档源码（内容层，有视图层时连同视图层）。座舱定义（结构、导航、模块）与列表都可能引用该文档，保存后整体刷新智能文档查询。
+ * 文档本身的查询键：完整文档、摘要（按 uid 与短码）、按短码的完整文档与父文档。
+ * withDoc 为 false 时不含完整文档（保存后已用 setQueryData 写回）。
+ */
+function docOwnKeys(doc: SdocDocSummary, withDoc = true): QueryKey[] {
+  const keys: QueryKey[] = [
+    sdocQueryKeys.summary(doc.uid),
+    sdocQueryKeys.summary(doc.shortCode),
+    sdocQueryKeys.shortCode(doc.shortCode),
+    sdocQueryKeys.parents(doc.uid)
+  ]
+  return withDoc ? [sdocQueryKeys.doc(doc.uid), ...keys] : keys
+}
+
+/** 文档是定义类时对应的定义查询（模块、视图、组件定义列表，应用结构，应用列表） */
+function definitionKeys(doc: SdocDocSummary): QueryKey[] {
+  const keys: QueryKey[] = []
+  if (isOfType(doc, SDOC_TYPE_CODES.module)) keys.push(sdocQueryKeys.moduleDefs())
+  if (isOfType(doc, SDOC_TYPE_CODES.view)) keys.push(sdocQueryKeys.viewDefs())
+  if (isOfType(doc, SDOC_TYPE_CODES.widget)) keys.push(sdocQueryKeys.widgetDefs())
+  if (isOfType(doc, SDOC_TYPE_CODES.structure)) keys.push(sdocQueryKeys.structure(doc.uid))
+  // 应用列表的键带 keys 参数，按前缀整体重取
+  if (isOfType(doc, SDOC_TYPE_CODES.app)) keys.push(["sdoc", "apps"])
+  return keys
+}
+
+/** 各分区列表（前缀 ["sdoc", "docs"]） */
+const LIST_KEY: QueryKey = ["sdoc", "docs"]
+
+function invalidateAll(queryClient: QueryClient, keys: QueryKey[]) {
+  return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
+}
+
+/**
+ * 刷新一篇文档（画板菜单「刷新」，调试与推送中断时的兜底）：重取该文档的完整文档、摘要（按 uid 与短码）、
+ * 按短码的完整文档与父文档，以及其类型文档；文档本身是定义类时一并重取对应的定义查询。
+ */
+export function useRefreshSdocDoc() {
+  const queryClient = useQueryClient()
+  return useCallback(
+    (doc: SdocDocSummary) => {
+      const keys = docOwnKeys(doc)
+      if (doc.type) {
+        keys.push(
+          sdocQueryKeys.doc(doc.type.uid),
+          sdocQueryKeys.summary(doc.type.uid),
+          sdocQueryKeys.summary(doc.type.shortCode)
+        )
+      }
+      return invalidateAll(queryClient, [...keys, ...definitionKeys(doc)])
+    },
+    [queryClient]
+  )
+}
+
+/**
+ * 记本人打开了文档：画板真正显示文档时调用（导航、预览、摘要读取不调）。成功后失效「最近」分区的列表。
+ */
+export function useMarkSdocDocOpened() {
+  const { docs } = useSdocRuntime()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (ref: string) => docs.markDocOpened(ref),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sdoc", "docs", "recent"] })
+  })
+}
+
+/**
+ * 复制为本人的私有文档：成功后把返回的新文档写入其完整文档缓存（画板打开时不再请求），
+ * 并失效各分区列表、个人统计与标签。mutationKey 用独立的 copy()：复制不改来源文档，不进画板的保存状态。
+ */
+export function useCopySdocDoc() {
+  const { docs } = useSdocRuntime()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationKey: sdocQueryKeys.copy(),
+    mutationFn: ({ ref, title }: { ref: string; title?: string }) => docs.copyDoc(ref, title),
+    onSuccess: (copy) => {
+      queryClient.setQueryData(sdocQueryKeys.doc(copy.uid), copy)
+      void queryClient.invalidateQueries({ queryKey: ["sdoc", "docs"] })
+      void queryClient.invalidateQueries({ queryKey: sdocQueryKeys.myStats() })
+      void queryClient.invalidateQueries({ queryKey: sdocQueryKeys.tags() })
+    }
+  })
+}
+
+/**
+ * 保存类修改的基线：该文档的完整文档缓存（即画板正在显示、用户据以修改的版本）；未缓存时读取一次。
+ * 修改发起时立即读取，基线就是用户看到的版本；版本已更新时后端返回冲突。
+ */
+async function baseDocOf(
+  queryClient: QueryClient,
+  docs: DocResolver,
+  uid: string
+): Promise<SdocDocSummary> {
+  const base = await queryClient.ensureQueryData({
+    queryKey: sdocQueryKeys.doc(uid),
+    queryFn: () => docs.getDoc(uid)
+  })
+  if (!base) throw new Error("文档不存在或无权读取")
+  return base
+}
+
+/**
+ * 保存类修改的缓存处理：成功后把返回的文档写入完整文档缓存，失效其摘要、按短码的读取、父文档、各分区列表，
+ * 定义类文档连同定义查询；保存冲突时提示后端说明并给出「刷新」（重取该文档），不自动覆盖。
+ */
+function useSaveCallbacks() {
+  const queryClient = useQueryClient()
+  const refresh = useRefreshSdocDoc()
+  return {
+    onSuccess: (saved: SdocDocSummary) => {
+      queryClient.setQueryData(sdocQueryKeys.doc(saved.uid), saved)
+      void invalidateAll(queryClient, [
+        ...docOwnKeys(saved, false),
+        LIST_KEY,
+        ...definitionKeys(saved)
+      ])
+    },
+    onError: (error: Error, { uid }: { uid: string }) => {
+      if (!(error instanceof SdocConflictError)) return
+      toast.error("保存冲突", {
+        description: error.message,
+        action: {
+          label: "刷新",
+          onClick: () => {
+            const cached = queryClient.getQueryData<SdocDocSummary | null>(sdocQueryKeys.doc(uid))
+            if (cached) void refresh(cached)
+            else void queryClient.invalidateQueries({ queryKey: sdocQueryKeys.doc(uid) })
+          }
+        }
+      })
+    }
+  }
+}
+
+/**
+ * 保存文档源码（「源码」视图；内容层，有视图层时连同视图层），版本来源 SOURCE。
+ * 只能保存本人的非内置文档；内置文档只读，需先创建副本。缓存处理见 useSaveCallbacks。
  */
 export function useSaveSdocDocSource() {
   const { docs } = useSdocRuntime()
   const queryClient = useQueryClient()
+  const callbacks = useSaveCallbacks()
   return useMutation({
-    mutationFn: ({ uid, source }: { uid: string; source: unknown }) =>
-      docs.saveDocSource(uid, source),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: sdocQueryKeys.all })
+    mutationKey: sdocQueryKeys.save(),
+    mutationFn: async ({ uid, source }: { uid: string; source: unknown }) =>
+      docs.saveDocSource(await baseDocOf(queryClient, docs, uid), source),
+    ...callbacks
   })
 }
 
-/** 恢复文档的内置源码 */
-export function useResetSdocDocSource() {
-  const { docs } = useSdocRuntime()
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (uid: string) => docs.resetDocSource(uid),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: sdocQueryKeys.all })
-  })
-}
-
-/** 改文档的内容层（如演示的讲稿与配音）；保存后刷新智能文档查询 */
+/** 改文档的内容层（如演示的讲稿与配音），版本来源 EDIT；缓存处理见 useSaveCallbacks */
 export function useUpdateSdocDocContent() {
   const { docs } = useSdocRuntime()
   const queryClient = useQueryClient()
+  const callbacks = useSaveCallbacks()
   return useMutation({
-    mutationFn: ({ uid, content }: { uid: string; content: unknown }) =>
-      docs.updateDocContent(uid, content),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: sdocQueryKeys.all })
+    mutationKey: sdocQueryKeys.save(),
+    mutationFn: async ({ uid, content }: { uid: string; content: unknown }) =>
+      docs.updateDocContent(await baseDocOf(queryClient, docs, uid), content),
+    ...callbacks
+  })
+}
+
+/**
+ * 新建本人私有文档（导入、套用模板）：成功后把返回的新文档写入完整文档缓存（画板打开时不再请求），
+ * 并失效各分区列表、个人统计与标签。新文档没有旧缓存，不计入保存状态。
+ */
+export function useCreateSdocDocs() {
+  const { docs } = useSdocRuntime()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      docs: drafts,
+      source
+    }: {
+      docs: SdocDocSummary[]
+      source: SdocCreateSource
+    }) => docs.createDocs(drafts, source),
+    onSuccess: (created) => {
+      for (const doc of created) queryClient.setQueryData(sdocQueryKeys.doc(doc.uid), doc)
+      void invalidateAll(queryClient, [LIST_KEY, sdocQueryKeys.myStats(), sdocQueryKeys.tags()])
+    }
+  })
+}
+
+/** 垃圾箱类修改后的失效：各文档本身、各分区列表、个人统计与标签，定义类文档连同定义查询 */
+function useInvalidateDocs() {
+  const queryClient = useQueryClient()
+  return useCallback(
+    (changed: SdocDocSummary[]) =>
+      invalidateAll(queryClient, [
+        ...changed.flatMap((doc) => [...docOwnKeys(doc), ...definitionKeys(doc)]),
+        LIST_KEY,
+        sdocQueryKeys.myStats(),
+        sdocQueryKeys.tags()
+      ]),
+    [queryClient]
+  )
+}
+
+/** 移入垃圾箱（只允许所有者，内置文档后端拒绝），返回实际改变的份数 */
+export function useTrashSdocDocs() {
+  const { docs } = useSdocRuntime()
+  const invalidate = useInvalidateDocs()
+  return useMutation({
+    mutationFn: (targets: SdocDocSummary[]) => docs.trashDocs(targets.map((doc) => doc.uid)),
+    onSuccess: (_count, targets) => invalidate(targets)
+  })
+}
+
+/** 从垃圾箱恢复，返回实际改变的份数 */
+export function useRestoreSdocDocs() {
+  const { docs } = useSdocRuntime()
+  const invalidate = useInvalidateDocs()
+  return useMutation({
+    mutationFn: (targets: SdocDocSummary[]) => docs.restoreDocs(targets.map((doc) => doc.uid)),
+    onSuccess: (_count, targets) => invalidate(targets)
+  })
+}
+
+/** 彻底删除垃圾箱中的文档，返回份数 */
+export function usePurgeSdocDocs() {
+  const { docs } = useSdocRuntime()
+  const invalidate = useInvalidateDocs()
+  return useMutation({
+    mutationFn: (targets: SdocDocSummary[]) => docs.purgeDocs(targets.map((doc) => doc.uid)),
+    onSuccess: (_count, targets) => invalidate(targets)
+  })
+}
+
+/** 设置本人的收藏、收集箱状态（不给的项不变）；成功后失效该文档、各分区列表与个人统计 */
+export function useSetSdocDocUserState() {
+  const { docs } = useSdocRuntime()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      doc,
+      favorite,
+      inInbox
+    }: {
+      doc: SdocDocSummary
+      favorite?: boolean
+      inInbox?: boolean
+    }) => docs.setUserState(doc.uid, { favorite, inInbox }),
+    onSuccess: (_updated, { doc }) =>
+      invalidateAll(queryClient, [...docOwnKeys(doc), LIST_KEY, sdocQueryKeys.myStats()])
   })
 }

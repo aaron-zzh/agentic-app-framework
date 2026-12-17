@@ -3,7 +3,7 @@
  * 视图切换以图标呈现，头部窄于 24rem 时隐藏；更多菜单（BoardMenu）汇集所有画板都支持的操作，包括切换视图与模式。
  * 头部不显示文档的种类或类型（文件夹与普通文档对用户不作区分），类型在属性区查看。
  * 画板以容器组件 SenseContainer 为基础：右击或长按按上下文（文档种类 → doc → board，空画板为 empty → board）弹出环形工具菜单。
- * 打开文档时订阅该文档的协作通道；内容交给渲染引擎（中间实现，DocSurface 接入后替换），有内容的文档可切换到源码视图；
+ * 打开文档时订阅该文档的协作通道，并记本人打开（markSdocDocOpened，读取本身不记）；内容交给渲染引擎（中间实现，DocSurface 接入后替换），有内容的文档可切换到源码视图；
  * 焦点画板接收命令总线投递的指令。
  * 全屏（更多菜单）：画板铺满窗口，盖住导航区与其他区域，头部隐藏；鼠标移动（触屏轻点）时右上角垂下拉绳开关（sense.pull-cord），静止后收起，拉一下或按 Esc 退出。
  * 全屏是外壳界面状态（useCockpitStore.fullscreenBoard），不持久化。
@@ -18,20 +18,22 @@ import { type ReactNode, useEffect, useRef, useState } from "react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { cn } from "@/lib/utils"
-import { useSdocDoc, useViewDef } from "../data/queries"
+import { useMarkSdocDocOpened, useSdocDoc, useViewDef } from "../data/queries"
 import type { CollabStatus } from "../runtime/collab"
 import type { SdocCommand } from "../runtime/command-bus"
 import { getSdocIcon } from "../runtime/icons"
 import { defaultViewOf, RenderEngine, viewsOf } from "../runtime/RenderEngine"
 import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
 import { useCollabChannel } from "../runtime/use-collab-channel"
-import { SenseContainer } from "../sense-ui/widgets/container"
-import { EmptyState } from "../sense-ui/widgets/empty-state"
 import { gestureCamera } from "../sense-ui/gesture/gesture-camera"
 import { isGestureKey } from "../sense-ui/gesture/gesture-keys"
+import { SenseContainer } from "../sense-ui/widgets/container"
+import { EmptyState } from "../sense-ui/widgets/empty-state"
 import { PullCord } from "../sense-ui/widgets/pull-cord"
+import { SaveStatus } from "../sense-ui/widgets/save-status"
 import { useCockpitStore } from "../shell/store"
 import { BoardMenu, type BoardMode } from "./BoardMenu"
+import { useSaveStatus } from "./use-save-status"
 import type { WorkspaceBoard } from "./workspace-store"
 
 /** 协作通道状态显示名与指示色 */
@@ -56,6 +58,12 @@ interface BoardFrameProps {
 
 export function BoardFrame({ board, focused, onFocus, onClose, dragHandle }: BoardFrameProps) {
   const { data: doc, isLoading } = useSdocDoc(board.docUid)
+  // 画板真正显示了文档才记「打开」（供「最近」分区排序）；导航、预览与摘要读取不记
+  const { mutate: markOpened } = useMarkSdocDocOpened()
+  const shownUid = doc?.uid ?? null
+  useEffect(() => {
+    if (shownUid) markOpened(shownUid)
+  }, [shownUid, markOpened])
   // 用户选的视图只对当时打开的那份文档有效；换文档后用新文档的默认视图
   const [choice, setChoice] = useState<{ docUid: string | null; view: string } | null>(null)
   const views = doc ? viewsOf(doc) : []
@@ -70,6 +78,8 @@ export function BoardFrame({ board, focused, onFocus, onClose, dragHandle }: Boa
     modeChoice && modeChoice.docUid === board.docUid ? modeChoice.mode : "browse"
   const setMode = (next: BoardMode) => setModeChoice({ docUid: board.docUid, mode: next })
   const channel = useCollabChannel(board.docUid)
+  // 保存状态：本文档最近一次保存与网络状态（sense.save-status）
+  const saveStatus = useSaveStatus(doc?.uid ?? null, doc?.updatedAt)
   const { commands, views: runtimeViews } = useSdocRuntime()
   const [lastCommand, setLastCommand] = useState<SdocCommand | null>(null)
   const fullscreen = useCockpitStore((s) => s.fullscreenBoard === board.id)
@@ -232,6 +242,7 @@ export function BoardFrame({ board, focused, onFocus, onClose, dragHandle }: Boa
             {COLLAB_LABELS[channel.status].label}
           </span>
         )}
+        {doc && <SaveStatus {...saveStatus} className="@sm/board:flex hidden" />}
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {/* 视图切换以图标呈现；头部窄于 24rem 时隐藏，改在「更多」菜单中切换 */}
           {views.length > 1 && currentView && (

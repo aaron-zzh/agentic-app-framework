@@ -110,7 +110,6 @@ function TextNode({ node, ctx }: { node: PageNode; ctx: NodeContext }) {
         ? heading.text
         : text?.paragraphs.map((paragraph, i) => (
             // 段落没有独立 ID，按顺序渲染
-            // biome-ignore lint/suspicious/noArrayIndexKey: 段落按位置渲染
             <p key={i} style={{ paddingLeft: (paragraph.level ?? 0) * 32 }} className="mb-3">
               {paragraph.text}
             </p>
@@ -200,7 +199,6 @@ function CaptionWords({ cue, local }: { cue: CaptionCue; local: number }) {
         const eased = 1 - (1 - p) ** 3
         return (
           <span
-            // biome-ignore lint/suspicious/noArrayIndexKey: 同一句的字词顺序固定
             key={i}
             className="inline-block whitespace-pre"
             style={{
@@ -313,7 +311,7 @@ function GalleryNode({ node, ctx }: { node: PageNode; ctx: NodeContext }) {
     let alive = true
     setImages(null)
     void Promise.all(
-      sources.map(async (item) => {
+      sources.map(async (item): Promise<LightboxImage | null> => {
         const src = await loadAsset(item.asset)
         if (!src) return null
         // 先读原始尺寸：打开查看时不等加载即可算好位置
@@ -323,7 +321,8 @@ function GalleryNode({ node, ctx }: { node: PageNode; ctx: NodeContext }) {
           probe.onerror = () => resolve(null)
           probe.src = src
         })
-        return size ? { src, alt: item.alt, caption: item.alt || undefined, ...size } : null
+        if (!size) return null
+        return { src, alt: item.alt, ...(item.alt ? { caption: item.alt } : {}), ...size }
       })
     ).then(
       (list) => alive && setImages(list.filter((item): item is LightboxImage => item !== null))

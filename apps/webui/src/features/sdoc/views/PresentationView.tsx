@@ -4,7 +4,7 @@
  * PDF 页按本页比例显示（播放器负责，不改文档）；
  * 执行视图指令 paged.next / paged.prev / paged.toggle-play（手势控制经视图定义 v-paged 的 gestures 转来）；
  * 播放器旁可开合同步讲稿（sense.synced-transcript，与播放器共用时钟）：画板宽时在右侧，窄时在下方；
- * 编辑模式下在播放器下方显示剪辑插件的时间线面板。
+ * 编辑模式下在播放器下方显示剪辑插件的时间线面板（垃圾箱中的文档不显示）。
  * 依赖 react-pdf（需要浏览器），由 builtin-views 以 next/dynamic 关闭服务端渲染后加载。
  *
  * @author AaronZZH & Kiro
@@ -103,7 +103,8 @@ export default function PresentationView({ doc, layout, mode, lastCommand }: Vie
           )}
         </div>
       </div>
-      {mode === "edit" && (
+      {/* 垃圾箱中的文档只读：不显示时间线面板（讲稿与配音会保存内容层） */}
+      {mode === "edit" && !doc.trashed && (
         <TimelinePanel doc={doc} content={content.data} timeline={timeline} clock={clock} />
       )}
     </div>

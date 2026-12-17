@@ -14,9 +14,10 @@ import { contentLayerSchema } from "../sense-ui/core/model/content.schema"
 import { pagedViewSchema } from "../sense-ui/core/model/paged-view.schema"
 import { docRef } from "../sense-ui/core/schema"
 
-/** 目录文档可列出的分区：apps 为应用文档，system 为座舱自身的定义文档 */
+/** 目录文档可列出的分区：mine 为本人的非内置文档，apps 为应用文档，system 为座舱自身的定义文档 */
 export const SDOC_LIST_SECTIONS = [
   "spaces",
+  "mine",
   "recent",
   "tags",
   "favorites",
@@ -75,7 +76,7 @@ export const appStructureContentSchema = z.object({
 /**
  * 导航项：ref 引用一份文档（目录在二级面板弹出列表，已上线的应用跳转，其他在焦点画板打开），
  * 或 command 为一条命令（shell.contacts 弹出联系人面板，其余经命令总线投递）；两者恰有一个。
- * label 与 icon 不写时取被引文档的标题与图标。
+ * label 与 icon 不写时取被引文档的标题与图标；open 可逐项指定打开方式，覆盖按类型的默认行为。
  */
 export const navEntrySchema = z
   .object({
@@ -83,7 +84,11 @@ export const navEntrySchema = z
     ref: docRef("引用的文档").optional(),
     command: z.string().optional().describe("命令名，如 shell.contacts"),
     label: z.string().optional().describe("名称；不写取被引文档的标题"),
-    icon: z.string().optional().describe("lucide 图标名；不写取被引文档的图标")
+    icon: z.string().optional().describe("lucide 图标名；不写取被引文档的图标"),
+    open: z
+      .enum(["panel", "board"])
+      .optional()
+      .describe("打开方式：panel 在导航二级面板列出（目录默认），board 在焦点画板打开；不写时按类型决定")
   })
   .refine((entry) => (entry.ref === undefined) !== (entry.command === undefined), {
     message: "ref 与 command 须恰有一个"

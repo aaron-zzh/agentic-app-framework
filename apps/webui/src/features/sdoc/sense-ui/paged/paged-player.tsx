@@ -561,9 +561,9 @@ export function PagedPlayer({
 
   return (
     <div className={cn("flex h-full flex-col", className)}>
-      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: 舞台可聚焦以接收翻页按键 */}
       <div
         ref={stageRef}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: 舞台可聚焦以接收翻页按键
         tabIndex={0}
         role="application"
         aria-label="分页演示"

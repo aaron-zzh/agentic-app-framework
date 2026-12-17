@@ -3,10 +3,11 @@ level: Practice
 layer: Model
 purpose: Sense-UI 技术方案——前端包 @aaf/sense-ui 的结构与子路径、文档模型与指令引擎、组件与视图注册、时间线、画板宿主组件与宿主注入、迁入代码、webui 职责与路由、后端 sdoc.ui
 status: draft
-version: 0.13.0
+version: 0.14.0
 date: 2026-12-14
 author: AI/architect
 changelog:
+  - 2026-12-14 | v0.14.0 新增「服务端组件与流式加载」：模型上的有利条件、当前不用的原因与接入步骤
   - 2026-12-14 | v0.13.0 文档地址统一为 /sdoc/{短码}（数字座舱工作区，焦点画板打开该文档），取消 /d/[code] 与 /sdoc/[docId]
   - 2026-12-14 | v0.12.1 数据绑定补分区：/content、/state、/source，组件树存视图层 layouts
   - 2026-12-14 | v0.12.0 组件分层与存放补「与 A2UI 对齐」：组件属性以 zod 为源头生成 JSON Schema（draft 2020-12），数据绑定用 @path，可导出为 A2UI catalog
@@ -436,6 +437,34 @@ apps/webui/src/features/studio/ …                        AIGC 演示面板接�
 ```
 
 依赖方向：`features/studio → features/sdoc → @aaf/sense-ui`；`features/scene3d`、`features/agui`、知识库资产预览 `→ @aaf/sense-ui`；`@aaf/sense-ui` 不依赖 webui。
+
+### 服务端组件与流式加载
+
+文档模型适合服务端渲染与流式加载，当前前端暂不使用，读写闭环跑通后按下列步骤接入。
+
+模型上的有利条件：
+
+| 特性 | 用法 |
+|---|---|
+| 版本不可变，`uid + versionNo` 唯一确定内容 | 某一版本的渲染结果可长期缓存；内置文档按 revision 变化，适合服务端渲染后缓存 |
+| 摘要（`sdoc_node`）与完整快照分开 | 外壳、导航、目录先用摘要出，正文随后流式补上 |
+| `contains` 与引用边界清晰 | 每个子文档、画板、插槽各包一个 Suspense 边界，先到先显示 |
+| 结构、模块、类型都是数据 | 服务端可先解析座舱结构，再按插槽流式输出模块 |
+
+当前不用的原因：
+
+- 访问令牌在浏览器（`auth-store` 持久化到 localStorage），服务端组件拿不到登录态，无法代用户请求后端；项目中也还没有服务端预取（`HydrationBoundary` / `useSuspenseQuery`）的写法。
+- 语义组件多为交互组件（动效、三维、手势、命令总线），必须是客户端组件；服务端组件只适合外壳、纯文本与大纲视图、目录列表这类静态部分。
+- GraphQL 经浏览器端 axios 发出，带的是浏览器令牌。
+
+接入步骤：
+
+1. 登录态可在服务端使用：HttpOnly cookie，或由 Next 服务端转发令牌。改认证属高风险，须人类审核。
+2. 内置文档（`visibility = SYSTEM`）开放匿名只读，服务端直接取、按 revision 缓存。
+3. 服务端预取应用结构、导航与定义文档，经 `HydrationBoundary` 交给 TanStack Query；插槽与画板各包 Suspense，外壳先出、正文流式补。
+4. 纯文本、大纲、目录视图做成服务端组件。
+
+收益主要在首屏与免登录场景（内置示例、分享页）；先做第 2、3 步。
 
 ### 包与 webui 的分工
 

@@ -59,6 +59,11 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-graphql</artifactId>
 		</dependency>
+		<!-- GraphQL 在独立线程执行查询：引入后 Spring Security 的安全上下文随 Micrometer 上下文传播进入执行线程，@PreAuthorize 与当前用户才生效；版本由 Spring Boot（Micrometer BOM）管理 -->
+		<dependency>
+			<groupId>io.micrometer</groupId>
+			<artifactId>context-propagation</artifactId>
+		</dependency>
 		<dependency>
 			<groupId>org.flywaydb</groupId>
 			<artifactId>flyway-database-postgresql</artifactId>

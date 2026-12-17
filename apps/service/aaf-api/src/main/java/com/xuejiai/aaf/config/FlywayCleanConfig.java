@@ -22,7 +22,8 @@ import lombok.extern.slf4j.Slf4j;
  * <p>PostgreSQL 重建后主键从头分配，同步清理依附于旧库数据的外部存储，避免与新数据冲突：
  *
  * <ul>
- *   <li>Neo4j：删除全部 {@code KnowledgeEntity} 投影节点（PostgreSQL 为真理源，投影随事实重新生成）
+ *   <li>Neo4j：删除全部 {@code KnowledgeEntity} 投影节点与智能文档关系图 {@code SdocNode} 节点（PostgreSQL
+ *       为真理源，投影随数据重新生成）
  *   <li>Redis：删除任务队列与去重标记（{@code task_queue:*}）及知识文档恢复游标（{@code knowledge-document:*}）
  * </ul>
  *
@@ -46,8 +47,26 @@ public class FlywayCleanConfig {
                     f.clean();
                     f.migrate();
                     neo4jDriver.ifAvailable(FlywayCleanConfig::cleanKnowledgeGraph);
+                    neo4jDriver.ifAvailable(FlywayCleanConfig::cleanDocumentGraph);
                     redisTemplate.ifAvailable(FlywayCleanConfig::cleanRedisKeys);
                 });
+    }
+
+    /**
+     * 智能文档关系图投影（{@code SdocNode}）：PostgreSQL 重建后版本号从 1 重新开始，旧节点上的 {@code projectedVersionNo}
+     * 会大于新版本号，投影器按幂等规则跳过，图就不再更新，因此一并删除，由 outbox 重新投影。
+     */
+    private static void cleanDocumentGraph(Driver driver) {
+        try (var session = driver.session()) {
+            var deleted =
+                    session.run("MATCH (n:SdocNode) DETACH DELETE n RETURN count(*) AS deleted")
+                            .single()
+                            .get("deleted")
+                            .asLong();
+            log.info("[开发清库] 已清理 Neo4j 智能文档关系图投影节点: {}", deleted);
+        } catch (RuntimeException failure) {
+            log.warn("[开发清库] 清理 Neo4j 智能文档关系图失败，已跳过: {}", failure.getMessage());
+        }
     }
 
     private static void cleanKnowledgeGraph(Driver driver) {

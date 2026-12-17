@@ -29,6 +29,12 @@ public class MockTokenFilter extends OncePerRequestFilter {
         this.mockSecret = mockSecret;
     }
 
+    /** 异步结果回写时会二次分派（GraphQL 鉴权方法走异步），需在 ASYNC 分派中重新认证，否则按匿名处理返回 403。 */
+    @Override
+    protected boolean shouldNotFilterAsyncDispatch() {
+        return false;
+    }
+
     @Override
     protected void doFilterInternal(
             HttpServletRequest request, HttpServletResponse response, FilterChain chain)

@@ -16,6 +16,7 @@ import { CardFlipWidget } from "../sense-ui/widgets/card-flip"
 import { CardStackWidget } from "../sense-ui/widgets/card-stack"
 import { ContainerWidget } from "../sense-ui/widgets/container"
 import { OptionListWidget } from "../sense-ui/widgets/option-list"
+import { SaveStatusWidget } from "../sense-ui/widgets/save-status"
 import { ValueWidget } from "../sense-ui/widgets/value"
 import {
   AgentRunStatsWidget,
@@ -34,6 +35,7 @@ export const builtinWidgets = createWidgetRegistry([
   { key: "sense.option-list", semantics: [], component: OptionListWidget },
   { key: "sense.value", semantics: [], component: ValueWidget },
   { key: "sense.button", semantics: [], component: ButtonWidget },
+  { key: "sense.save-status", semantics: [], component: SaveStatusWidget },
   { key: "aaf.assistant-canvas", semantics: [], component: AssistantCanvasWidget },
   { key: "aaf.agent-run-stats", semantics: [], component: AgentRunStatsWidget },
   { key: "sdoc.learning-week", semantics: [], component: LearningWeekWidget },

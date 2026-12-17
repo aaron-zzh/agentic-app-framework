@@ -1,12 +1,17 @@
 ---
 level: Practice
 layer: Model
-purpose: 文档引擎后端技术方案——engine.document 类结构、统一节点树存储（PostgreSQL 表、动态字段、Neo4j 图模型）、版本保存、校验库，以及智能文档 sdoc.doc 的 GraphQL 接口、视频生成任务、分享与助理工具
+purpose: 文档引擎后端技术方案——engine.document 类结构、真理层与投影层分离的存储（内容寻址版本对象、PostgreSQL 表、动态字段、知识关联、Neo4j 关系投影）、版本保存、校验库，以及智能文档 sdoc.doc 的 GraphQL 接口、视频生成任务、分享与助理工具
 status: draft
-version: 0.9.2
-date: 2026-12-12
+version: 0.13.0
+date: 2026-12-14
 author: AI/architect
 changelog:
+  - 2026-12-14 | v0.13.0 新增「权限」：沿用四层授权，以头为权限边界，补字段级 access 方案与 Neo4j 不参与判定的理由、分步落地；权限码种子 v701
+  - 2026-12-14 | v0.12.0 sdoc_doc 是「头」的登记表：头是节点的角色，节点与文档共用 uid 空间，经 doc.extract / doc.inline 提升或撤销；「一份文档怎么存」补表关系、对象树、增删改查与保存时序图
+  - 2026-12-14 | v0.11.1 区分文档本体与库中状态：身份字段写入版本根对象，版本自身即完整文档；补自建 DSL 的约束
+  - 2026-12-14 | v0.11.0 存储重订（人类确认）：真理层（sdoc_doc、内容寻址的 sdoc_object、sdoc_version、sdoc_doc_user）与可重建的投影层（快照、节点、字段索引、关系、Neo4j）分离；PG 为真理源与读写主库，Neo4j 为关系投影；去掉 ltree；新增知识点与知识关联（about、mentions、binds_entity，文字锚点按 W3C Web Annotation）；包含环与深度改在 PG 判定；内置文档不设所有者
+  - 2026-12-14 | v0.10.0 内置文档改为 Markdown（resources/sdoc/builtin/，前端导出脚本生成），启动时加载入库；示例仍不入库
   - 2026-12-12 | v0.9.2 剪辑改为插件：撤销 track / clip 节点，改为视图级 layer 与媒体参数；「剪辑视图的导出」改为「素材页的直接合成」
   - 2026-12-12 | v0.9.1 视图明细补剪辑视图的 track / clip 节点；视频生成补剪辑视图的直接合成路径（ffmpeg 滤镜图、阿里云 IMS）
   - 2026-12-12 | v0.9.0 新增「标识」：两套 ID 的适用表、UUIDv7 理由与生成、文档短码；视图明细拆为 page / layer / placement / anchor 节点并以 binds 关系绑定单元；sdoc_link、提案、视频生成、导入表增加 uid
@@ -81,21 +86,22 @@ gains:
 
 | 类 | 职责 |
 |---|---|
-| `DocNode` | 节点当前状态（实体，`sdoc_node`）：文档、内容单元、视图都是节点 |
-| `DocNodeRev` | 不可变节点修订（`sdoc_node_rev`） |
-| `DocVersion` | 一次保存（`sdoc_version`），指向根修订 |
-| `DocLink` | 关系与引用的当前状态（`sdoc_link`） |
-| `DocFieldIndex` | 动态字段的可检索副本（`sdoc_field_index`） |
+| `DocHead` | 文档身份、归属与当前版本指针（实体，`sdoc_doc`） |
+| `DocObject` | 内容寻址的不可变版本对象（`sdoc_object`） |
+| `DocVersion` | 一次保存（`sdoc_version`），指向根对象 |
+| `DocUserState` | 每人状态：收藏、收集箱、最近打开（`sdoc_doc_user`） |
+| `DocSnapshot`、`DocNode`、`DocLink`、`DocFieldIndex` | 投影：当前快照、节点（文档与单元）、关系、字段索引 |
 | `DocProposal` | 提案（`sdoc_proposal`） |
-| `DocNodeRepository`、`DocNodeRevRepository`、`DocVersionRepository`、`DocLinkRepository`、`DocFieldIndexRepository`、`DocProposalRepository` | 数据访问 |
+| `DocHeadRepository`、`DocObjectRepository`、`DocVersionRepository`、`DocUserStateRepository`、`DocSnapshotRepository`、`DocNodeRepository`、`DocLinkRepository`、`DocFieldIndexRepository`、`DocProposalRepository` | 数据访问 |
 | `DocEngine`、`DefaultDocEngine` | 对外接口与实现：创建、保存版本、读取、提案 |
-| `DocAssembler` | 文档 JSON 与节点、关系之间互相转换（含视图明细：页、图层、页内节点、锚点与 binds 关系）；按版本拼装文档 |
-| `DocTreeDiffer` | 按节点 uid 与内容哈希比对出新增、修改、删除的节点与关系；计算修订哈希；按 5+1 为超过 5 个子项的修订生成分段 |
-| `DocValidator` | 结构校验（JSON Schema）、ID 唯一、上限、类型字段校验、引用无环与逻辑深度 ≤ 5 |
+| `DocObjectWriter` | 文档 JSON → 对象树：按版本对象规则拆分，超过 5 个子项分段，规范化（RFC 8785）后计算哈希，只写入新对象 |
+| `DocAssembler` | 对象树 → 文档 JSON：按版本拼装；版本比较时跳过哈希相同的子树 |
+| `DocValidator` | 结构校验（JSON Schema）、ID 唯一、对象大小上限、类型字段校验 |
+| `DocLinkExtractor` | 从文档 JSON 抽取当前关系，判定包含环与逻辑深度 ≤ 5 |
+| `DocProjector`（快照、节点、字段、关系各一个实现） | 同步投影；记录投影进度，按投影逻辑版本重建 |
 | `DocTypeRegistry` | 读取并缓存类型文档的字段定义，类型变更时失效 |
-| `DocFieldIndexer` | 保存时按类型定义写入字段索引，并写入内在时空派生列；后台回填与重建 |
 | `DocFieldQueryBuilder` | 把视图的筛选、排序、分组定义翻译为参数化 SQL |
-| `DocGraphProjector`、`DocGraphQuery` | Neo4j 投影与图查询（组合树、判环、反向链接、知识关联、素材使用） |
+| `DocGraphProjector`、`DocGraphQuery` | 消费 outbox 的 Neo4j 投影与图查询（组合树、影响分析、反向链接、知识关联、素材使用） |
 | `DocConsumerPort` | 业务回调端口，每个 `consumerKey` 一个实现 |
 | `DocKind`、`DocLinkType`、`DocLinkMode`、`DocProposalStatus` | 枚举 |
 
@@ -160,26 +166,182 @@ public record DocLinkRecord(DocLinkType type, String relatesType, java.util.UUID
 
 ## 存储分工
 
-采用统一节点树：文档、子文档、内容单元、视图、模板、组件定义、插件、空间、知识点、标注、类型都是节点；种类与业务类型是数据，不是表，表的数量固定，新增业务类型不建表、不写迁移。
+真理层与投影层分开：真理层只存「发生过什么」——文档的身份与归属、不可变的版本内容、每人状态，表结构一经确定不再改；能被查询、筛选、排序、检索、画图的一切（当前快照、节点、字段、关系、全文、向量、图）都是从版本算出的投影，可整表重建。加查询能力、改索引、换搜索引擎都只动投影层，不迁移真理数据。
 
 | 存储 | 存什么 | 读写方式 |
 |---|---|---|
-| PostgreSQL（真理源） | 节点当前状态、不可变节点修订、版本、关系当前状态、动态字段索引、提案；业务表（视频生成、分享） | 保存、版本、冲突判定、鉴权；按文档整份读取；按字段筛选排序；全文检索 |
-| Neo4j（投影） | 各文档当前版本的关系图：组合、引用、派生、知识关联、素材使用、业务关系 | 组合树展开、引用环与深度判定、反向链接、影响分析、知识关联、助理查找相关内容 |
+| PostgreSQL 真理层 | 文档身份与归属、内容寻址的版本对象、版本、每人状态；业务事实（提案、视频生成、分享、导入任务） | 保存、版本、冲突判定、鉴权、备份 |
+| PostgreSQL 投影层 | 当前快照、节点（文档与单元）、字段索引、关系 | 读取当前版本只读一行快照；列表、筛选、排序、全文检索只查小行 |
+| Neo4j（投影） | 各文档当前版本的关系图：组合、引用、派生、关于与提及、放置、素材与组件使用、知识库实体绑定 | 组合树、影响分析、知识关联、学习路径、十二面体、派生追溯；与知识库事实图在同一个库中相连 |
 
-- 文档内部：章节、内容单元、视图都是本文档的节点，以 `parent_id` 组成树，一起做版本。
-- 文档之间：子文档是独立文档、有自己的版本；父文档经 `contains` 关系以硬链接或软链接按顺序包含子文档，数量不限；同一子文档可被多个父文档包含。
-- 版本采用 Git 式哈希树：改动一个节点，只写该节点及其到文档根路径上各节点的新修订，未变子树复用；文档版本即根修订。
-- 5+1 是哈希树的底层结构：每个修订至多 5 个子修订，超出由引擎自动分段（见 [节点、修订与版本](#节点修订与版本)），应用层与图查询不可见。
-- Neo4j 只投影当前版本，可从 PostgreSQL 全量重建。不属于任何文档内容的关系（如助理发现的相关文档）可直接以 Neo4j 为真理源，出现时逐项确定。
-- 智能文档依赖 Neo4j，启用 sdoc 的部署必须提供 Neo4j。
-- 订单、支付等强事务、结构固定的数据由对应业务模块用普通表保存，文档经引用指向，不做成节点。
+第一性原理：
 
-业界参照：Salesforce 多租户元数据架构（`MT_Data` 通用列存值 + `MT_Indexes` 强类型索引透视表，见 [Platform Multitenant Architecture](https://architect.salesforce.com/fundamentals/platform-multitenant-architecture)）；Notion 块模型（一切皆块，类型、属性、有序子块与父指针，见 [The data model behind Notion](https://www.notion.com/blog/data-model-behind-notion)）；Jira `customfieldvalue` 的类型化值列；Magento 类型化 EAV 与按需生成的扁平表；Git 的内容寻址树。
+| 原则 | 推论 |
+|---|---|
+| 文档的事实是「某时刻它是什么样」，并且不可改 | 版本不可变、只追加；真理是版本链，不是「当前状态」 |
+| 当前状态、索引、统计、图都能从版本算出 | 它们是投影，可丢弃、可重建、可换实现，不会有两个真理源 |
+| 查询需求一直变，事实的形状很少变 | 底层表只为写入与不变量设计；查询结构放投影层按需演进 |
+| 版本内容大、改动小，且在版本、文档之间复用（模板、克隆、内置更新） | 按内容寻址、结构共享，对象全库共用 |
+| 每人状态（收藏、最近）不是文档的事实 | 单独存，不进版本 |
+
+业界参照：Git（内容寻址对象 + 引用指针）；事件溯源与 CQRS（不可变事实 + 可重建读模型）；Salesforce 多租户元数据架构（通用存储 + 强类型索引透视表 `MT_Indexes`，见 [Platform Multitenant Architecture](https://architect.salesforce.com/fundamentals/platform-multitenant-architecture)）；Notion 块模型（见 [The data model behind Notion](https://www.notion.com/blog/data-model-behind-notion)）。
+
+### 为什么不以 Neo4j 为读写主库
+
+项目部署的是 Neo4j 社区版（`docker-compose.yml`：`neo4j:2026.05.0-community`，带 GDS 插件）。
+
+| 维度 | PostgreSQL 为主、Neo4j 投影 | 完全用 Neo4j 读写 |
+|---|---|---|
+| 整份文档与 JSON | JSONB：可存、可按键查、可建 GIN 索引 | 属性只能是标量或标量数组，内容层、视图层只能存成字符串 |
+| 版本与冲突 | 事务 + 唯一约束直接保证版本号、幂等键不重复 | 有 ACID 事务；社区版只有属性唯一约束，没有存在性、类型与键约束（[Cypher Manual](https://neo4j.com/docs/cypher-manual/current/introduction/cypher-neo4j/)） |
+| 鉴权 | 项目统一的组织、工作区、所有者过滤与软删除约定 | 社区版没有基于角色的权限，所有数据库用户都有完全权限（同上） |
+| 备份与高可用 | 已有备份恢复 | 社区版没有在线备份、集群与故障转移（[Operations Manual](https://neo4j.com/docs/operations-manual/current/introduction/)） |
+| 多库 | 不受限 | 社区版只有 system 与一个用户库 |
+| 项目惯例 | Flyway、JPA、`SpecificationBuilder`、`PageResult`、审计字段全套现成 | 只有知识库投影与示例 |
+| 多跳关系、路径、图算法 | 递归 CTE，深度一大就慢、难写 | 原生擅长，GDS 提供图算法 |
+
+文档主体是带版本、要鉴权、要备份的整份 JSON，放 PG；Neo4j 承担多跳关系与图算法，作为可重建的投影，社区版的限制对投影不构成风险。这与知识库现有做法一致（[NexusKB 技术方案](../framework/engine/data-knowledge/nexus-knowledge-tech.md)：PG 真理 + outbox + 投影检查点，不提供直接图 CRUD）。
+
+### PostgreSQL 与 Neo4j 如何协作
+
+```text
+写：saveSdocVersion ──→ PG 事务（版本 + 同步投影 + outbox 一行）──提交──→ 投影任务读 outbox
+                                                                        └─→ Neo4j 按关系 uid MERGE 节点与边（幂等），记投影进度
+读：图问题 ──→ Neo4j 返回文档 uid、单元键与路径 ──→ PG 按 uid 取节点行并鉴权 ──→ 返回
+    其余问题 ──→ 直接查 PG
+```
+
+- Neo4j 里没有 PG 推不出的数据，可清空后按 `sdoc_link` 全量重放。
+- 图是最终一致（通常秒级以内）；需要强一致的判断（保存时的包含环与深度、权限）都在 PG 完成。
+- 图节点只带用于预过滤的 `visibility`、`workspaceId`，结果回 PG 按当前用户鉴权；无权的文档显示失效占位。
+- Neo4j 不可用只影响图类功能，打开、编辑、保存不受影响。
+
+| 问题 | 用 |
+|---|---|
+| 读一份文档、列表、按字段筛选排序、标签、最近、收藏；一层反查（谁包含我、谁用了这个素材） | PG |
+| 组合树全展开；改组件、模板、类型前的影响分析；知识关联与学习路径；十二面体；派生追溯；经知识库实体找相关文档 | Neo4j |
+
+## 一份文档怎么存
+
+以一份 3 页的「演示」为例（示意），说明它落在哪些表、版本对象长什么样，以及增删改查各自读写什么。表的完整定义见下一节「表结构」。
+
+### 表之间的关系
+
+```mermaid
+erDiagram
+    sdoc_doc ||--o{ sdoc_version : "版本链"
+    sdoc_doc ||--o| sdoc_version : "head_version_id 当前版本"
+    sdoc_version }o--|| sdoc_object : "root_hash 根对象"
+    sdoc_object ||--o{ sdoc_object : "children 子对象（≤5）"
+    sdoc_doc ||--o{ sdoc_doc_user : "每人状态"
+    sdoc_doc ||--o| sdoc_snapshot : "当前快照"
+    sdoc_doc ||--o{ sdoc_node : "文档行 + 单元行"
+    sdoc_node ||--o{ sdoc_field_index : "可检索字段"
+    sdoc_doc ||--o{ sdoc_link : "当前关系"
+    sdoc_doc ||--o{ sdoc_projection_state : "投影进度"
+    sdoc_doc ||--o{ sdoc_outbox : "异步投影队列"
+
+    sdoc_doc {
+        uuid uid "身份"
+        string short_code "身份"
+        string kind "身份"
+        bigint type_id "身份"
+        bigint head_version_id "库中状态"
+        string visibility "库中状态"
+        string status "库中状态"
+        bigint owner_id "库中状态"
+    }
+    sdoc_object {
+        bytea hash "SHA-256"
+        string kind "doc/meta/content/unit/page/segment…"
+        jsonb body "本对象数据"
+        bytea_array children "子对象哈希"
+    }
+    sdoc_version {
+        int version_no
+        bytea root_hash
+        jsonb command_batch
+        string source
+    }
+```
+
+左半边（`sdoc_doc`、`sdoc_version`、`sdoc_object`、`sdoc_doc_user`）是真理层；右半边（快照、节点、字段索引、关系、投影进度、outbox）是投影层，可整表重建；Neo4j 由 outbox 异步投影。
+
+### 一个版本的对象树
+
+一份 3 页的演示（内容层 7 个单元，示意）第 1 版：
+
+```mermaid
+flowchart TB
+    V1["sdoc_version v1<br/>root_hash = a1"] --> DOC
+    DOC["doc a1<br/>{schemaVersion, uid, shortCode, kind, typeName}"]
+    DOC --> META["meta m1<br/>title、summary、tags、views、meta"]
+    DOC --> CONTENT["content c1<br/>{root}"]
+    DOC --> LAYOUTS["layouts l1"]
+    CONTENT --> S1["segment"]
+    CONTENT --> S2["segment"]
+    S1 --> U1["unit 根 section"] & U2["unit pdf"] & U3["unit 第 1 页 section"] & U4["unit 讲稿 1"] & U5["unit 第 2 页 section"]
+    S2 --> U6["unit 讲稿 2"] & U7["unit 第 3 页 section"] & REL["relations"]
+    LAYOUTS --> VIEW["view paged<br/>{key, design, tracks}"]
+    VIEW --> P1["page 1"] & P2["page 2"] & P3["page 3"]
+```
+
+改第 2 页讲稿后保存第 2 版，只新写 4 个对象（新的 `unit 讲稿 2'`、它所在的分段 `segment s2'`、`content c2`、`doc a2`），`meta`、另一个分段、视图层与三页原样共用（`s2'` 中其余子对象也是共用的，图中省略）：
+
+```mermaid
+flowchart LR
+    V1["v1 → a1"] --> A1["doc a1"]
+    V2["v2 → a2"] --> A2["doc a2"]
+    A1 --> M["meta m1"]
+    A2 --> M
+    A1 --> C1["content c1"] --> S1["segment s1"] & S2["segment s2"]
+    A2 --> C2["content c2"] --> S1
+    C2 --> S2b["segment s2'"] --> U6b["unit 讲稿 2'"]
+    A1 --> L["layouts l1"]
+    A2 --> L
+    S2 --> U6["unit 讲稿 2"]
+```
+
+同一时刻，投影层是这样的：`sdoc_snapshot` 一行（第 2 版整份 JSON）；`sdoc_node` 8 行（文档行 1 + 单元行 7，单元行随单元投影上线后写入）；`sdoc_link` 若干行（该文档的 `contains`、`uses` 素材、`binds` 页内节点到单元等）；`sdoc_projection_state` 每个投影器一行，记录已投影到第 2 版。
+
+### 增删改查
+
+| 操作 | 接口 | 读写什么 | 同步 / 异步 |
+|---|---|---|---|
+| 新建 | `createSdocDocs` | 插 `sdoc_doc`；拆对象写 `sdoc_object`（只插新对象）；写 `sdoc_version` v1；移动 `head_version_id`；写快照、节点、关系、投影进度；写 outbox | 一个事务；Neo4j 异步 |
+| 读当前版本 | `sdocDoc(ref)` | `sdoc_doc` 鉴权 → `sdoc_snapshot` 一行；记本人 `sdoc_doc_user.last_opened_time` | 同步 |
+| 读历史版本 | `sdocVersion(uid, versionNo)` | `sdoc_version` 取 `root_hash` → 递归 CTE 沿 `children` 取对象 → 拼装 | 同步 |
+| 列表、筛选 | `sdocDocs(section)` | `sdoc_node` 文档行（+ `sdoc_doc_user`、`sdoc_field_index`），不读快照 | 同步 |
+| 组合树、知识关联 | `sdocComposition`、`sdocKnowledge` | Neo4j 返回 uid 与路径 → 回 `sdoc_node` 取标题并鉴权 | 读投影 |
+| 修改 | `saveSdocVersion` | 锁 `sdoc_doc`，校验基线版本号与内容 → 只插新对象 → 写新版本 → 移动 `head_version_id` → 重写快照、本文档节点行与关系、投影进度 → 写 outbox；旧版本与对象不动 | 一个事务；Neo4j 异步 |
+| 收藏、收集箱 | `setSdocDocUserState` | 只写 `sdoc_doc_user`，不产生版本 | 同步 |
+| 移入垃圾箱、恢复 | `trashSdocDocs`、`restoreSdocDocs` | 改 `sdoc_doc.status` 与节点行冗余列，不产生版本 | 同步 |
+| 彻底删除 | `deleteSdocDocs` | `sdoc_doc` 软删除；删除本文档投影行；写 outbox（删除图节点）；版本与对象保留，未被引用的对象由回收任务清理 | 同步；Neo4j 异步 |
+
+### 保存的时序
+
+```mermaid
+sequenceDiagram
+    participant FE as 前端
+    participant API as GraphQL（sdoc.doc）
+    participant PG as PostgreSQL
+    participant JOB as 投影任务
+    participant NEO as Neo4j
+    FE->>API: saveSdocVersion(uid, baseVersionNo, meta, content, layouts)
+    API->>PG: 锁 sdoc_doc，校验基线与内容
+    API->>PG: 查已存在对象，只插新对象
+    API->>PG: 写 sdoc_version，移动 head_version_id
+    API->>PG: 重写快照、节点、关系、投影进度，写 outbox
+    PG-->>API: 提交
+    API-->>FE: 新版本号
+    JOB->>PG: 领取 outbox
+    JOB->>NEO: 按文档整体替换节点与边
+    JOB->>PG: 标记完成，更新投影进度
+```
 
 ## 表结构
 
-v700-v799 为智能文档与文档引擎号段（见[架构约束](../../reference/dev/architecture-constraints.md#数据库迁移版本号规划)）。迁移放 aaf-api `db/migration/`，首个文件为 `v700__sdoc_schema.sql`，含下列全部表；后续变更在本号段内按落地顺序递增新建文件。引擎表与智能文档业务表统一使用 `sdoc_` 前缀。已核实：现有迁移中没有 `sdoc_` 表；富文本模块的 `doc_document`、`doc_document_version`、`doc_document_version_semantic_metadata`、`doc_link` 与之不冲突。审计与软删除列同项目约定，下文省略。
+v700-v799 为智能文档与文档引擎号段（见[架构约束](../../reference/dev/architecture-constraints.md#数据库迁移版本号规划)）。迁移放 aaf-api `db/migration/`，首个文件为 `v700__sdoc_schema.sql`，一次建齐真理层与投影层的全部表；提案、视频生成、分享、导入等业务事实表随各自故事在本号段内新增。引擎表与智能文档业务表统一使用 `sdoc_` 前缀。审计与软删除列同项目约定（`version`、`create_by`、`create_by_type`、`create_time`、`update_by`、`update_by_type`、`update_time`、`delete_time`、`deleted`），下文省略。
 
 ### 标识
 
@@ -187,139 +349,307 @@ v700-v799 为智能文档与文档引擎号段（见[架构约束](../../referen
 
 | 表 | 内部 `id` | 对外标识 | 说明 |
 |---|---|---|---|
-| `sdoc_node` | ✓ | `uid`（UUIDv7）；文档根另有 `short_code` | 文档 JSON、指令、前端、GraphQL、URL、哈希树、Neo4j 都按 uid 引用 |
-| `sdoc_link` | ✓ | `uid`（UUIDv7） | 前端 `Relation.id`，`relation.update` / `relation.remove` 按它引用 |
+| `sdoc_doc` | ✓ | `uid`（UUIDv7）与 `short_code` | 文档 JSON、指令、前端、GraphQL、URL、Neo4j 都按 uid 引用 |
+| 单元、视图、页、图层、页内节点 | — | 文档内 ID（新建为 UUIDv7） | 只存在于版本对象与投影中，在文档内唯一 |
+| `sdoc_object` | — | 内容哈希 | 仅内部使用 |
+| `sdoc_link` | ✓ | `uid` | 前端 `Relation.id`（UUIDv7），`relation.update` / `relation.remove` 按它引用；从内容中抽取的关系（`contains`、`uses` 等）由引擎按「类型 + 起点 + 终点」派生名字型 UUID，同一关系在任何环境、任何版本中都相同 |
 | `sdoc_proposal`、`sdoc_export`、`sdoc_import` | ✓ | `uid`（UUIDv7） | 经 GraphQL 对外暴露，不可枚举 |
 | `sdoc_share` | ✓ | `slug` | 分享凭证 |
 | `sdoc_version` | ✓ | 无 | 对外以「文档 uid + 版本号」定位 |
-| `sdoc_node_rev`、`sdoc_field_index` | ✓ | 无 | 仅内部使用 |
 
-- 采用 UUIDv7 的原因：指令在前端执行，新建对象在保存前就需要 ID（含离线编辑与助理提案）；浏览器无法可靠分配雪花 ID 的机器号；64 位整数在 JavaScript 中超过 2⁵³ 会丢精度；内置模板、示例与导入导出要求 ID 跨环境稳定；对外 ID 不可枚举。UUIDv7 前 48 位为时间戳，作为唯一索引不像 UUIDv4 那样频繁分裂索引页。
-- 生成：前端与后端都需要 UUIDv7 实现（JDK 无内置；后端引入小型库或自行实现，前端同样）。
-- 短码：仅文档根有，8 位 base62 随机码，新建文档时由服务端生成，唯一索引防重、冲突重试；生成后不变，文档删除后不回收。短码只用于定位，不授予权限，打开时按文档可见范围鉴权；对外公开仍走分享。离线新建的文档在首次同步时获得短码。内置文档（应用、目录、文件夹、类型、模块与组件定义等）用固定的英文名称作短码，各环境一致，规则见 [数字座舱 · 短码](cockpit.md#短码)；随机码与内置名称冲突时同样重试。
-- 可读编号（如题目编号、课程编号）属应用层，由类型字段按类型或工作区递增，不进引擎。
+- 采用 UUIDv7 的原因：指令在前端执行，新建对象在保存前就需要 ID（含离线编辑与助理提案）；浏览器无法可靠分配雪花 ID 的机器号；64 位整数在 JavaScript 中超过 2⁵³ 会丢精度；内置模板、示例与导入导出要求 ID 跨环境稳定；对外 ID 不可枚举。前后端都需要 UUIDv7 实现。
+- 短码：用户文档 8 位 base62 随机码，新建时由服务端生成，唯一索引防重、冲突重试，生成后不变，删除后不回收；短码只用于定位，不授予权限。内置文档用固定的英文名称作短码，各环境一致，规则见 [数字座舱 · 短码](cockpit.md#短码)。
+- 可读编号（如题目编号）属应用层，由类型字段按类型或工作区递增，不进引擎。
 
-### 节点、修订与版本
+### 真理层
+
+#### 文档 sdoc_doc
+
+文档的身份、归属与当前指针，不冗余版本里的内容（标题、标签等在投影层）。
+
+`sdoc_doc` 是「头」的登记表：头是节点的角色，不是另一种实体（见 [领域模型 · 知识与内容](domain-model.md#知识与内容)）。文档的 uid 就是其根节点的 uid，节点与文档共用同一个 uid 空间；某个 uid 在本表有一行，它就是一份文档。任何单元都能直接按「文档 uid + 单元 ID」被引用、嵌入或作视角的根，不必登记；需要独立的版本、所有者、权限时，经指令 `doc.extract` 提升为头，`doc.inline` 撤销（见 [文档引擎 · 拆为子文档与并入父文档](document-engine.md#拆为子文档与并入父文档)）。不让每个节点都自带头：那样一次保存不再是文档级的原子版本，打开文档要逐节点鉴权，绝大多数节点的头信息也永远用不上。
 
 ```sql
-CREATE EXTENSION IF NOT EXISTS ltree;        -- 项目首次使用；数据库为外部提供，部署前核实是否支持，不支持时 path 改为 TEXT 物化路径，子树查询用前缀匹配
-
-CREATE TABLE sdoc_node (               -- 节点当前状态
+CREATE TABLE sdoc_doc (
     id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    version INTEGER NOT NULL DEFAULT 0,      -- 乐观锁
-    uid UUID NOT NULL,                       -- UUIDv7，全局唯一，即前端的文档 / 单元 / 视图 / 页 / 图层 / 页内节点 ID
-    short_code VARCHAR(12),                  -- 仅文档根：8 位 base62 短码，用于 /sdoc/{code} 直接访问
-    kind VARCHAR(16) NOT NULL,
-    type_id BIGINT REFERENCES sdoc_node(id),          -- 业务类型（kind=type 的文档）
-    semantic VARCHAR(48),                    -- 单元的语义类型；视图节点存视图种类
-    root_id BIGINT NOT NULL REFERENCES sdoc_node(id), -- 所属文档根；文档根指向自己
-    parent_id BIGINT REFERENCES sdoc_node(id),        -- 文档内部父节点；文档根为空
-    path LTREE NOT NULL,                     -- 文档内路径
-    sort_key VARCHAR(64) NOT NULL,           -- fractional index
-    depth SMALLINT NOT NULL,
-    title VARCHAR(500),
-    text TEXT,                               -- 纯文本，含文本类字段值
-    tsv TSVECTOR,                            -- 全文检索；中文分词沿用知识库现有方案（developer 核实）
-    props JSONB NOT NULL DEFAULT '{}',       -- fields（字段值）、spacetime（内在时空）与布局、样式等
-    valid_time TSTZRANGE,                    -- 派生自 props.spacetime：世界时间
-    geo_lat DOUBLE PRECISION, geo_lon DOUBLE PRECISION, geo_alt DOUBLE PRECISION, -- 派生自 props.spacetime：WGS84
-    head_rev_id BIGINT,                      -- 当前修订
-    -- 以下仅文档根节点填写
-    head_version_id BIGINT,
-    purpose VARCHAR(64),
-    consumer_key VARCHAR(64), consumer_ref VARCHAR(64),
-    visibility VARCHAR(16),                  -- PRIVATE / WORKSPACE
-    status VARCHAR(16),                      -- DRAFT / PUBLISHED / ARCHIVED
-    space_id BIGINT REFERENCES sdoc_node(id),
-    derived_from_id BIGINT REFERENCES sdoc_node(id),
-    org_id BIGINT NOT NULL, workspace_id BIGINT, owner_id BIGINT NOT NULL,
-    CONSTRAINT uk_sdoc_node_uid UNIQUE (uid)        -- kind 不加 CHECK：由引擎种类注册表校验，新增种类不需结构迁移
+    uid UUID NOT NULL,                        -- UUIDv7，对外标识
+    short_code VARCHAR(32) NOT NULL,          -- 用户文档 8 位 base62；内置文档用固定英文名
+    kind VARCHAR(16) NOT NULL,                -- 种类，创建后不变；由种类注册表校验，不加 CHECK
+    type_id BIGINT REFERENCES sdoc_doc(id),   -- 业务类型（类型文档），创建后不变
+    derived_from_id BIGINT REFERENCES sdoc_doc(id), -- 克隆、套用模板、另存为的来源
+    head_version_id BIGINT,                   -- 当前版本
+    builtin BOOLEAN NOT NULL DEFAULT FALSE,   -- 内置文档：随 aaf-api 发布，只读
+    builtin_revision INTEGER,                 -- 内置文档 Markdown 的 revision
+    visibility VARCHAR(16) NOT NULL,          -- SYSTEM（内置，所有人可读）/ PRIVATE / WORKSPACE
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE', -- ACTIVE / TRASHED
+    trashed_time TIMESTAMP(6),
+    consumer_key VARCHAR(64), consumer_ref VARCHAR(64), -- 使用方：sdoc.user、aigc.project-object 等，见「接口」
+    org_id BIGINT, workspace_id BIGINT, owner_id BIGINT, -- 内置文档为空
+    CONSTRAINT uk_sdoc_doc_uid UNIQUE (uid),
+    CONSTRAINT ck_sdoc_doc_owner CHECK (builtin OR owner_id IS NOT NULL)
 );
-CREATE INDEX idx_sdoc_node_root ON sdoc_node (root_id, sort_key) WHERE deleted = FALSE;  -- 整份读取
-CREATE INDEX idx_sdoc_node_path ON sdoc_node USING GIST (path);                         -- 子树
-CREATE INDEX idx_sdoc_node_type ON sdoc_node (type_id) WHERE type_id IS NOT NULL;
-CREATE INDEX idx_sdoc_node_list ON sdoc_node (workspace_id, kind, update_time DESC)
-    WHERE deleted = FALSE AND parent_id IS NULL;                                                    -- 跨种类列表
-CREATE INDEX idx_sdoc_node_tsv ON sdoc_node USING GIN (tsv);
-CREATE INDEX idx_sdoc_node_valid_time ON sdoc_node USING GIST (valid_time) WHERE valid_time IS NOT NULL;
-CREATE INDEX idx_sdoc_node_geo ON sdoc_node (geo_lat, geo_lon) WHERE geo_lat IS NOT NULL;
-CREATE UNIQUE INDEX uk_sdoc_node_consumer ON sdoc_node (consumer_key, consumer_ref)
+CREATE UNIQUE INDEX uk_sdoc_doc_short_code ON sdoc_doc (short_code) WHERE deleted = FALSE;
+CREATE UNIQUE INDEX uk_sdoc_doc_consumer ON sdoc_doc (consumer_key, consumer_ref)
     WHERE deleted = FALSE AND consumer_ref IS NOT NULL;
-CREATE UNIQUE INDEX uk_sdoc_node_short_code ON sdoc_node (short_code) WHERE short_code IS NOT NULL;
+```
 
-CREATE TABLE sdoc_node_rev (           -- 不可变
-    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    node_id BIGINT REFERENCES sdoc_node(id) ON DELETE RESTRICT,   -- 分段修订为空
-    root_id BIGINT NOT NULL,                 -- 分区键
-    rev_no INTEGER,                          -- 分段修订为空
-    hash CHAR(64) NOT NULL,                  -- SHA-256(规范化 kind、type、semantic、title、text、props、children、links)
-    kind VARCHAR(16) NOT NULL, type_id BIGINT, semantic VARCHAR(48),
-    title VARCHAR(500), text TEXT,
-    props JSONB NOT NULL,
-    children JSONB NOT NULL DEFAULT '[]',    -- 有序子修订 ID，至多 5 个
-    links JSONB NOT NULL DEFAULT '[]',       -- 本节点发出的关系（历史版本的关系随修订保存）
+内置文档不设所有者，也不新建系统用户：挂到 admin 会因 id 各环境不同、账号可改名禁用、所有者身份带来编辑权而与只读矛盾；不可登录的系统用户是假身份，登录、用户列表、角色分配、删除保护都要开例外。归属留空、`builtin = TRUE`、`visibility = SYSTEM` 由数据本身表达「属于平台」，读取规则为「`visibility = SYSTEM` 或本人有权」，写入一律拒绝；与 AI Role 分类的 `VISIBILITY_SYSTEM` 一致。以后要管理员在界面中维护内置文档，加权限码（如 `sdoc:builtin:update`），不改所有者。
+
+#### 对象 sdoc_object
+
+不可变，按内容哈希寻址，全库共用。
+
+```sql
+CREATE TABLE sdoc_object (
+    hash BYTEA PRIMARY KEY,                   -- SHA-256 原始 32 字节；内容为规范化 JSON（RFC 8785）的 kind、body、children
+    kind VARCHAR(16) NOT NULL,                -- doc / meta / content / unit / relations / json / layouts / view / page / segment
+    body JSONB NOT NULL,                      -- 本对象自身的数据，不含子对象
+    children BYTEA[] NOT NULL DEFAULT '{}',   -- 有序子对象哈希
     create_time TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uk_sdoc_node_rev_no UNIQUE (node_id, rev_no),
-    CONSTRAINT ck_sdoc_node_rev_segment CHECK ((kind = 'segment') = (node_id IS NULL)),
-    CONSTRAINT ck_sdoc_node_rev_fanout CHECK (jsonb_array_length(children) <= 5)
+    CONSTRAINT ck_sdoc_object_hash CHECK (octet_length(hash) = 32),
+    CONSTRAINT ck_sdoc_object_fanout CHECK (cardinality(children) <= 5)
 );
+```
 
-CREATE TABLE sdoc_version (            -- 不可变
+写入前一次 `SELECT hash FROM sdoc_object WHERE hash = ANY(:hashes)` 找出已存在的对象，只插入新对象，`ON CONFLICT (hash) DO NOTHING` 兜底并发。对象不删除；不可达对象由后台按版本可达性回收（被硬链接固定、被分享或视频生成引用的版本不回收）。
+
+#### 版本 sdoc_version
+
+```sql
+CREATE TABLE sdoc_version (
     id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    doc_id BIGINT NOT NULL REFERENCES sdoc_node(id) ON DELETE RESTRICT,
+    doc_id BIGINT NOT NULL REFERENCES sdoc_doc(id) ON DELETE RESTRICT,
     version_no INTEGER NOT NULL,
-    parent_version_id BIGINT REFERENCES sdoc_version(id) ON DELETE RESTRICT,
-    root_rev_id BIGINT NOT NULL REFERENCES sdoc_node_rev(id) ON DELETE RESTRICT,
-    schema_version VARCHAR(8) NOT NULL,
-    command_batch JSONB,                     -- 自 parent 以来的指令批
-    proposal_id BIGINT,                      -- 外键见提案表
+    parent_version_id BIGINT REFERENCES sdoc_version(id),
+    root_hash BYTEA NOT NULL REFERENCES sdoc_object(hash),
+    schema_version VARCHAR(8) NOT NULL,       -- 文档 JSON 的格式版本
+    command_batch JSONB,                      -- 自上一版本以来的指令批；源码保存、内置入库为空
+    source VARCHAR(16) NOT NULL,              -- EDIT / SOURCE / IMPORT / TEMPLATE / BUILTIN / PROPOSAL
+    proposal_id BIGINT,                       -- 外键见提案表
     idempotency_key VARCHAR(100),
-    author_type VARCHAR(16) NOT NULL, author_id BIGINT NOT NULL,
+    author_type VARCHAR(16) NOT NULL,         -- USER / ASSISTANT / SYSTEM
+    author_id BIGINT,
     create_time TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uk_sdoc_version_no UNIQUE (doc_id, version_no),
     CONSTRAINT uk_sdoc_version_idem UNIQUE (doc_id, idempotency_key)
 );
+ALTER TABLE sdoc_doc ADD CONSTRAINT fk_sdoc_doc_head FOREIGN KEY (head_version_id) REFERENCES sdoc_version(id);
 ```
 
-- 同一节点内容未变（哈希相同）时复用上一修订，不写新行。
-- 5+1 分段：节点的有序子项超过 5 个时，`DocTreeDiffer` 把它们按顺序切成 5 叉树，中间层是 `kind = 'segment'` 的分段修订（无对应节点，哈希仅覆盖其子修订）。按顺序切分保证插入或删除一个子项只影响一条分段路径；分段对 `sdoc_node`、`sdoc_link`、Neo4j 与前端不可见，拼装文档时展开。
-- 文档根节点与 `type`、`widget` 等种类的文档共用同一张表；仅文档根填写的列对内部节点为空。
-- 视图明细也是节点：视图节点（`view`，视角与视图级参数）下挂 `page`（背景、时长、配音引用、转场）、`layer`（名称、锁定、隐藏）、`placement`（组件、frame、样式、出现消失时间、动效、定时动作、组件参数，组合子项挂在父 placement 下）；三维视图的锚点为 `anchor`。分页视图的视图级轨道是直接挂在视图下的 `layer`（背景音乐、全片字幕）；媒体类 placement 的 `props` 另含入点出点、调速、音量、关键帧与效果引用。顺序用 `sort_key`，超过 5 项由哈希树分段。placement 绑定内容单元用 `binds` 关系（起点 placement，终点单元），删除单元时据此级联；自动投影视图没有明细。这样改动一个页内节点只写该行及其路径上的修订，「某单元出现在哪些页」直接查关系索引。
-- 读取某个版本：从 `root_rev_id` 出发，以递归 CTE 沿 `children` 取出全部修订，再由 `DocAssembler` 拼成文档 JSON。拼装结果按 `(docId, versionId)` 缓存（Redis 或对象存储），缓存是派生数据。读取当前版本直接按 `root_id` 范围扫描节点表。
-
-### 关系
+#### 每人状态 sdoc_doc_user
 
 ```sql
-CREATE TABLE sdoc_link (               -- 关系与引用的当前状态；历史在节点修订的 links 中
+CREATE TABLE sdoc_doc_user (
     id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    uid UUID NOT NULL,                       -- UUIDv7，即前端 Relation.id
-    from_node_id BIGINT NOT NULL REFERENCES sdoc_node(id) ON DELETE CASCADE,
-    from_root_id BIGINT NOT NULL,            -- 起点所属文档，分区键与投影单位
-    link_type VARCHAR(16) NOT NULL,          -- contains / refers / derived_from / about / uses / placed_in / binds / relates
-    relates_type VARCHAR(48),                -- relates 时的业务关系类型：讲解、配图、先后、链接、自定义
-    to_node_id BIGINT REFERENCES sdoc_node(id) ON DELETE RESTRICT,
-    to_asset_source VARCHAR(64), to_asset_id VARCHAR(100),   -- uses 时指向素材
-    mode VARCHAR(8),                         -- HARD / SOFT（contains、refers）
-    pinned_version_id BIGINT REFERENCES sdoc_version(id) ON DELETE RESTRICT,
-    view_uid UUID,                           -- 引用指定的视图
-    sort_order INTEGER,
-    props JSONB NOT NULL DEFAULT '{}',       -- placed_in 时为位姿、尺寸、锚点、可见距离、显示时段
-    org_id BIGINT NOT NULL, workspace_id BIGINT,
-    CONSTRAINT ck_sdoc_link_target CHECK (
-        (link_type = 'uses' AND to_asset_id IS NOT NULL AND to_node_id IS NULL)
-        OR (link_type <> 'uses' AND to_node_id IS NOT NULL AND to_asset_id IS NULL))
+    doc_id BIGINT NOT NULL REFERENCES sdoc_doc(id),
+    user_id BIGINT NOT NULL,
+    favorite BOOLEAN NOT NULL DEFAULT FALSE,
+    in_inbox BOOLEAN NOT NULL DEFAULT FALSE,
+    last_opened_time TIMESTAMP(6),            -- 「最近」按它排序
+    CONSTRAINT uk_sdoc_doc_user UNIQUE (doc_id, user_id)
 );
-CREATE INDEX idx_sdoc_link_from ON sdoc_link (from_root_id, link_type);
-CREATE INDEX idx_sdoc_link_to ON sdoc_link (to_node_id, link_type) WHERE to_node_id IS NOT NULL;
-CREATE INDEX idx_sdoc_link_asset ON sdoc_link (to_asset_source, to_asset_id) WHERE to_asset_id IS NOT NULL;
-CREATE UNIQUE INDEX uk_sdoc_link_uid ON sdoc_link (uid);
+CREATE INDEX idx_sdoc_doc_user_recent ON sdoc_doc_user (user_id, last_opened_time DESC);
 ```
 
-被硬链接固定、被分享或视频生成引用的版本，其修订不得清理；判定依据为 `pinned_version_id` 与业务表的版本外键。
+### 版本对象
+
+#### 文档本体与库中状态
+
+一份文档分两部分：**文档本体**是文档自己的事实，随版本保存，任何一个版本单独拿出来就是一份完整文档，可被 Magic 声明式形态（以后的文本 DSL）、JSON、Markdown 完整表达并原样还原；**库中状态**是文档在这个系统里的处境（谁的、谁能看、在不在垃圾箱、当前是哪一版、从哪发布），不属于文档内容，不进版本，也不进 DSL。导出再导入到另一个系统时，本体不变，库中状态由新系统重新赋予。
+
+| 字段 | 归属 | 在哪 |
+|---|---|---|
+| `uid`、`shortCode`、`kind`、`typeName` | 本体：身份，创建后不变 | 版本根对象 `doc`；`sdoc_doc` 同名列是它的索引副本，写入时校验一致 |
+| `title`、`summary`、`icon`、`tags`、`views`、`defaultView`、`contains`、`meta`（`fields`、`purpose`、`spacetime`、来源 `template`、`derivedFrom` 等） | 本体：元数据 | 版本对象 `meta` |
+| 内容层、视图层 | 本体 | 版本对象 `content` / `json`、`layouts` |
+| 关系（含 `derived_from`、`about`、`mentions`） | 本体 | 内容层 `relations`、元数据 |
+| `head_version_id`、版本号与版本链 | 库中状态：历史 | `sdoc_doc`、`sdoc_version` |
+| `org_id`、`workspace_id`、`owner_id`、`visibility` | 库中状态：归属与可见范围 | `sdoc_doc` |
+| `status`、`trashed_time`、软删除 | 库中状态：生命周期 | `sdoc_doc` |
+| `builtin`、`builtin_revision` | 库中状态：发布渠道（Markdown 文件的 `revision` 是文件的元数据，不是文档内容） | `sdoc_doc` |
+| `consumer_key`、`consumer_ref` | 库中状态：使用方 | `sdoc_doc` |
+| 审计列、收藏、收集箱、最近打开 | 库中状态 | `sdoc_doc`、`sdoc_doc_user` |
+
+`sdoc_doc.derived_from_id` 同样是本体中来源关系的索引副本。
+
+对以后自建 DSL 的约束：
+
+- DSL 是文档模型的一种文本表示，与 JSON、Markdown 并列；库里存的是模型（版本对象），不存 DSL 文本。只要 DSL 与模型能无损互转，存储无需任何改动。
+- 互转是规范化的：模型 → DSL 按固定格式输出（如 gofmt），DSL → 模型 → DSL 结果稳定。DSL 中不设自由注释，需要保留的说明写进文档本身（如元数据或内容单元），否则会在往返中丢失。
+- 根对象的 `schemaVersion` 标识模型版本；DSL 文本头声明它对应的模型版本，升级时按版本迁移。
+- 内置文档的 Markdown 是这种表示的第一个实现：文件头为身份与元数据，代码块为内容层与视图层。
+
+#### 对象拆分
+
+一个版本的根对象 `doc` 的子对象依次为 `meta`、`content`、`layouts`（无视图层时省略）：
+
+| 对象 | body | 子对象 |
+|---|---|---|
+| `doc` | `{ schemaVersion, uid, shortCode, kind, typeName }`：文档身份 | `meta`、`content`、`layouts` |
+| `meta` | `title`、`summary`、`icon`、`tags`、`views`、`defaultView`、`contains`、`meta`（含 `fields`、`purpose`、`spacetime`） | 无 |
+| `content`（单元表形态） | 内容层去掉 `units`、`relations` 后的其余键（通常只有 `root`） | 单元对象（按单元树先序；未挂在树上的单元按原顺序排在其后），最后一个为 `relations` |
+| `unit` | 单元 JSON：`id`、`semantic`、`data`、`fields`、`spacetime`、`children`、`slot` | 无 |
+| `json` | 其他形态的内容层整份 JSON（组件、模块、视图、类型、应用等定义） | 无 |
+| `layouts` | `{}` | 每个视图键一个 `view`（按视图键排序） |
+| `view`（分页） | `{ key, data }`，`data` 为去掉 `pages` 的视图数据（`design`、`tracks` 等） | 页对象 |
+| `page` | 一页：背景、时长、转场、图层与节点 | 无 |
+| `view`（其他视图） | `{ key, data }`，`data` 为整份视图数据 | 无 |
+| `segment` | `{}` | 至多 5 个子对象 |
+
+- 5+1 是底层结构：子项超过 5 个时切成 5 叉树，中间层为 `segment` 对象，对接口、投影与前端不可见。当前按位置每 5 个一段：修改一项只影响一条分段路径，但在中间插入或删除一项会使其后的分段全部重写（约 N/5 个小对象）。要让插入、删除也只影响局部，改为按内容决定切分点（Prolly Tree 的做法）；切分算法只影响新版本生成哪些对象，旧版本的对象与根哈希不变，以后更换不需要迁移数据。
+- 改一页只写新的 `page`、它到根路径上的 `segment`、`view`、`layouts`、`doc`，其余对象复用；改一个单元同理。套用模板、克隆、内置文档追加版本时，没变的单元与页直接共用已有对象。
+- 单个对象 body 上限 1 MB，超出拒绝保存；素材一律以引用保存。
+- 读取历史版本：从 `root_hash` 出发，递归 CTE 沿 `children` 取出对象，由 `DocAssembler` 拼成文档 JSON；比较两个版本时哈希相同的子树直接跳过。
+
+5+1 拆分的性能（以 100 页、200 个单元的演示为例，对象约 300 个、分段约 75 个）：
+
+| 操作 | 量级 |
+|---|---|
+| 打开当前版本 | 读 `sdoc_snapshot` 一行，不走哈希树 |
+| 列表、筛选 | 只查投影层小行，与哈希树无关 |
+| 改一页后保存 | 新写约 7 个小对象（页 + log₅100 ≈ 3 层分段 + 视图、视图层、文档根），几 KB；整份快照每次几百 KB |
+| 计算哈希 | 约 300 个对象规范化 + SHA-256，几百 KB 数据，毫秒到十几毫秒；改为按指令批保存后只算改动对象 |
+| 判断对象是否已存在 | 一次按主键的 `= ANY` 查询，毫秒级 |
+| 读历史版本 | 递归 CTE 取约 375 行并拼装，几十毫秒；历史读取少，可按版本缓存 |
+
+5 叉只增加树的深度（1 万个子项也只有 6 层），分段对象只是至多 5 个哈希的小行，数量约为子项数的四分之一。拆分的成本集中在保存时计算哈希与读历史版本，都不在打开与浏览的热路径上。
+
+### 投影层
+
+全部可从真理层重建。同步投影在保存版本的同一事务内写（保存后立即可查）；异步投影经 outbox。`sdoc_projection_state` 记录每份文档各投影器处理到的版本与投影逻辑版本，投影逻辑升级时按文档重建。
+
+| 投影 | 方式 | 用途 |
+|---|---|---|
+| `sdoc_snapshot` | 同步 | 当前版本整份文档 |
+| `sdoc_node` | 同步 | 文档与单元的当前状态：列表、按类型与语义查询、全文检索、时空 |
+| `sdoc_field_index` | 同步 | 声明可检索字段的范围、排序、引用查询 |
+| `sdoc_link` | 同步 | 当前关系；Neo4j 投影的来源 |
+| Neo4j 关系图 | 异步 | 见 [Neo4j 图模型](#neo4j-图模型) |
+| 向量 | 异步，后续 | 语义检索，沿用知识库向量管道 |
+
+#### 当前快照 sdoc_snapshot
+
+```sql
+CREATE TABLE sdoc_snapshot (
+    doc_id BIGINT PRIMARY KEY REFERENCES sdoc_doc(id) ON DELETE CASCADE,
+    version_id BIGINT NOT NULL REFERENCES sdoc_version(id),
+    doc JSONB NOT NULL                        -- 拼装好的整份文档：元数据、内容层、视图层
+);
+```
+
+#### 节点 sdoc_node
+
+文档根与单元各一行（`unit_key` 为空串表示文档本身）。「存储上一切都是节点」在这里落地：节点是查询的统一对象，文档与单元用同一套列、同一条查询路径。视图、页、图层不进节点表，「某单元出现在哪些页」由关系 `binds` 回答。
+
+```sql
+CREATE TABLE sdoc_node (
+    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    doc_id BIGINT NOT NULL REFERENCES sdoc_doc(id) ON DELETE CASCADE,
+    unit_key VARCHAR(64) NOT NULL DEFAULT '', -- 单元 ID；文档本身为空串
+    version_id BIGINT NOT NULL,
+    kind VARCHAR(16) NOT NULL,                -- 文档行为文档种类；单元行为 unit
+    type_id BIGINT,                           -- 文档行：业务类型
+    semantic VARCHAR(48),                     -- 单元行：语义类型
+    def_key VARCHAR(128),                     -- 定义文档的键：组件键、模块键、视图种类键、应用键、插件键
+    parent_key VARCHAR(64),
+    sort_key VARCHAR(64),                     -- 单元在单元树先序中的位置
+    depth SMALLINT NOT NULL DEFAULT 0,
+    title VARCHAR(500), summary VARCHAR(2000), icon VARCHAR(64),
+    tags VARCHAR(64)[] NOT NULL DEFAULT '{}',
+    text TEXT,                                -- 纯文本，含文本类字段值
+    tsv TSVECTOR,                             -- 全文检索；中文分词沿用知识库方案（developer 核实）
+    fields JSONB NOT NULL DEFAULT '{}',       -- 全部字段值（小），GIN 做精确匹配
+    valid_time TSTZRANGE,                     -- 内在时空：世界时间
+    geo_lat DOUBLE PRECISION, geo_lon DOUBLE PRECISION, geo_alt DOUBLE PRECISION,
+    visibility VARCHAR(16) NOT NULL, status VARCHAR(16) NOT NULL, builtin BOOLEAN NOT NULL, -- 冗余自 sdoc_doc
+    org_id BIGINT, workspace_id BIGINT, owner_id BIGINT,
+    update_time TIMESTAMP(6) NOT NULL,        -- 版本时间
+    CONSTRAINT uk_sdoc_node UNIQUE (doc_id, unit_key)
+);
+CREATE INDEX idx_sdoc_node_owner ON sdoc_node (owner_id, status, update_time DESC) WHERE unit_key = '';
+CREATE INDEX idx_sdoc_node_workspace ON sdoc_node (workspace_id, kind, update_time DESC) WHERE unit_key = '';
+CREATE INDEX idx_sdoc_node_type ON sdoc_node (type_id, update_time DESC) WHERE unit_key = '';
+CREATE UNIQUE INDEX uk_sdoc_node_def ON sdoc_node (type_id, def_key) WHERE def_key IS NOT NULL AND status = 'ACTIVE';
+CREATE INDEX idx_sdoc_node_semantic ON sdoc_node (semantic) WHERE unit_key <> '';
+CREATE INDEX idx_sdoc_node_tags ON sdoc_node USING GIN (tags);
+CREATE INDEX idx_sdoc_node_fields ON sdoc_node USING GIN (fields jsonb_path_ops);
+CREATE INDEX idx_sdoc_node_tsv ON sdoc_node USING GIN (tsv);
+CREATE INDEX idx_sdoc_node_valid_time ON sdoc_node USING GIST (valid_time) WHERE valid_time IS NOT NULL;
+CREATE INDEX idx_sdoc_node_geo ON sdoc_node (geo_lat, geo_lon) WHERE geo_lat IS NOT NULL;
+```
+
+#### 关系 sdoc_link
+
+当前版本的关系，保存时按文档重算；历史关系在版本对象里。
+
+```sql
+CREATE TABLE sdoc_link (
+    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    uid UUID NOT NULL,                        -- 前端 Relation.id；从内容中抽取的关系（contains、uses 等）由引擎按内容派生稳定 uid
+    doc_id BIGINT NOT NULL REFERENCES sdoc_doc(id) ON DELETE CASCADE, -- 关系所在文档
+    link_type VARCHAR(32) NOT NULL,           -- 见下表，开放注册
+    relates_type VARCHAR(48),                 -- relates 时的业务关系类型：讲解、配图、先后、链接、自定义
+    from_unit VARCHAR(64) NOT NULL DEFAULT '',
+    to_doc_uid UUID,                          -- 终点为文档（或文档中的单元）
+    to_unit VARCHAR(64),
+    target_source VARCHAR(32), target_id VARCHAR(255), -- 终点为外部对象：素材 sys.file 等、知识库实体 kb.entity、组件键 sdoc.widget
+    sort_key VARCHAR(64),
+    mode VARCHAR(8),                          -- HARD / SOFT（contains、refers）
+    pinned_version_no INTEGER,
+    view_key VARCHAR(48),                     -- 引用指定的视图
+    props JSONB NOT NULL DEFAULT '{}',        -- 文字锚点、放置的位姿与锚点、置信度与来源等
+    workspace_id BIGINT,
+    CONSTRAINT uk_sdoc_link UNIQUE (doc_id, uid)
+);
+CREATE INDEX idx_sdoc_link_doc ON sdoc_link (doc_id, link_type, sort_key);
+CREATE INDEX idx_sdoc_link_to_doc ON sdoc_link (to_doc_uid, link_type) WHERE to_doc_uid IS NOT NULL;
+CREATE INDEX idx_sdoc_link_target ON sdoc_link (target_source, target_id) WHERE target_id IS NOT NULL;
+```
+
+| `link_type` | 起点 → 终点 | 来源 |
+|---|---|---|
+| `contains` | 文档 → 子文档 | 元数据 `contains`（有序，`sort_key`） |
+| `refers` | 单元 → 文档或单元 | `doc-ref` 单元、视口节点的引用 |
+| `derived_from` | 文档或单元 → 来源 | 克隆、套用模板、知识抽取 |
+| `about` | 单元或文档 → 知识点 | 内容关系：这部分内容的主题是该知识点 |
+| `mentions` | 单元（可带文字锚点）→ 知识点或知识库实体 | 内容关系：提到了该概念，但不一定以它为主题 |
+| `binds_entity` | 知识点 → 知识库实体 | 知识点元数据 |
+| `relates` | 单元 ↔ 单元、文档 ↔ 文档 | 内容关系，业务类型见 `relates_type` |
+| `uses` | 单元或视图 → 素材 | 单元 `data`、视图背景与节点中的 `AssetRef` |
+| `uses_widget` | 文档 → 组件键 | 视图层用到的组件，供影响分析 |
+| `placed_in` | 空间 → 文档或单元 | 空间文档内容中的放置关系，位姿在 `props` |
+| `binds` | 视图中的页内节点 → 单元 | 分页视图节点的 `bind`、三维锚点的 `unit`；属于呈现层，不投影到 Neo4j |
+
+#### 投影进度与 outbox
+
+```sql
+CREATE TABLE sdoc_projection_state (
+    doc_id BIGINT NOT NULL REFERENCES sdoc_doc(id) ON DELETE CASCADE,
+    projector VARCHAR(32) NOT NULL,           -- snapshot / node / field / link / graph / vector
+    projector_version INTEGER NOT NULL,       -- 投影逻辑的版本；低于当前值的文档需重建
+    version_id BIGINT NOT NULL,
+    update_time TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (doc_id, projector)
+);
+
+CREATE TABLE sdoc_outbox (                    -- 异步投影（Neo4j、向量）
+    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    doc_id BIGINT NOT NULL,
+    version_id BIGINT,                        -- 删除文档时为空
+    projector VARCHAR(32) NOT NULL,
+    event_type VARCHAR(16) NOT NULL,          -- UPSERT / DELETE / REBUILD
+    status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error VARCHAR(1000),
+    create_time TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    processed_time TIMESTAMP(6)
+);
+CREATE INDEX idx_sdoc_outbox_pending ON sdoc_outbox (projector, status, id) WHERE status = 'PENDING';
+```
 
 ### 动态字段
 
-字段定义存在类型文档（`kind=type`）的 `props.fields`，字段值存在实例节点的 `props.fields`，需要检索的字段另写一份到字段索引表。读取用 `props`，查询用索引。
+字段定义存在类型文档内容的 `fields`，字段值存在文档元数据的 `meta.fields` 与单元的 `fields`（与 `data` 并列）；声明 `indexed` 的字段另写一份到字段索引表。读取用版本内容，查询用投影。标准属性（标签、内在时空）有固定位置，不放进 `fields`。
 
 类型定义示例：
 
@@ -336,27 +666,23 @@ CREATE UNIQUE INDEX uk_sdoc_link_uid ON sdoc_link (uid);
 }
 ```
 
-- 类型可声明 `baseKind`（实例所属种类，保存时校验实例 `kind` 与之一致）与 `extends`（父类型）；`DocTypeRegistry` 展开继承链并缓存，字段、校验、索引按展开后的定义处理；继承无环、深度 ≤ 5；查询某类型的实例时包含其全部子类型。
-- 字段 `id` 是稳定键，数据按它存；`label` 只用于显示。
-- 基础数据类型固定为 text、number、time、bool、ref、richtext、list、file；业务类型可以无限多。
+- 内容结构与字段是两回事：类型的 `contentSchema` 回答「内容层长什么样」，用于保存时校验结构；`fields` 回答「这份文档或单元是什么、关于什么」，用于筛选、排序、分组、聚合与继承。字段定义同样以 zod 为源头（`.meta()` 标注 `id`、`indexed`）。
+- 类型可声明 `baseKind`（实例所属种类，保存时校验实例 `kind` 与之一致）与 `extends`（父类型）；`DocTypeRegistry` 展开继承链并缓存；继承无环、深度 ≤ 5；查询某类型的实例时包含其全部子类型。
+- 字段 `id` 是稳定键，数据按它存；`label` 只用于显示。基础数据类型固定为 text、number、time、bool、ref、richtext、list、file。
 - 保存前按类型定义校验必填、数据类型、取值范围、引用目标种类；校验规则从字段定义生成，前后端同源。
 - 文本类字段值并入节点 `text`，参与全文检索；语义检索沿用知识库向量管道。
 
 ```sql
-CREATE TABLE sdoc_field_index (        -- 派生，可从 props 重建；与保存同事务同步写入
-    node_id      BIGINT      NOT NULL REFERENCES sdoc_node(id) ON DELETE CASCADE,
-    root_id      BIGINT      NOT NULL,       -- 分区键
-    type_id      BIGINT      NOT NULL REFERENCES sdoc_node(id),
-    field_id     VARCHAR(32) NOT NULL,
-    seq          SMALLINT    NOT NULL DEFAULT 0,   -- 多值字段的序号
-    v_text       TEXT,
-    v_num        NUMERIC,
-    v_time       TIMESTAMPTZ,
-    v_bool       BOOLEAN,
-    v_ref        BIGINT      REFERENCES sdoc_node(id),
-    org_id       BIGINT      NOT NULL,       -- 冗余，供数据隔离过滤
-    workspace_id BIGINT,
-    PRIMARY KEY (node_id, field_id, seq)
+CREATE TABLE sdoc_field_index (
+    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    node_id BIGINT NOT NULL REFERENCES sdoc_node(id) ON DELETE CASCADE,
+    type_id BIGINT NOT NULL,                  -- 字段所属类型（展开继承后）
+    field_id VARCHAR(32) NOT NULL,
+    seq SMALLINT NOT NULL DEFAULT 0,          -- 多值字段的序号
+    v_text TEXT, v_num NUMERIC, v_time TIMESTAMPTZ, v_bool BOOLEAN,
+    v_ref UUID,                               -- 引用字段指向的文档 uid
+    workspace_id BIGINT,                      -- 冗余，供隔离过滤
+    CONSTRAINT uk_sdoc_field_index UNIQUE (node_id, field_id, seq)
 );
 CREATE INDEX idx_sdoc_fi_text ON sdoc_field_index (type_id, field_id, v_text) WHERE v_text IS NOT NULL;
 CREATE INDEX idx_sdoc_fi_num  ON sdoc_field_index (type_id, field_id, v_num)  WHERE v_num  IS NOT NULL;
@@ -365,17 +691,15 @@ CREATE INDEX idx_sdoc_fi_bool ON sdoc_field_index (type_id, field_id, v_bool) WH
 CREATE INDEX idx_sdoc_fi_ref  ON sdoc_field_index (v_ref, field_id)           WHERE v_ref  IS NOT NULL;
 ```
 
-一行只填一个值列，由字段数据类型决定；未声明 `indexed` 的字段（如富文本、列表）不写索引。
-
-查询由视图的筛选、排序、分组定义经 `DocFieldQueryBuilder` 生成：字段只能取自类型定义，值一律参数绑定，每个条件是一次对字段索引的自连接。例如「学科为物理、难度不低于 3、按截止时间排序」：
+一行只填一个值列，由字段数据类型决定；未声明 `indexed` 的字段不写索引。查询由视图的筛选、排序、分组定义经 `DocFieldQueryBuilder` 生成：字段只能取自类型定义，值一律参数绑定，每个条件是一次对字段索引的自连接。例如「学科为物理、难度不低于 3、按截止时间排序」：
 
 ```sql
-SELECT n.id, n.title, due.v_time
+SELECT n.doc_id, n.unit_key, n.title, due.v_time
 FROM sdoc_node n
 JOIN sdoc_field_index s ON s.node_id = n.id AND s.type_id = :type AND s.field_id = 'f_subject' AND s.v_text = :subject
 JOIN sdoc_field_index d ON d.node_id = n.id AND d.type_id = :type AND d.field_id = 'f_diff' AND d.v_num >= :minDiff
 LEFT JOIN sdoc_field_index due ON due.node_id = n.id AND due.field_id = 'f_due'
-WHERE n.type_id = :type AND n.workspace_id = :ws AND n.deleted = FALSE
+WHERE n.type_id = :type AND n.workspace_id = :ws AND n.status = 'ACTIVE'
 ORDER BY due.v_time
 LIMIT 50;
 ```
@@ -384,18 +708,30 @@ LIMIT 50;
 |---|---|
 | 新增字段 | 修改类型文档（产生新版本），不执行 DDL；已有实例视为空值 |
 | 改显示名 | 只改 `label`，数据不动 |
-| 开启索引 | 后台任务从 `props` 回填索引行 |
+| 开启索引 | 后台任务按投影重建回填索引行 |
 | 关闭索引 | 删除该字段的索引行 |
 | 改数据类型 | 不原地修改：新建字段 `id`，以指令批转换旧值，完成后旧字段标记废弃 |
-| 删除字段 | 先标记废弃并删除索引行，`props` 中的旧值由清理任务移除 |
+| 删除字段 | 先标记废弃并删除索引行，旧值随后续版本移除 |
 
-类型定义由 `DocTypeRegistry` 在服务端缓存，类型文档保存后失效。单一类型实例达千万级且筛选频繁时，按实测为其建从字段索引派生的宽表或物化视图，不改变表数量固定的主结构。
+#### JSONB 查询性能
+
+JSONB 适合「整份存、整份取、按键精确匹配」，不作为跨大量文档筛选排序的主路径：
+
+| 查询 | JSONB 的表现 | 原因 |
+|---|---|---|
+| 按主键取整份 | 好 | 一次读取，大值经 TOAST 压缩，读取时解压一次 |
+| 精确匹配、包含（`@>`、`@?`） | 好 | GIN（`jsonb_path_ops`）支持，百万行毫秒级 |
+| 范围、排序 | 差 | GIN 不支持；无索引时逐行解压解析、整表扫描，百万行到秒级，对象越大越慢 |
+| 多条件组合 | 不稳定 | PG 不为 JSONB 内的键收集统计信息，选择率按固定估计值 |
+| 按字段建表达式索引 | 与普通列一样快 | 每个字段、每个类型都要执行 DDL，违背「新增类型不执行 DDL」 |
+
+因此大对象（版本对象、快照）只按主键读写；筛选、排序放在投影层的小行上：节点的类型化公共列 + 小的 `fields`（GIN 精确匹配），字段索引按数据类型分列（B-tree 范围与排序，统计信息准确）。单一类型实例达千万级且筛选频繁时，再从字段索引派生该类型的宽表或物化视图，属于投影层内部调整。
 
 ### 时空
 
-概念见 [领域模型 · 时空](domain-model.md#时空)。两类时空都随版本保存，查询用派生列或 Neo4j，读取用 `props`。
+概念见 [领域模型 · 时空](domain-model.md#时空)。两类时空都随版本保存，查询用投影或 Neo4j。
 
-内在时空是所有种类通用的内置标准属性，存节点 `props.spacetime`，不走类型定义的动态字段：
+内在时空是所有种类通用的标准属性，文档存 `meta.spacetime`，单元存 `spacetime`，不走类型字段：
 
 ```json
 {
@@ -406,10 +742,10 @@ LIMIT 50;
 }
 ```
 
-- `precision` 支持 year、month、day、minute 及「约」（`approx: true`），派生列按精度展开为区间。
-- 保存时由 `DocFieldIndexer` 一并写入 `sdoc_node` 的派生列：`valid_time` 支持「某时段内」查询，经纬度列支持矩形范围筛选。需要 PG 侧距离与多边形查询时再引入 PostGIS（当前迁移中未使用）；距离与「附近」查询先走 Neo4j。
+- `precision` 支持 year、month、day、minute 及「约」（`approx: true`），投影时按精度展开为区间。
+- 节点投影写入 `valid_time`（「某时段内」查询）与经纬度列（矩形范围筛选）。需要 PG 侧距离与多边形查询时再引入 PostGIS；距离与「附近」查询先走 Neo4j。
 
-放置存为 `sdoc_link` 中 `link_type = 'placed_in'` 的关系，起点是空间文档，终点是被放置的文档或单元，历史随空间文档的节点修订保存：
+放置是 `link_type = 'placed_in'` 的关系，起点是空间文档，终点是被放置的文档或单元，随空间文档做版本：
 
 ```json
 {
@@ -422,16 +758,53 @@ LIMIT 50;
 }
 ```
 
-- 坐标系由空间文档的 `props.space` 定义（`canvas2d`、`cartesian3d`〔单位、原点、朝向〕或 `geo`）；`rotation` 为四元数。
-- 锚点 `anchor.kind` 取 `space`（空间坐标）、`geo`（经纬度）、`plane`、`image`（图像标记）、`device`；现实世界锚用于 AR，持久化的是锚的标识与参数，会话内的运行时锚不入库。
-- 空间类视图（`space3d`、`ar`、`xr-scene`）的视图节点 `props` 只存相机、环境、样式等呈现参数，摆放一律读取放置关系。
-- 空间文档可按版本导出为 glTF 或 OpenUSD 场景，供外部元宇宙平台渲染，与视频生成同属「按版本渲染、结果不回写」，接口另行设计。
+- 坐标系由空间文档内容中的 `space` 定义（`canvas2d`、`cartesian3d`〔单位、原点、朝向〕或 `geo`）；`rotation` 为四元数。
+- 锚点 `anchor.kind` 取 `space`、`geo`、`plane`、`image`、`device`；现实世界锚用于 AR，持久化的是锚的标识与参数，会话内的运行时锚不入库。
+- 空间类视图（`space3d`、`ar`、`xr-scene`）的视图数据只存相机、环境、样式等呈现参数，摆放一律读取放置关系。
+- 空间文档可按版本导出为 glTF 或 OpenUSD 场景，与视频生成同属「按版本渲染、结果不回写」，接口另行设计。
+
+### 知识点与知识关联
+
+两种「知识」分开存：
+
+| | 知识点文档 | 知识库实体与事实 |
+|---|---|---|
+| 是什么 | 用户或助理整理出的可复用认识（`kind = knowledge`），如「四冲程」「导数的定义」 | 知识库从资料中抽取的实体、关系与事实（NexusKB） |
+| 维护 | 用户编辑，助理以提案修改，有版本 | 抽取管道自动生成，带置信度与来源 |
+| 真理源 | PG：与其他文档一样存 `sdoc_doc` + 版本，投影进 `sdoc_node` 与 Neo4j | PG：知识库自己的表，投影进 Neo4j |
+| 关联 | 知识点经 `binds_entity` 绑定一个知识库实体 | 不反向写文档 |
+
+- 知识点存 PG，不只存 Neo4j：它是用户内容，需要版本、鉴权、备份与修改记录。
+- 知识点之间的关系（先后、包含、对立）写在起点知识点的内容关系里，随其版本保存；知识地图文档包含（`contains`）一组知识点，视图层只存它们在概念图中的摆放。
+- 个人掌握程度是每人数据，由学习类业务模块存，不进知识点版本。
+
+文档内容与知识的关联是内容层的独立关系，不在文字里加标记，两种关系类型按 schema.org 的区分（[`about`](https://schema.org/about)：内容的主题；[`mentions`](https://meta.schema.org/mentions)：内容提到了某个概念，但不一定以它为主题）：
+
+| 关系 | 何时用 | 终点 |
+|---|---|---|
+| `about` | 这一页、这一段整体在讲某个知识点 | 知识点文档 |
+| `mentions` | 文中某个词或短语指向一个概念，点开看相关知识 | 知识点文档，或直接指向知识库实体（`target_source = kb.entity`），不必先建知识点 |
+
+```json
+{
+  "id": "0193f…a01",
+  "type": "mentions",
+  "from": { "unit": "p3-text", "anchor": { "start": 12, "end": 18, "exact": "四冲程循环", "prefix": "内燃机的", "suffix": "包括进气" } },
+  "to": { "entity": { "source": "kb.entity", "id": "实体稳定键" } },
+  "props": { "source": "assistant", "confidence": 0.86 }
+}
+```
+
+- 文字锚点按 W3C Web Annotation 的做法同时记位置（`start`、`end`）与引文（`exact`、`prefix`、`suffix`），即 TextPositionSelector 与 TextQuoteSelector 组合；Hypothesis 以同样的组合做容错定位（[Fuzzy Anchoring](https://web.hypothes.is/blog/fuzzy-anchoring/)）。编辑器经指令改文字时同步平移锚点；协同编辑接入后锚点改用 Yjs 相对位置；仍定位失败时先按引文模糊匹配，再失败标记为失效锚点并提示。
+- 不在文字里加标记：文字会被配音、字幕、全文检索、导出与助理读取，嵌入标记就得处处剥离；同一段文字可能提到多个概念、多人各自标注，标记会互相嵌套；独立关系才能单独增删、带置信度与来源、做反向查询。
+- 产生方式：命令行与正文中用 Magic 的 `[[ ]]` 选中文字即生成一条关系（不改文字）；助理抽取知识时以提案批量提出（`relation.add`）；知识库实体识别给出候选，由用户或助理确认。
+- 前端展示：画板取本文档的 `about`、`mentions` 关系，整单元关联在单元角上显示知识点徽标，文字锚点高亮，点击或悬停弹出知识卡片：知识点摘要（PG）；前置与后续知识点、讲这些知识点的其他文档、知识库实体的相关事实（图查询，Neo4j 返回 uid，PG 取内容并鉴权）。知识地图、概念图、十二面体导航、学习路径读同一张图。
 
 ### 规模
 
-- 读取版本一律带 `(docId, versionId)`。到量后节点、修订、字段索引、关系表按所属文档根 ID 哈希分区，与类型数量无关；更大规模时以文档根或租户为分片键横向扩展。
-- JSONB 列使用 lz4 压缩；超过保留期且未被固定引用的历史修订可归档到对象存储，修订行保留指针。
-- 版本保留策略按种类配置（`aaf.sdoc.retention.{kind}`：全部 / 仅最新 / 里程碑），标注与知识点默认仅最新。
+- 读取版本一律带 `(docId, versionNo)`。到量后投影表按 `doc_id` 哈希分区，对象表按哈希前缀分区，与类型数量无关；更大规模时以租户为分片键横向扩展。
+- JSONB 列使用 lz4 压缩；超过保留期且未被固定引用的历史版本对象可归档到对象存储。
+- 版本保留策略按种类配置（`aaf.sdoc.retention.{kind}`：全部 / 仅最新 / 里程碑），标注与知识点默认仅最新；未被保留版本引用的对象由回收任务清理。
 
 ### 提案与业务表
 
@@ -440,7 +813,7 @@ CREATE TABLE sdoc_proposal (
     id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     uid UUID NOT NULL UNIQUE,                -- 对外标识
     version INTEGER NOT NULL DEFAULT 0,
-    doc_id BIGINT NOT NULL REFERENCES sdoc_node(id) ON DELETE RESTRICT,
+    doc_id BIGINT NOT NULL REFERENCES sdoc_doc(id) ON DELETE RESTRICT,
     base_version_id BIGINT REFERENCES sdoc_version(id) ON DELETE RESTRICT,
     command_batch JSONB NOT NULL,
     intent JSONB NOT NULL,                   -- { scene, purpose, template, views, widgets }
@@ -459,7 +832,7 @@ CREATE TABLE sdoc_export (                   -- 视频生成任务
     id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     uid UUID NOT NULL UNIQUE,                -- 对外标识
     version INTEGER NOT NULL DEFAULT 0,
-    doc_id BIGINT NOT NULL REFERENCES sdoc_node(id) ON DELETE RESTRICT,
+    doc_id BIGINT NOT NULL REFERENCES sdoc_doc(id) ON DELETE RESTRICT,
     version_id BIGINT NOT NULL REFERENCES sdoc_version(id) ON DELETE RESTRICT,
     view_uid UUID NOT NULL,                  -- 实际渲染的 paged 视图
     export_format VARCHAR(8) NOT NULL,       -- MP4
@@ -483,7 +856,7 @@ CREATE INDEX idx_sdoc_export_reuse ON sdoc_export (version_id, view_uid, options
 CREATE TABLE sdoc_share (                    -- 分享链接（sdoc.user 文档）
     id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     version INTEGER NOT NULL DEFAULT 0,
-    doc_id BIGINT NOT NULL REFERENCES sdoc_node(id) ON DELETE RESTRICT,
+    doc_id BIGINT NOT NULL REFERENCES sdoc_doc(id) ON DELETE RESTRICT,
     slug VARCHAR(16) NOT NULL,               -- 12 位 base62，首次分享生成后不变
     version_id BIGINT NOT NULL REFERENCES sdoc_version(id) ON DELETE RESTRICT,
     view_uid UUID,                           -- 打开时的视图，空为默认
@@ -501,7 +874,7 @@ CREATE TABLE sdoc_import (                   -- 课件导入任务（S4）
     version INTEGER NOT NULL DEFAULT 0,
     source_file_id BIGINT NOT NULL,          -- 原文件
     source_format VARCHAR(8) NOT NULL,       -- PDF / PPTX / PPT
-    target_doc_id BIGINT REFERENCES sdoc_node(id) ON DELETE RESTRICT,  -- 生成的课程文档
+    target_doc_id BIGINT REFERENCES sdoc_doc(id) ON DELETE RESTRICT,  -- 生成的课程文档
     status VARCHAR(16) NOT NULL,             -- PENDING / RUNNING / SUCCEEDED / FAILED
     progress INTEGER NOT NULL DEFAULT 0,
     page_count INTEGER,
@@ -516,91 +889,97 @@ CREATE TABLE sdoc_import (                   -- 课件导入任务（S4）
 
 ### Neo4j 图模型
 
-只投影当前版本；PostgreSQL 中的字段索引、修订、版本、文档内部父子树与顺序都不进图。
+只投影当前版本，来源是 `sdoc_link` 与 `sdoc_node`；版本对象、字段索引、文档内部的单元树与顺序都不进图。
 
-- 标签：`:Node` 加种类标签 `:Document`、`:Template`、`:Space`、`:Knowledge`、`:Annotation`、`:Widget`、`:Plugin`、`:Type`、`:Unit`；外部素材为 `:Asset`。业务类型用属性 `typeUid`，不做标签。
-- 只投影参与了关系的单元（被引用、关联知识点、与其他单元有业务关系、使用素材）；普通段落不进图。
-- 节点属性：`uid`、`shortCode`（仅文档）、`kind`、`typeUid`、`docUid`（所属文档；文档节点为自身）、`title`、`semantic`、`orgId`、`workspaceId`、`visibility`、`projectedVersionNo`（仅文档）、`validFrom` / `validTo`（世界时间）、`location`（WGS84 `point`）、声明为需索引的业务标量 `f_*`（不建索引，供遍历后就地过滤）。
-- 有内在时空或被放置的单元也投影，便于时空查询。
+- 标签：`:SdocNode` 加种类标签 `:Document`、`:Template`、`:Space`、`:Knowledge`、`:Annotation`、`:Widget`、`:Plugin`、`:Type`、`:Unit`；外部对象为 `:Asset`（素材）、`:WidgetKey`（组件键）；知识库实体沿用知识库投影的节点。业务类型用属性 `typeUid`，不做标签。社区版只有一个用户库，智能文档与知识库共用，主标签带 `Sdoc` 前缀避免与其他模块的节点混淆，查询一律以 `:SdocNode` 起步。
+- 开发环境 `aaf.flyway.clean-on-start=true` 清库重建 PostgreSQL 时，一并删除全部 `:SdocNode` 节点：重建后版本号从 1 重新开始，旧节点上的 `projectedVersionNo` 会大于新版本号，投影按幂等规则跳过而不再更新；删除后由 outbox 重新投影。
+- 只投影参与了关系的单元（被引用、关于或提及知识、与其他单元有业务关系、使用素材、有内在时空或被放置）；普通段落不进图。
+- 节点属性：`uid`（单元为 `docUid#unitKey`）、`shortCode`（仅文档）、`kind`、`typeUid`、`docUid`、`title`、`semantic`、`workspaceId`、`visibility`、`projectedVersionNo`（仅文档）、`validFrom` / `validTo`、`location`（WGS84 `point`）。
 
 | 边 | 起点 → 终点 | 属性 |
 |---|---|---|
 | `CONTAINS` | 文档 → 子文档 | `mode`、`pinnedVersion`、`order` |
-| `REFERS` | 单元 → 文档或单元 | `mode`、`pinnedVersion`、`viewId` |
+| `REFERS` | 单元 → 文档或单元 | `mode`、`pinnedVersion`、`viewKey` |
 | `DERIVED_FROM` | 节点 → 来源节点 | 来源版本号 |
-| `ABOUT` | 单元或文档 → 知识点 | `source`（内容中写明 / 助理发现） |
-| `USES` | 单元 → 素材 | — |
-| `PLACED_IN` | 空间 → 文档或单元 | `position`、`rotation`、`scale`、`anchorKind`、`visibleWithin`、`lod` |
+| `ABOUT` | 单元或文档 → 知识点 | `source`、`confidence` |
+| `MENTIONS` | 单元 → 知识点或知识库实体 | `exact`、`source`、`confidence` |
+| `BINDS_ENTITY` | 知识点 → 知识库实体 | — |
 | `RELATES` | 单元 ↔ 单元、文档 ↔ 文档 | `type`（讲解、配图、先后、链接、自定义） |
+| `USES` | 单元 → 素材 | — |
+| `USES_WIDGET` | 文档 → 组件键 | — |
+| `PLACED_IN` | 空间 → 文档或单元 | `position`、`rotation`、`scale`、`anchorKind`、`visibleWithin`、`lod` |
 
 ```cypher
-CREATE CONSTRAINT node_uid IF NOT EXISTS FOR (n:Node) REQUIRE n.uid IS UNIQUE;
-CREATE INDEX node_doc  IF NOT EXISTS FOR (n:Node) ON (n.docUid);
-CREATE INDEX node_type IF NOT EXISTS FOR (n:Node) ON (n.typeUid);
-CREATE INDEX node_ws   IF NOT EXISTS FOR (n:Node) ON (n.workspaceId);
+CREATE CONSTRAINT sdoc_node_uid IF NOT EXISTS FOR (n:SdocNode) REQUIRE n.uid IS UNIQUE;
+CREATE INDEX sdoc_node_doc  IF NOT EXISTS FOR (n:SdocNode) ON (n.docUid);
+CREATE INDEX sdoc_node_type IF NOT EXISTS FOR (n:SdocNode) ON (n.typeUid);
+CREATE INDEX sdoc_node_ws   IF NOT EXISTS FOR (n:SdocNode) ON (n.workspaceId);
 CREATE CONSTRAINT asset_key IF NOT EXISTS FOR (a:Asset) REQUIRE (a.source, a.id) IS UNIQUE;
-CREATE POINT INDEX node_location IF NOT EXISTS FOR (n:Node) ON (n.location);
+CREATE POINT INDEX sdoc_node_location IF NOT EXISTS FOR (n:SdocNode) ON (n.location);
 
 // 组合树
 MATCH p = (:Document {uid: $docUid})-[:CONTAINS*1..5]->(:Document) RETURN p;
 
-// 保存前判环：新增的子文档能否沿包含回到自己
-MATCH (child:Document {uid: $childUid}), (self:Document {uid: $docUid})
-RETURN exists((child)-[:CONTAINS*1..5]->(self)) AS cycle;
-
-// 反向链接
-MATCH (src:Node)-[:REFERS|CONTAINS]->(:Node {uid: $uid}) RETURN DISTINCT src.docUid;
+// 影响分析：直接或间接用到某组件的文档（含经模板派生的）
+MATCH (:WidgetKey {key: $widgetKey})<-[:USES_WIDGET]-(d:SdocNode)
+OPTIONAL MATCH (d)<-[:DERIVED_FROM*1..5]-(derived:SdocNode)
+RETURN DISTINCT coalesce(derived.uid, d.uid);
 
 // 文档及其子文档涉及的知识点
 MATCH (:Document {uid: $docUid})-[:CONTAINS*0..5]->(d:Document)
-MATCH (u:Node {docUid: d.uid})-[:ABOUT]->(k:Knowledge)
+MATCH (u:SdocNode {docUid: d.uid})-[:ABOUT|MENTIONS]->(k:Knowledge)
 RETURN k.uid, k.title, count(*) AS weight ORDER BY weight DESC;
 
+// 讲某知识点前置知识的其他文档
+MATCH (:Knowledge {uid: $kUid})<-[:RELATES {type: '先后'}]-(pre:Knowledge)<-[:ABOUT]-(u:SdocNode)
+RETURN DISTINCT u.docUid, pre.title;
+
 // 素材被哪些文档使用
-MATCH (u:Node)-[:USES]->(:Asset {source: $source, id: $assetId}) RETURN DISTINCT u.docUid;
+MATCH (u:SdocNode)-[:USES]->(:Asset {source: $source, id: $assetId}) RETURN DISTINCT u.docUid;
 
 // 某空间里放置了什么
-MATCH (:Space {uid: $spaceUid})-[p:PLACED_IN]->(n:Node) RETURN n.uid, n.title, p.position, p.lod;
+MATCH (:Space {uid: $spaceUid})-[p:PLACED_IN]->(n:SdocNode) RETURN n.uid, n.title, p.position, p.lod;
 
 // 附近发生过的事件（半径米），按世界时间排序
-MATCH (n:Node) WHERE point.distance(n.location, point({latitude: $lat, longitude: $lon})) < $radius
+MATCH (n:SdocNode) WHERE point.distance(n.location, point({latitude: $lat, longitude: $lon})) < $radius
 RETURN n.uid, n.title, n.validFrom ORDER BY n.validFrom;
 ```
 
-投影（`DocGraphProjector`，保存事务提交后执行，以文档为单位整体替换，一个 Neo4j 事务）：`MERGE` 文档节点并更新属性 → 删除本文档发出的边与不再参与关系的本文档单元 → `UNWIND` 写入当前版本的节点与边 → 写 `projectedVersionNo`；已不小于本次版本号则整体跳过（幂等）。全量重建时对每份文档按 PostgreSQL 当前版本执行同一流程。
+投影（`DocGraphProjector`，消费 `sdoc_outbox`，以文档为单位整体替换，一个 Neo4j 事务）：`MERGE` 文档节点并更新属性 → 删除本文档发出的边与不再参与关系的本文档单元 → `UNWIND` 写入当前版本的节点与边 → 写 `projectedVersionNo` 与 `sdoc_projection_state`；已不小于本次版本号则整体跳过（幂等）。全量重建时对每份文档按 PG 当前版本执行同一流程。
+
+保存时的包含环与深度判定不查 Neo4j：图是异步投影，可能落后于刚提交的保存；在同一 PG 事务内按 `sdoc_link` 的 `contains` 用递归 CTE 判定，查询量小。深度按包含边计：经过本文档的最长包含链（向上 + 向下）至多 5 条边，即最上层文档之下至多再嵌套 5 层子文档。
 
 ## 版本保存
 
 ```text
 mutation saveSdocVersion（sdoc.doc）
-  → DocEngine.checkAccess(WRITE)
+  → DocEngine.checkAccess(WRITE)；内置文档 → FORBIDDEN
   → sdoc.ui 目录校验：语义类型、视图种类、组件、动作、动效、模板与槽位
   → sdoc.doc 素材：按 AssetRef.source 找 DocAssetSource 鉴权并回填 hint；锚点部件查场景清单
   → DocEngine.saveVersion（PostgreSQL 事务）
        幂等键已存在 → 返回首次结果
-       基线 = head？否 → VERSION_CONFLICT
-       DocValidator：JSON Schema、ID 唯一、上限、类型字段校验、引用无环与逻辑深度 ≤ 5（DocGraphQuery）
-       DocAssembler：文档 JSON → 节点与关系
-       DocTreeDiffer：按 uid + 哈希与当前节点比对 → 新增 / 修改 / 删除
-       写变化节点的当前行与新修订，沿路径到文档根写新修订；删除的节点软删除
-       DocFieldIndexer：变化节点的字段索引删旧写新
-       sdoc_link 按增量更新
-       写 sdoc_version（root_rev_id、指令批、幂等键）
+       基线版本号 = 当前版本号？否 → VERSION_CONFLICT
+       DocValidator：JSON Schema、ID 唯一、对象大小上限、类型字段校验
+       DocObjectWriter：文档 JSON → 对象树（超过 5 个子项分段）→ 计算哈希 → 查已存在 → 只插入新对象
+       写 sdoc_version（root_hash、指令批、来源、幂等键），移动 head_version_id
+       DocLinkExtractor：重算本文档的 sdoc_link；包含环与深度 ≤ 5（递归 CTE）
+       同步投影：sdoc_snapshot、sdoc_node（文档行与单元行）、sdoc_field_index，更新 sdoc_projection_state
        DocConsumerPort.onVersionSaved（同事务）
        proposalId 非空 → 提案 APPLIED、applied_version_id；同文档其他 PENDING 提案 → STALE
-       移动 head_version_id
-  → 事务提交后：DocGraphProjector 投影；发布全局事件 sdoc.doc.version-saved
+       写 sdoc_outbox（graph，及以后的 vector）
+  → 事务提交后：发布全局事件 sdoc.doc.version-saved；DocGraphProjector 异步投影
 ```
 
-关系抽取规则（`DocAssembler`）：
+关系抽取规则（`DocLinkExtractor`）：
 
 - `uses`：内容单元 `data` 中的 `AssetRef`，以及视图背景、节点 `props` 中的 `AssetRef`；按 `(source, id)` 去重。
-- `refers`、`contains`：`doc-ref` 单元与 `viewport` 节点的 `props.ref`；`doc = "self"` 不入表。
-- `relates`、`about`、`derived_from`：内容中的 `relations` 与单元、文档的来源。
-- `placed_in`：空间文档内容中 `kind = "placed_in"` 的关系，位姿等写入关系 `props`。
+- `uses_widget`：视图层中出现的组件键，按键去重。
+- `contains`：元数据 `contains`；`refers`：`doc-ref` 单元与 `viewport` 节点的 `props.ref`；`doc = "self"` 不入表。
+- `relates`、`about`、`mentions`、`derived_from`：内容中的 `relations` 与单元、文档的来源。
+- `binds_entity`：知识点元数据中的实体绑定。
+- `placed_in`：空间文档内容中的放置关系，位姿等写入关系 `props`。
 - `binds`：分页视图页内节点的 `bind` 与三维锚点的 `unit`；属于呈现层，不投影到 Neo4j。
-- 渲染会话与公开读取的素材白名单，取该版本修订中的 `uses` 关系。
-
+- 渲染会话与公开读取的素材白名单，取该版本的 `uses` 关系（从版本对象重算，不依赖当前投影）。
 ## 校验库
 
 - 依赖 `com.networknt:json-schema-validator`，仅 aaf-framework 引用（待登记到 aaf-dependencies）。
@@ -623,7 +1002,24 @@ module/sdoc/doc/
 └─ vo/
 ```
 
-内置示例文档由后端提供：文档 JSON 放 aaf-api `src/main/resources/sdoc/samples/*.doc.json`，`SdocSampleService` 启动时加载并按 `DocValidator` 与目录校验，不合法即启动失败；「从示例创建」以示例 JSON 为初始内容新建 `sdoc.user` 文档，示例本身不入库。
+#### 内置文档
+
+座舱与定义文档（组件、模块、视图、类型、插件、应用、模板、目录、文件夹、数字座舱、导航区等）与示例都以 Markdown 文件随 aaf-api 发布，放 `src/main/resources/sdoc/builtin/`，按类型分子目录（`widgets/`、`modules/`、`views/`、`types/`、`apps/`、`templates/`、`cockpit/`、`samples/` 等），每份文档一个文件：
+
+| 部分 | 写法 | 对应 |
+|---|---|---|
+| 文件头 | YAML：`uid`、`shortCode`、`kind`、`typeName`、`title`、`icon`、`summary`、`tags`、`views`、`defaultView`、`contains`、`meta` 与 `revision` | 文档头与元数据 |
+| 正文 | Markdown：用途与用法 | 文档说明 |
+| 代码块 | `json content`、`json layouts`（有视图层时） | 内容层、视图层 |
+
+- 这些 Markdown 是内置文档的唯一来源：新增、修改内置文档都直接改文件，改动内容或文件头时把 `revision` 加 1。前端原型的 `features/sdoc/data/` 已冻结，前端改用 GraphQL 读取后删除。
+- 组件与模块的 `props`、类型的 `contentSchema` / `layoutsSchema`、视图的 `layoutSchema` 是代码契约，以组件与内容旁的 zod 为准；`apps/webui/src/features/sdoc/data/builtin-docs.test.ts` 比对 Markdown 中这些 schema 与 zod 生成的结果，不一致即失败，改了 zod 要同步改 Markdown。
+- 「组件」「模块」「应用」「类型」四个类型文档在前端原型中没有 zod，直接以 Markdown 定义（`types/widget.md`、`module.md`、`app.md`、`type.md`），按 [数字座舱 · 定义文档标准](cockpit.md#定义文档标准) 写成 JSON Schema。
+- 加载：`SdocBuiltinLoader` 启动时扫描全部文件，按种类注册表与类型 schema 校验，不合法即启动失败；按 `uid` 写入，库中没有则新建第 1 版，`revision` 变大则追加新版本（`source = BUILTIN`，`author_type = SYSTEM`），否则跳过；文件中已删除的内置文档标记 `TRASHED`。内置文档不设所有者（`builtin = TRUE`、`visibility = SYSTEM`），只读，理由见 [sdoc_doc](#文档-sdoc_doc)。正文只供仓库中阅读，不入库；以后「导出为 Markdown」「从 Markdown 导入」复用同一格式。
+- 可直接打开体验的示例（`examples/`，如示例演示）与其他内置文档一样入库，只读；「示例」文件夹按 `contains` 列出它们。用户要改，先「创建副本」（`copySdocDoc`）。
+- `samples/` 是前端原型留下的模拟用户文档（最近、收藏等列表的演示数据），不入库。
+
+复制（`copySdocDoc`，界面上统称「创建副本」，内置文档与本人文档同一入口）：来源须可读（含内置文档）；新文档为本人私有（`visibility = PRIVATE`，所有者为本人，组织与工作区取当前上下文），新 uid（UUIDv7）与 8 位 base62 短码，`derived_from_id` 指向来源，版本来源 `COPY`；复制当前版本的元数据、内容层与视图层，每人状态（收藏、收集箱）不随之带走；包含关系照搬，子文档是引用，不随之复制。定义文档（组件、模块、视图、插件、应用）的定义键按类型唯一，不能复制；垃圾箱中的文档不能复制。
 
 ```java
 package com.xuejiai.aaf.module.sdoc.doc.api;
@@ -675,19 +1071,28 @@ GraphQL 操作：
 
 | 类型 | 操作 | 说明 |
 |---|---|---|
-| Query | `sdocDocs(purpose, kind, page)` | 我的文档与我的模板 |
-| Query | `sdocDoc(id)` | 文档头、当前版本、可用视图 |
-| Query | `sdocVersions(docId, page)` | 版本列表（前端复用 `DocumentVersionHistory`） |
-| Query | `sdocVersion(id)` | 版本快照 + 已解析素材 + 被引文档摘要 |
-| Query | `sdocComposition(docId, versionId, depth)` | 组合树（Neo4j）及各子文档版本摘要 |
-| Query | `sdocBacklinks(docId)`、`sdocAssetUsages(source, assetId)` | 引用本文档的文档；使用某素材的文档（Neo4j） |
+| Query | `sdocDoc(ref)` | uid 或短码；文档头、摘要与当前快照（`doc`、`type` 按批加载，只在请求时读取）；只读，不记打开 |
+| Query | `sdocDocs(filter, first, offset)` | 列表，返回 `items` 与 `total`；`filter` 可组合：分区（空间、最近、标签、收藏、收集箱、垃圾箱、应用、内置）、类型短码（含子类型）、上级文档（按包含顺序）、标签、`refs`（按 uid / 短码批量取，前端把同一时刻的单篇读取合并成一次）；分区语义见 schema 注释。列表与引用只取摘要字段（读 `sdoc_node`），不取 `doc` |
+| Query | `sdocParents(uid)` | 包含本文档的父文档（PG 一层反查） |
+| Query | `sdocDefinition(typeName, key)`、`sdocDefinitions(typeName, keys)` | 按键取定义：模块、视图、组件、应用、插件 |
+| Query | `sdocTags`、`sdocMyStats` | 标签计数；个人统计 |
+| Query | `sdocVersions(uid, page)` | 版本列表（前端复用 `DocumentVersionHistory`） |
+| Query | `sdocVersion(uid, versionNo)` | 版本快照 + 已解析素材 + 被引文档摘要 |
+| Query | `sdocComposition(uid, versionNo, depth)` | 组合树（Neo4j）及各子文档版本摘要 |
+| Query | `sdocBacklinks(uid)`、`sdocAssetUsages(source, assetId)`、`sdocKnowledge(uid)` | 引用本文档的文档；使用某素材的文档；知识卡片（Neo4j） |
 | Query | `sdocSamples`、`senseCatalog` | 内置示例列表；组件 / 视图 / 动效 / 模板目录 |
-| Query | `sdocExport(id)`、`sdocProposals(docId, status)` | 视频生成进度与结果；提案 |
-| Mutation | `createSdocDoc(input)` | 新建 `sdoc.user` 文档：空白、从示例或从模板 |
-| Mutation | `saveSdocVersion(input)` | 保存新版本（基线、文档 JSON、指令批、幂等键） |
-| Mutation | `submitSdocExport(input)`、`retrySdocExport(id)` | 提交与重试视频生成 |
-| Mutation | `rejectSdocProposal(id, reason)` | 放弃提案 |
-| Mutation | `shareSdocDoc(input)`、`revokeSdocShare(id)` | 分享或切换分享版本；撤销分享 |
+| Query | `sdocExport(uid)`、`sdocProposals(docUid, status)` | 视频生成进度与结果；提案 |
+| Mutation | `markSdocDocOpened(ref)` | 画板真正打开文档时记本人最近打开时间（`sdoc_doc_user`），供「最近」排序；读取不记 |
+| Mutation | `copySdocDoc(ref, title)` | 复制为本人的私有文档（只本人可见、可改），规则见「内置文档」末尾 |
+| Mutation | `createSdocDocs(inputs)` | 新建 `sdoc.user` 文档（可多份，uid 由前端生成）：空白、从示例、从模板、导入 |
+| Mutation | `saveSdocVersion(input)` | 保存新版本（基线版本号、元数据、内容层、视图层、指令批、幂等键）；内置文档拒绝 |
+| Mutation | `trashSdocDocs(uids)`、`restoreSdocDocs(uids)`、`deleteSdocDocs(uids)` | 移入垃圾箱、恢复、彻底删除 |
+| Mutation | `setSdocDocUserState(uid, favorite, inInbox)` | 收藏、收集箱 |
+| Mutation | `submitSdocExport(input)`、`retrySdocExport(uid)` | 提交与重试视频生成 |
+| Mutation | `rejectSdocProposal(uid, reason)` | 放弃提案 |
+| Mutation | `shareSdocDoc(input)`、`revokeSdocShare(slug)` | 分享或切换分享版本；撤销分享 |
+
+前端文档解析器（`DocResolver`）的方法与上表一一对应，换成 GraphQL 实现即可，界面不改。
 
 HTTP 端点：
 
@@ -698,9 +1103,42 @@ HTTP 端点：
 
 - 标识：文档参数接受 uid 或短码；版本以 `(docUid, versionNo)` 定位；提案、视频生成、导入任务以各自 uid 定位。
 - 文档的 meta、content、views 以 `JSON` 标量传输，由前后端各自按 schema 校验；文档头、版本、引用、组合树、任务等为强类型。
-- 错误经 GraphQL `errors[].extensions.code` 返回：`VERSION_CONFLICT`（基线过期）、`VALIDATION_FAILED`（附字段级问题列表）、`FORBIDDEN`、`NOT_FOUND`。
+- 错误经 GraphQL `errors[].extensions.code` 返回（`GraphQlBusinessExceptionResolver` 按业务异常的 HTTP 语义映射），`message` 为可直接展示的中文：`CONFLICT`（基线版本过期）、`BAD_REQUEST`（参数或校验不合法）、`FORBIDDEN`（如内置文档只读）、`NOT_FOUND`（不存在或无权，不区分）、`UNAUTHORIZED`。
 - 所有 sdoc 操作先经 `DocEngine.checkAccess`。使用方自有的发布、导出入口（如 AIGC 站点页）留在使用方模块，保存版本统一走 `saveSdocVersion`。权限码种子随 aaf-api `db/seed` 登记，版本号落在 v700-v799。
 - GraphQL 基础设施（schema 组织、鉴权接入、错误映射、分页约定、`@BatchMapping` 批量加载，前端查询键与类型生成）是 sdoc 的前置工作，项目中此前只有示例。
+
+### 前端缓存
+
+缓存在前端（TanStack Query），后端不另设缓存：定义类查询在 PG 中是毫秒级，开销在请求次数与传输量，后端缓存省不掉请求。
+
+- 读取合并：同一时刻的单篇读取合并成一次 `sdocDocs(filter: { refs })`；列表与引用只取摘要字段，画板与需要内容的地方才取 `doc`；模块、视图、组件定义各取一次列表，按键从缓存中选。
+- 保鲜时间按类别：内置的定义类文档（类型、组件、模块、视图、应用结构、导航、目录）会话内不过期，只在明确失效时重取；用户文档与列表保鲜较短，切回窗口时重取。
+- 失效：本人保存后按文档 uid 失效（该文档的完整与摘要、包含它的列表）；他人修改或部署后内置文档变化，经全局事件 `sdoc.doc.*` 推送后失效；画板菜单提供「刷新」，重取该文档、其类型与父文档，作调试与推送中断时的兜底。
+- 刷新页面后保留（暂不做）：后端提供定义类文档的版本戳（如 `sdocCatalogVersion`，取其最大更新时间），前端把定义列表持久化到 IndexedDB，刷新后先比版本戳，未变即用本地数据。定义类文档变多或弱网场景（移动端）再做；用 TanStack 持久化插件需新增依赖，须经人类同意。
+
+### 权限
+
+沿用项目统一的四层授权（[访问控制技术设计](../framework/security/access-control-tech-design.md)）：`AuthorizationService` 是唯一判定入口，`isAuthenticated()` 只是登录门槛。文档以「头」为权限边界：同一份文档内的内容默认同权；某个单元需要不同的所有者或分享范围时，用 `doc.extract` 把它提升为头，按自己的权限独立鉴权，不为单个节点挂访问控制表。
+
+| 层 | sdoc 中的含义 | 判定位置 |
+|---|---|---|
+| L1 功能 | 权限码 `sdoc:doc:read / create / update / delete / share`（种子 `v701__sdoc_seed.sql`）；读授予全部内置角色，写与分享授予 member 及以上 | GraphQL 方法上 `hasPermission(null, …)`，常量在 `SdocAuthorities` |
+| L3 数据 | 组织共享、工作区可选：文档的组织须为当前组织，工作区为空或为当前工作区；再按可见性：`SYSTEM` 人人可读，`PRIVATE` 只有所有者，`WORKSPACE` 同范围成员可读；进垃圾箱的只有所有者可见 | PG：条件写进 SQL（`SdocDocQuery`），不查全量后在内存过滤 |
+| L2 关系 | 分享：新建时写 `OWNER` 关系，分享写 `EDITOR` / `VIEWER`；单篇读取在 L3 未命中时以 `sdoc_doc:{uid}#can_read` 兜底；普通列表不并入他人分享的文档，另设「与我共享」分区 | `RelationPermissionWriter` / `RelationPermissionChecker` |
+| L4 策略 | 目标 `sdoc.doc` + 动作，事实为可见性、所有者、组织、工作区、类型短码，可返回需人工确认 | `AuthorizationService.authorize`，参照 `KnowledgeAccessScopeAdapter` |
+
+字段级：类型文档的字段定义可加 `access`，声明读、写所需的关系或角色，例如 `{ "read": ["owner", "editor"], "write": ["owner"] }`。读取时把无权字段的值从快照与单元中去掉，并在响应中标出被隐藏的字段 id；保存时与基线版本比较，改动了无权写的字段即 `FORBIDDEN`。判定仍走 `AuthorizationService`（L4 事实带 `fieldId`），不另建判定逻辑。项目现有的 `FieldAccessSupport` 绑定 CRUD 实体的固定列，不适用于按类型动态定义的字段。
+
+Neo4j 不参与授权判定：社区版没有基于角色的权限，图是最终一致，权限这类强一致判断都在 PG 完成（见「PostgreSQL 与 Neo4j 如何协作」）。图只做两件事：按节点上的 `visibility`、`workspaceId` 预先收窄结果；为「分享文件夹即分享其下文档」沿 `CONTAINS` 找候选。结果一律回 PG 按当前用户复核，无权的显示失效占位。
+
+分步落地：
+
+| 阶段 | 内容 |
+|---|---|
+| 当前（简化） | L1 读权限码；读取权限写进 SQL（`SdocDocQuery`），单篇、列表、父文档、组合树子文档、类型文档共用 |
+| 列表与写入 | 写入只允许所有者，内置文档拒绝（`SdocDocWriteService`）；新建与副本为本人私有；彻底删除只限垃圾箱中的文档。新建时写 `OWNER` 关系随分享一并做 |
+| 分享 | L2 关系与单篇兜底、「与我共享」分区；分享文件夹的继承：developer 核实 `ResourceRelationService` 能否沿父对象继承，不能时由 sdoc 在 PG 用递归 CTE 沿 `contains` 上溯（至多 5 层）判定 |
+| 策略与字段 | L4 接入 `AuthorizationService`；类型字段的 `access` 与读取脱敏、保存校验 |
 
 ### 视频生成
 

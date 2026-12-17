@@ -17,7 +17,7 @@
 
 import { usePathname } from "next/navigation"
 import { useEffect, useRef } from "react"
-import { useSdocDocByShortCode } from "../data/queries"
+import { useSdocDocSummary } from "../data/queries"
 import { sdocDebug } from "../runtime/debug-log"
 import { useFocusedDoc } from "./use-focused-doc"
 import { docPath, shortCodeOf, WORKSPACE_PATH } from "./workspace-path"
@@ -29,7 +29,8 @@ export function useDocUrlSync() {
   const openDoc = useWorkspaceStore((s) => s.openDoc)
   const focus = useWorkspaceStore((s) => s.focus)
   const { docUid: focusedUid, doc: focused } = useFocusedDoc()
-  const { data: target, isFetched } = useSdocDocByShortCode(code)
+  // 只需 uid：按短码读摘要，完整文档由画板按 uid 读取
+  const { data: target, isFetched } = useSdocDocSummary(code)
 
   // 已同步到画板的短码；地址中的短码还没同步时，不把焦点文档写回地址栏，避免覆盖
   const appliedCode = useRef<string | null>(null)

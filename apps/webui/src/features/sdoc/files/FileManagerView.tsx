@@ -56,7 +56,10 @@ function KindFilter({
 }) {
   const chip = "h-7 rounded-full border px-3 text-xs transition-colors"
   return (
-    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="按类型筛选">
+    <fieldset
+      className="m-0 flex min-w-0 flex-wrap items-center gap-1.5 border-0 p-0"
+      aria-label="按类型筛选"
+    >
       <button
         type="button"
         aria-pressed={value.length === 0}
@@ -89,7 +92,7 @@ function KindFilter({
           </button>
         )
       })}
-    </div>
+    </fieldset>
   )
 }
 
@@ -323,9 +326,8 @@ export function FileManagerView({ doc }: ViewRenderProps) {
             />
           </div>
           <KindFilter value={kinds} onChange={setKinds} />
-          <div
-            className="ml-auto flex items-center rounded-md border p-0.5"
-            role="group"
+          <fieldset
+            className="m-0 ml-auto flex min-w-0 items-center rounded-md border p-0.5"
             aria-label="显示方式"
           >
             {(
@@ -345,7 +347,7 @@ export function FileManagerView({ doc }: ViewRenderProps) {
                 <Icon className="size-4" />
               </button>
             ))}
-          </div>
+          </fieldset>
         </div>
 
         {kinds.length > 0 && (
@@ -376,7 +378,6 @@ export function FileManagerView({ doc }: ViewRenderProps) {
           {query.isLoading ? (
             <div className="space-y-2 p-4">
               {Array.from({ length: 6 }, (_, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: 占位骨架没有标识
                 <Skeleton key={i} className="h-10 w-full" />
               ))}
             </div>

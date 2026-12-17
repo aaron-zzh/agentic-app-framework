@@ -1,6 +1,6 @@
 /**
  * 导航预览（视图种类 nav-preview，自动投影视图）：按分组列出导航区数据文档的导航项，
- * 显示每项打开的是文档还是命令（不显示文档类型）。只读；改导航到源码视图。
+ * 显示每项打开的是文档还是命令（不显示文档类型）。被引文档只读摘要（标题、图标）。只读；改导航到源码视图。
  *
  * @author AaronZZH & Kiro
  */
@@ -9,7 +9,7 @@
 
 import { Badge } from "@/components/ui/badge"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { useSdocDoc } from "../data/queries"
+import { useSdocDocSummary } from "../data/queries"
 import { type NavEntry, navDocContentSchema } from "../runtime/content-schemas"
 import { getSdocIcon } from "../runtime/icons"
 import type { ViewRenderProps } from "../runtime/view-registry"
@@ -18,7 +18,7 @@ import { issueText } from "../sense-ui/core/schema"
 const STYLE_LABELS = { icon: "图标行", section: "分组", footer: "底部" } as const
 
 function EntryRow({ entry }: { entry: NavEntry }) {
-  const { data: doc } = useSdocDoc(entry.ref ?? null)
+  const { data: doc } = useSdocDocSummary(entry.ref ?? null)
   const Icon = getSdocIcon(entry.icon ?? doc?.icon ?? "square")
   return (
     <li className="flex items-center gap-2 py-1.5 text-sm">

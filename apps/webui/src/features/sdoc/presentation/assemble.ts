@@ -199,7 +199,7 @@ export function assembleDeck(
 
   return {
     uid: newUuidV7(),
-    // 撞码由仓库写入时核对
+    // 占位：新建时短码由后端生成，这里的不提交
     shortCode: newShortCode(() => false),
     title: deck.title,
     kind: "document",

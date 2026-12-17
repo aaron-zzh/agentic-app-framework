@@ -57,7 +57,11 @@ export function createGestureTracker() {
   let held: { gesture: GestureKey; since: number; fired: boolean } | null = null
   let quietUntil = 0
 
-  return (frame: { t: number; palmX: number | null; canned: GestureKey | null }): GestureKey | null => {
+  return (frame: {
+    t: number
+    palmX: number | null
+    canned: GestureKey | null
+  }): GestureKey | null => {
     const { t } = frame
     if (frame.palmX === null) {
       trail = []
@@ -137,8 +141,7 @@ export async function startHandGestures(options: HandGestureOptions): Promise<Ha
       const result = recognizer.recognizeForVideo(video, now)
       const hand = result.landmarks[0]
       const top = result.gestures[0]?.[0]
-      const canned =
-        top && top.score >= MIN_SCORE ? (CANNED[top.categoryName] ?? null) : null
+      const canned = top && top.score >= MIN_SCORE ? (CANNED[top.categoryName] ?? null) : null
       const palmX = hand
         ? PALM_POINTS.reduce((sum, i) => sum + (hand[i]?.x ?? 0), 0) / PALM_POINTS.length
         : null

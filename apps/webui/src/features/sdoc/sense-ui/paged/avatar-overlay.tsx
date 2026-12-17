@@ -68,6 +68,7 @@ export function AvatarOverlay({ node, ctx, scale, offsetX, offsetY, design }: Av
   }
 
   return (
+    // biome-ignore lint/a11y/useSemanticElements: 可拖动的绝对定位浮层，不是表单分组
     <div
       role="group"
       aria-label={`${name}（可拖动）`}
@@ -100,9 +101,7 @@ export function AvatarOverlay({ node, ctx, scale, offsetX, offsetY, design }: Av
       }}
     >
       <AvatarNode node={node} ctx={ctx} />
-      {cameraOn && (
-        <CameraView className="absolute inset-0 rounded-full shadow-2xl" />
-      )}
+      {cameraOn && <CameraView className="absolute inset-0 rounded-full shadow-2xl" />}
       <button
         type="button"
         aria-label={`折叠${name}`}

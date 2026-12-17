@@ -1,8 +1,8 @@
 /**
  * 在线演示首页（视图种类 presentation-home，应用文档「在线演示」的默认视图，地址 /sdoc/presentation）：
  * - 新建：导入文件（PDF、图片或 Markdown，打开导入插件的对话框）；空白新建、从模板新建暂为开发中，点击在画板打开「开发中」文档；
- * - 我的演示：类型为「演示」的文档（示例、导入或新建的），按更新时间排列，点卡片以分页视图打开。
- * 演示列表经 TanStack Query 读取，与「最近」目录共用缓存。
+ * - 我的演示：最近分区中类型为演示（t-presentation，含子类型）的文档，按后端最近打开排序，点卡片以分页视图打开。
+ * 演示列表经 TanStack Query 读取（完整文档，卡片要读页数），按分区、类型短码与字段集缓存。
  *
  * @author AaronZZH & Kiro
  */
@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { COMING_SOON_DOC_UID } from "../data/coming-soon"
 import type { SdocDocSummary } from "../data/fixtures"
 import { useSdocDocs } from "../data/queries"
+import { SDOC_TYPE_CODES } from "../runtime/doc-types"
 import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
 import type { ViewRenderProps } from "../runtime/view-registry"
 import { useOpenDoc } from "../workspace/use-open-doc"
@@ -57,8 +58,13 @@ function PresentationCard({ doc, onOpen }: { doc: SdocDocSummary; onOpen: () => 
 export function PresentationHomeView({ doc }: ViewRenderProps) {
   const { commands } = useSdocRuntime()
   const openDoc = useOpenDoc()
-  const { data: docs, isLoading } = useSdocDocs({ section: "recent" })
-  const presentations = (docs ?? []).filter((item) => item.typeName === "演示")
+  const { data: docs, isLoading } = useSdocDocs({
+    section: "recent",
+    type: SDOC_TYPE_CODES.presentation,
+    // 卡片显示页数，要读视图层 layouts.paged，取完整文档
+    full: true
+  })
+  const presentations = docs ?? []
 
   return (
     <AppHome title={doc.title} summary={doc.summary}>

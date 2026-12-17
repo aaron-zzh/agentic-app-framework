@@ -1,43 +1,63 @@
 /**
  * 文档解析与资源解析接口：外壳向各模块提供，模块不直接读数据源。
- * 当前为本地实现（读 local-repo），GraphQL 就绪后只替换实现。
+ * 文档解析由 GraphQL 实现（graphql-doc-resolver.ts，读写都经后端）；素材解析仍为本地实现（localAssetResolver）。
  *
  * @author AaronZZH & Kiro
  */
 
-import {
-  SDOC_SAMPLE_LEARNING,
-  type SdocApp,
-  type SdocDocSummary,
-  type SdocMyStats
-} from "../data/fixtures"
+import type { SdocApp, SdocDocSummary, SdocMyStats } from "../data/fixtures"
 import { importRecords } from "../data/import-records"
 import { localAssets } from "../data/local-assets"
-import { localRepo } from "../data/local-repo"
 import { sdocMedia } from "../media"
-import { type ViewDefContent, viewDefContentSchema } from "./content-schemas"
-import {
-  type AppStructureDoc,
-  isAppStructureContent,
-  isModuleDefContent,
-  isWidgetDefContent,
-  type ModuleDefDoc,
-  type SdocListSection,
-  type WidgetDefContent
+import type { ViewDefContent } from "./content-schemas"
+import type {
+  AppStructureDoc,
+  ModuleDefDoc,
+  SdocListSection,
+  WidgetDefContent
 } from "./structure"
 
-/** 按 uid 取文档；内置模板、模块定义、导航、目录与应用也经此解析 */
+/** 新建文档的版本来源：EDIT 编辑新建、IMPORT 导入、TEMPLATE 套用模板 */
+export type SdocCreateSource = "EDIT" | "IMPORT" | "TEMPLATE"
+
+/** 保存冲突：文档已有更新的版本（后端 CONFLICT），message 为后端说明；需刷新后再改，不自动覆盖 */
+export class SdocConflictError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "SdocConflictError"
+  }
+}
+
+/** 列表的附加筛选 */
+export interface ListDocsOptions {
+  /** 类型短码（含子类型），如 t-presentation，见 doc-types.ts 的 SDOC_TYPE_CODES */
+  type?: string
+  /** 条目需要内容层、视图层或 views 时为 true（取完整字段，较重）；默认只取摘要 */
+  full?: boolean
+}
+
+/**
+ * 按 uid 取文档；内置模板、模块定义、导航、目录与应用也经此解析。
+ * 「完整」读取带内容层、视图层、元数据与 views；「摘要」只带文档头、投影层摘要与类型判断字段，
+ * content、layouts、contains、meta、defaultView、spaceUid 为 undefined，views 为空数组。
+ * 读取都不记「打开」，画板真正显示文档时调 markDocOpened。
+ */
 export interface DocResolver {
+  /** 按 uid 取完整文档 */
   getDoc(uid: string): Promise<SdocDocSummary | null>
-  /** 按短码取文档：地址栏 /sdoc/{短码} 打开文档时用 */
+  /** 按短码取完整文档：地址栏 /sdoc/{短码} 打开文档时用 */
   getDocByShortCode(code: string): Promise<SdocDocSummary | null>
-  /** 包含该文档的父文档（包含关系反查） */
+  /** 按 uid 或短码取文档摘要：导航项、子文档行等只显示标题、摘要与图标处用 */
+  getDocSummary(ref: string): Promise<SdocDocSummary | null>
+  /** 包含该文档的父文档（包含关系反查），摘要 */
   listParents(uid: string): Promise<SdocDocSummary[]>
-  listDocs(section: SdocListSection): Promise<SdocDocSummary[]>
+  /** 分区内的文档，默认摘要；options.full 时取完整文档 */
+  listDocs(section: SdocListSection, options?: ListDocsOptions): Promise<SdocDocSummary[]>
   getStructure(uid: string): Promise<AppStructureDoc | null>
-  getModuleDef(key: string): Promise<ModuleDefDoc | null>
-  /** 按视图种类键取视图定义（类型「视图」的内容层）；没有定义文档的视图返回 null */
-  getViewDef(key: string): Promise<ViewDefContent | null>
+  /** 全部模块定义，使用方按模块键查找 */
+  listModuleDefs(): Promise<ModuleDefDoc[]>
+  /** 全部视图定义（类型「视图」的内容层），使用方按视图种类键查找 */
+  listViewDefs(): Promise<ViewDefContent[]>
   /** 全部组件定义（内容层），渲染组件树时按键查找由 DSL 定义的组件 */
   listWidgetDefs(): Promise<WidgetDefContent[]>
   /** 应用文档派生的应用清单；传 keys 时按其顺序返回 */
@@ -46,18 +66,37 @@ export interface DocResolver {
   listTags(): Promise<{ name: string; count: number }[]>
   /** 当前用户的个人统计（「我的」应用） */
   getMyStats(): Promise<SdocMyStats>
-  /** 保存文档源码（内容层，有视图层时为 { content, layouts }，见 docSource）；形状不合法时 reject，带错误说明 */
-  saveDocSource(uid: string, source: unknown): Promise<SdocDocSummary>
-  /** 恢复文档的内置源码 */
-  resetDocSource(uid: string): Promise<void>
-  /** 文档源码是否被本地修改过 */
-  isDocSourceModified(uid: string): Promise<boolean>
-  /** 新建文档（如导入 PDF 生成的演示文档）；任何一份不合法都不写入 */
-  createDocs(docs: SdocDocSummary[]): Promise<void>
-  /** 改文档的内容层（如演示页的讲稿）；形状不合法时 reject */
-  updateDocContent(uid: string, content: unknown): Promise<SdocDocSummary>
-  /** 删除新建的文档 */
-  deleteDocs(uids: readonly string[]): Promise<void>
+  /** 记本人打开了这份文档（供「最近」分区排序）；无权读取时为 false */
+  markDocOpened(ref: string): Promise<boolean>
+  /**
+   * 复制为本人的私有文档（只本人可见、可改），返回新文档（完整）；title 为空时为「原标题（副本）」。
+   * 定义文档（组件、模块、视图、插件、应用）与垃圾箱中的文档不能复制，后端拒绝时 reject，带后端说明
+   */
+  copyDoc(ref: string, title?: string): Promise<SdocDocSummary>
+  /**
+   * 保存文档源码（内容层，有视图层时为 { content, layouts }，见 docSource），返回保存后的文档（完整）。
+   * base 为修改所基于的完整文档：元数据整份沿用，版本号作基线；基线不是当前版本时 reject SdocConflictError。
+   * 只有所有者能保存本人的非内置文档，后端拒绝时 reject，带后端说明
+   */
+  saveDocSource(base: SdocDocSummary, source: unknown): Promise<SdocDocSummary>
+  /** 改文档的内容层（如演示页的讲稿），视图层与元数据沿用 base；基线与权限同 saveDocSource */
+  updateDocContent(base: SdocDocSummary, content: unknown): Promise<SdocDocSummary>
+  /**
+   * 新建本人私有文档（uid 由前端生成，短码由后端生成，传入的短码忽略），返回新文档（完整）；整批成功或整批失败。
+   * source 为版本来源；meta.template 有值时记为派生来源
+   */
+  createDocs(docs: SdocDocSummary[], source: SdocCreateSource): Promise<SdocDocSummary[]>
+  /** 移入垃圾箱（只允许所有者，内置文档拒绝），返回实际改变的份数 */
+  trashDocs(uids: readonly string[]): Promise<number>
+  /** 从垃圾箱恢复，返回实际改变的份数 */
+  restoreDocs(uids: readonly string[]): Promise<number>
+  /** 彻底删除：只能删除垃圾箱中的文档，返回份数 */
+  purgeDocs(uids: readonly string[]): Promise<number>
+  /** 设置本人的收藏、收集箱状态（不给的项不变；任何可读文档都可设置），返回文档摘要 */
+  setUserState(
+    ref: string,
+    state: { favorite?: boolean; inInbox?: boolean }
+  ): Promise<SdocDocSummary>
 }
 
 /**
@@ -72,155 +111,6 @@ export interface AssetResolver {
   /** 保存二进制素材到本地，返回本地素材 ID；传 id 时按该 ID 保存 */
   save(blob: Blob, id?: string): Promise<string>
   remove(ids: readonly string[]): Promise<void>
-}
-
-function selectDocs(section: SdocListSection): SdocDocSummary[] {
-  const docs = localRepo.userDocs()
-  const alive = docs.filter((doc) => !doc.trashed)
-  switch (section) {
-    case "spaces":
-      return localRepo.spaces()
-    case "recent":
-      return [...alive].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    case "tags":
-      return alive.filter((doc) => doc.tags.length > 0)
-    case "favorites":
-      return alive.filter((doc) => doc.favorite)
-    case "inbox":
-      return alive.filter((doc) => doc.inInbox)
-    case "trash":
-      return docs.filter((doc) => doc.trashed)
-    case "apps":
-      return localRepo.appDocs()
-    case "system":
-      return localRepo.systemDocs()
-  }
-}
-
-function countBy(values: string[]): { name: string; count: number }[] {
-  const counts = new Map<string, number>()
-  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1)
-  return [...counts.entries()]
-    .map(([name, count]) => ({ name, count }))
-    .sort((a, b) => b.count - a.count)
-}
-
-/** 应用文档 → 应用；内容不是应用形状时跳过 */
-function toApp(doc: SdocDocSummary): SdocApp | null {
-  const content = doc.content as { app?: { key?: unknown; href?: unknown } } | undefined
-  const key = content?.app?.key
-  if (typeof key !== "string") return null
-  const href = content?.app?.href
-  return {
-    key,
-    name: doc.title,
-    description: doc.summary,
-    icon: doc.icon ?? "square",
-    href: typeof href === "string" ? href : undefined
-  }
-}
-
-export const localDocResolver: DocResolver = {
-  async getDoc(uid) {
-    return localRepo.get(uid)
-  },
-  async getDocByShortCode(code) {
-    return localRepo.getByShortCode(code)
-  },
-  async listParents(uid) {
-    return localRepo.parentsOf(uid)
-  },
-  async listDocs(section) {
-    return selectDocs(section)
-  },
-  async getStructure(uid) {
-    const doc = localRepo.get(uid)
-    if (!doc || doc.typeName !== "应用结构" || !isAppStructureContent(doc.content)) return null
-    return {
-      uid: doc.uid,
-      kind: "template",
-      typeName: "应用结构",
-      title: doc.title,
-      slots: doc.content.slots,
-      regions: doc.content.regions
-    }
-  },
-  async getModuleDef(key) {
-    for (const doc of localRepo.systemDocs()) {
-      if (doc.typeName !== "模块" || !isModuleDefContent(doc.content)) continue
-      if (doc.content.key !== key) continue
-      return {
-        uid: doc.uid,
-        kind: "widget",
-        typeName: "模块",
-        key,
-        title: doc.title,
-        description: doc.summary,
-        part: doc.content.part,
-        props: doc.content.props,
-        reads: doc.content.reads,
-        commands: doc.content.commands,
-        data: doc.content.data
-      }
-    }
-    return null
-  },
-  async getViewDef(key) {
-    for (const doc of localRepo.systemDocs()) {
-      if (doc.typeName !== "视图") continue
-      const parsed = viewDefContentSchema.safeParse(doc.content)
-      if (parsed.success && parsed.data.key === key) return parsed.data
-    }
-    return null
-  },
-  async listWidgetDefs() {
-    return localRepo
-      .systemDocs()
-      .flatMap((doc) =>
-        doc.typeName === "组件" && isWidgetDefContent(doc.content) ? [doc.content] : []
-      )
-  },
-  async listApps(keys) {
-    const apps = localRepo.appDocs().flatMap((doc) => toApp(doc) ?? [])
-    if (!keys) return apps
-    return keys.flatMap((key) => apps.filter((app) => app.key === key))
-  },
-  async listTags() {
-    const alive = localRepo.userDocs().filter((doc) => !doc.trashed)
-    return countBy(alive.flatMap((doc) => doc.tags))
-  },
-  async getMyStats() {
-    const alive = localRepo.userDocs().filter((doc) => !doc.trashed)
-    return {
-      docCount: alive.length,
-      spaceCount: localRepo.spaces().length,
-      knowledgeCount: alive.filter((doc) => doc.kind === "knowledge").length,
-      favoriteCount: alive.filter((doc) => doc.favorite).length,
-      inboxCount: alive.filter((doc) => doc.inInbox).length,
-      byType: countBy(alive.map((doc) => doc.typeName ?? "文档")),
-      topTags: countBy(alive.flatMap((doc) => doc.tags)),
-      recent: selectDocs("recent").slice(0, 5),
-      learning: SDOC_SAMPLE_LEARNING
-    }
-  },
-  async saveDocSource(uid, source) {
-    return localRepo.saveSource(uid, source)
-  },
-  async resetDocSource(uid) {
-    localRepo.resetSource(uid)
-  },
-  async isDocSourceModified(uid) {
-    return localRepo.isOverridden(uid)
-  },
-  async createDocs(docs) {
-    localRepo.createDocs(docs)
-  },
-  async updateDocContent(uid, content) {
-    return localRepo.updateContent(uid, content)
-  },
-  async deleteDocs(uids) {
-    localRepo.deleteDocs(uids)
-  }
 }
 
 /** 平台文件在本地素材库中的副本 ID */

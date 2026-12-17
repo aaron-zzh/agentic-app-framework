@@ -526,9 +526,9 @@ export function CarouselCards({
         </div>
       </div>
 
-      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: 可聚焦的轨道让键盘用户用方向键 */}
       <section
         ref={scrollerRef}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: 可聚焦的轨道让键盘用户用方向键
         tabIndex={0}
         aria-label={`${title ?? "卡片"}，用方向键移动`}
         onKeyDown={onKeyDown}

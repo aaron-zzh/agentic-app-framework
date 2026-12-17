@@ -3,10 +3,12 @@ level: Practice
 layer: Model
 purpose: 数字座舱（智能文档外壳）的组件架构与界面设计：外壳基础设施、应用框架组成、画板渲染链路、实时协作、DSL 注入、组件即文档，以及布局、入口、主题与组件划分
 status: draft
-version: 0.45.0
+version: 0.47.0
 date: 2026-12-14
 author: AaronZZH & Kiro
 changelog:
+  - 2026-12-14 | v0.47.0 导航项新增 open（panel / board）指定打开方式；垃圾箱在画板打开，垃圾箱中的文档可只读打开
+  - 2026-12-14 | v0.46.0 画板头部加保存状态（sense.save-status）；内置文档改以后端 Markdown 为来源，补新增语义组件的步骤
   - 2026-12-14 | v0.45.0 手势控制全局工具；视图定义可声明手势指令
   - 2026-12-14 | v0.44.0 新增应用「文件管理」与视图 file-manager、file-stats
   - 2026-12-14 | v0.43.0 空画板改为空状态组件，可新建或上传
@@ -357,11 +359,18 @@ related:
 | 组件属性 schema | 组件旁的 zod 文件，如 `sense-ui/widgets/container.schema.ts` | — | 随 `@aaf/sense-ui` 的 `core` 迁入，生成的 JSON 放 `catalog/` |
 | 模块属性 schema | `features/sdoc/data/module-props.ts`（zod） | — | 同上 |
 | 业务类型的内容 schema | `features/sdoc/runtime/content-schemas.ts`（zod） | — | 同上 |
-| 组件定义（`widget` / 组件） | `features/sdoc/data/widget-defs.ts`，`props` 由 zod 生成 | `local-repo.ts` | 文档引擎，经文档解析器读取 |
-| 模块定义（`widget` / 模块） | `features/sdoc/data/module-defs.ts`，`props` 由 zod 生成 | 同上 | 同上 |
-| 类型（`type` / 类型） | `features/sdoc/data/types.ts`，schema 由 zod 生成 | 同上 | 同上 |
-| 数字座舱、导航区 | `features/sdoc/data/cockpit.ts`、`nav.ts` | 同上 | 同上 |
-| 目录、仪表盘、应用 | `features/sdoc/data/fixtures.ts` | 同上 | 同上 |
+| 组件定义（`widget` / 组件） | 后端 `resources/sdoc/builtin/widgets/*.md`（唯一来源），`props` 为 zod 生成的结果 | 文档引擎（启动时入库） | 经 GraphQL 读取 |
+| 模块定义（`widget` / 模块） | 后端 `resources/sdoc/builtin/modules/*.md`，同上 | 同上 | 同上 |
+| 类型（`type` / 类型） | 后端 `resources/sdoc/builtin/types/*.md`，业务类型的 schema 由 zod 生成 | 同上 | 同上 |
+| 数字座舱、导航区、目录、仪表盘、应用 | 后端 `resources/sdoc/builtin/` 对应目录 | 同上 | 同上 |
+
+前端 `features/sdoc/data/` 中的同名写法是原型阶段的，已冻结，前端改用 GraphQL 后删除；在此之前前端仍从那里读取。
+
+新增一个语义组件的步骤：
+
+1. 前端：在 `sense-ui/widgets/` 写组件实现与属性 zod（`名称.tsx`、`名称.schema.ts`）；要在组件树中按键使用的，在 `widgets/builtin-widgets.ts` 登记渲染器。
+2. 后端：在 `resources/sdoc/builtin/widgets/` 新建定义文档 Markdown（新 uid、短码 `w-名称`、`revision: 1`），`props` 填 zod 经 `z.toJSONSchema(schema, { io: "input" })` 生成的结果；无需改后端代码，启动时入库并按类型「组件」校验。
+3. 一致性：在 `data/builtin-docs.test.ts` 的 `MD_ONLY_WIDGETS` 登记「文档 uid → 属性 zod」，测试比对 Markdown 的 `props` 与 zod。以后改 zod 时同步改 Markdown，并把 `revision` 加 1。
 
 每份文档在对应文件里写完整（见[文档组织规则](#文档组织规则)），`local-repo.ts` 只汇总并叠加源码视图里保存的修改（localStorage），后端接入后去掉。座舱里在导航「设置」目录能看到全部定义文档，打开后切到「源码」视图即可查看与修改。
 
@@ -535,6 +544,16 @@ related:
 | 其他文档（仪表盘、未上线的应用等） | 在工作区的焦点画板打开；不在工作区页面时先回到工作区 |
 
 导航项也可以是命令（`command`）：`shell.contacts` 弹出联系人面板，其余经命令总线投递。
+
+导航项可用 `open` 指定打开方式，覆盖上表按类型的默认行为：
+
+| `open` | 行为 |
+|---|---|
+| `panel` | 在导航二级面板列出（目录的默认方式）；只对目录有意义，其他文档仍在焦点画板打开 |
+| `board` | 在焦点画板打开，目录也在画板中平铺列出；已上线的应用也不跳转 |
+| 不写 | 按上表由被引文档的类型决定 |
+
+「垃圾箱」用 `board`：画板中的目录视图每行可恢复或彻底删除，点击标题只读打开文档；二级面板中的垃圾箱文档同样可打开。垃圾箱中的文档只读，源码视图提示恢复后再改，恢复在画板菜单中。
 
 ### 组件粒度
 
@@ -952,7 +971,7 @@ related:
 
 ### 本地存储
 
-内置文档来自前端代码；在源码视图保存的内容按 uid 存在 localStorage（`aaf-sdoc-local-docs`），覆盖内置内容。界面经文档解析器与 TanStack Query 读取，保存后刷新智能文档的全部查询。后端存储需要新增表与种子数据，等指定后再做。
+内置文档以后端 `resources/sdoc/builtin/` 的 Markdown 为唯一来源，后端启动时入库（见 [文档引擎技术方案 · 内置文档](document-tech.md#内置文档)）；前端原型的 `data/` 已冻结，前端改用 GraphQL 后删除。在此之前，前端仍从 `data/` 读取，在源码视图保存的内容按 uid 存在 localStorage（`aaf-sdoc-local-docs`），覆盖内置内容。界面经文档解析器与 TanStack Query 读取，保存后刷新智能文档的全部查询。后端表结构见 [文档引擎技术方案 · 表结构](document-tech.md#表结构)（迁移 v700）。
 
 ### 后续调整
 
@@ -1047,7 +1066,7 @@ related:
 - 外观：整体有一层微透的底板（半透明加轻微背景模糊），避免卡片与后面的内容混在一起，底色同 Studio 的弹窗（半透明 popover 底色叠紫到靛的淡渐变）；弹出层不设标题，目录名由被点的导航项表明；卡片是不透明的，只有中间（选中）项有一圈主色细边框，其余无边框，靠明显的阴影与前后位置区分层次；一次显示五项，沿圆弧排列，越远越靠左、越靠后，中间一项向前抬起、略放大并带更深的阴影，以体现立体感。
 - 操作：鼠标滚轮或 ↑ ↓ 键滚动，上下按钮翻页；点击卡片或在中间项按 Enter 打开到焦点画板并关闭列表。点击空白处、右击空白处、按 Esc，或再点一次该导航项关闭；点另一个目录项直接切换。
 - 少于五项时居中显示，不能滚动；五项以上时首尾项也能滚到第三位。
-- 「标签」目录上方有标签云，选中标签后只列带该标签的文档；「设置」目录的卡片带类型徽标，并显示说明；垃圾箱中的文档不可打开。
+- 「标签」目录上方有标签云，选中标签后只列带该标签的文档；「设置」目录的卡片带类型徽标，并显示说明；垃圾箱中的文档可打开（只读，恢复在画板菜单中）。导航中的「垃圾箱」以 `open: board` 在画板打开，不进二级面板。
 - 与画板里的目录视图（`DirectoryView`，平铺列表）读取同一份目录文档，只是呈现不同。
 
 ### 工作区布局

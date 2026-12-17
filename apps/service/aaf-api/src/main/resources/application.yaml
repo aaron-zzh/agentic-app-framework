@@ -143,6 +143,13 @@ aaf:
       # 候选归一余弦距离：≤ auto-map-max-distance 直接映射，≤ judge-max-distance 送模型同义判断（D4）
       auto-map-max-distance: 0.08
       judge-max-distance: 0.20
+  sdoc:
+    builtin:
+      # 启动时把 resources/sdoc/builtin/**/*.md（不含 samples/）按 uid 与 revision 写入 sdoc_*；关闭后不入库
+      enabled: ${AAF_SDOC_BUILTIN_ENABLED:true}
+    graph:
+      # sdoc_outbox → Neo4j 文档关系图投影的轮询间隔（毫秒）
+      outbox-delay-ms: 5000
   cors:
     allowed-origin-patterns:
       - ${AAF_WEB_ORIGIN:http://localhost:3000}

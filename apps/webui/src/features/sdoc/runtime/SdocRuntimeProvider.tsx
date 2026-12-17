@@ -17,13 +17,9 @@ import { type CollabClient, createPlaceholderCollabClient } from "./collab"
 import { type CommandBus, createLocalCommandBus } from "./command-bus"
 import { sdocDebug } from "./debug-log"
 import { getSdocIcon } from "./icons"
+import { graphqlDocResolver } from "./graphql-doc-resolver"
 import type { ModuleRegistry } from "./module-registry"
-import {
-  type AssetResolver,
-  type DocResolver,
-  localAssetResolver,
-  localDocResolver
-} from "./resolvers"
+import { type AssetResolver, type DocResolver, localAssetResolver } from "./resolvers"
 import type { SourceRegistry } from "./source-registry"
 import type { ViewRegistry } from "./view-registry"
 
@@ -71,7 +67,7 @@ export function SdocRuntimeProvider({
 }: SdocRuntimeProviderProps) {
   // 命令总线与协作连接每个标签页一份，随外壳挂载创建
   const [runtime] = useState<SdocRuntime>(() => ({
-    docs: localDocResolver,
+    docs: graphqlDocResolver,
     assets: localAssetResolver,
     commands: createLocalCommandBus(),
     collab: createPlaceholderCollabClient(),

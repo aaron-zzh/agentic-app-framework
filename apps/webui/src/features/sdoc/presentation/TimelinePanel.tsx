@@ -18,6 +18,7 @@ import { useVoiceConfig } from "@/lib/store/voice-config"
 import { cn } from "@/lib/utils"
 import type { SdocDocSummary } from "../data/fixtures"
 import { useUpdateSdocDocContent } from "../data/queries"
+import { SdocConflictError } from "../runtime/resolvers"
 import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
 import {
   type ContentLayer,
@@ -66,7 +67,14 @@ export function TimelinePanel({ doc, content, timeline, clock }: TimelinePanelPr
         uid: doc.uid,
         content: { ...content, units: { ...content.units, [id]: { ...unit, data: next } } }
       },
-      { onError: (error) => toast.error("保存失败", { description: error.message }) }
+      {
+        // 保存冲突由保存 hook 提示刷新，这里只提示其他失败
+        onError: (error) => {
+          if (!(error instanceof SdocConflictError)) {
+            toast.error("保存失败", { description: error.message })
+          }
+        }
+      }
     )
   }
 

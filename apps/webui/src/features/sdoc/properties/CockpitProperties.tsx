@@ -8,15 +8,22 @@
 "use client"
 
 import { Badge } from "@/components/ui/badge"
-import { useSdocDoc } from "@/features/sdoc/data/queries"
+import { useSdocDocSummary } from "@/features/sdoc/data/queries"
 import { DisplayCheckPanel } from "@/features/sdoc/inspect/DisplayCheckPanel"
 import { useFocusedDoc } from "@/features/sdoc/workspace/use-focused-doc"
 import { useOpenDoc } from "@/features/sdoc/workspace/use-open-doc"
 
-/** 子文档：按 uid 读取标题，点击在焦点画板打开 */
+/** 子文档：按 uid 读摘要取标题，点击在焦点画板打开；摘要为 null（不存在或无权读取）时显示占位，uid 留在 title 提示里 */
 function ChildDoc({ uid }: { uid: string }) {
-  const { data: child } = useSdocDoc(uid)
+  const { data: child } = useSdocDocSummary(uid)
   const openDoc = useOpenDoc()
+  if (child === null) {
+    return (
+      <span className="block truncate text-right text-muted-foreground text-sm" title={uid}>
+        文档不存在或无权读取
+      </span>
+    )
+  }
   return (
     <button
       type="button"

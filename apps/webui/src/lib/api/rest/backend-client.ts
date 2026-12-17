@@ -110,6 +110,20 @@ async function refreshTokenOnce(): Promise<string | null> {
   return refreshPromise
 }
 
+/**
+ * 刷新访问令牌，与 axios 401 拦截器共用同一次单飞刷新；供绕过 axios 的 fetch 流式请求在 401 时复用。
+ * 成功时写入 axios 默认 Authorization 并返回新令牌，失败返回 null（不跳转登录页）。
+ *
+ * @example
+ * const token = await refreshBackendToken()
+ * if (token !== null) await backendStreamFetch(path)
+ */
+export async function refreshBackendToken(): Promise<string | null> {
+  const newToken = await refreshTokenOnce()
+  if (newToken) setAxiosAuth(newToken)
+  return newToken
+}
+
 function redirectToLogin() {
   if (typeof window !== "undefined" && process.env.NODE_ENV !== "test") {
     // 已在登录页则不再跳转
