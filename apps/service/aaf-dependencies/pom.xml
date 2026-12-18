@@ -69,6 +69,8 @@
 		<sentry.version>8.41.0</sentry.version>
 		<!-- JSON Schema -->
 		<jsonschema-generator.version>5.0.0</jsonschema-generator.version>
+		<!-- JSON Schema 校验（3.x 对应 Jackson 3）：智能文档内容层按类型 schema 校验 -->
+		<json-schema-validator.version>3.0.9</json-schema-validator.version>
 		<!-- 测试 -->
 		<archunit.version>1.4.2</archunit.version>
 		<instancio.version>5.4.0</instancio.version>
@@ -526,6 +528,11 @@
 				<groupId>com.github.victools</groupId>
 				<artifactId>jsonschema-module-jackson</artifactId>
 				<version>${jsonschema-generator.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>com.networknt</groupId>
+				<artifactId>json-schema-validator</artifactId>
+				<version>${json-schema-validator.version}</version>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>

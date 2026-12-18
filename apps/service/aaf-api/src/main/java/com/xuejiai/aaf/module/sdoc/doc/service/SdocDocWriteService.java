@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -19,12 +20,14 @@ import com.xuejiai.aaf.common.util.JsonUtils;
 import com.xuejiai.aaf.common.util.UuidV7;
 import com.xuejiai.aaf.framework.engine.document.DocHeadRow;
 import com.xuejiai.aaf.framework.engine.document.DocStore;
+import com.xuejiai.aaf.framework.engine.document.DocValidator;
 import com.xuejiai.aaf.framework.engine.document.DocVersionWrite;
 import com.xuejiai.aaf.framework.engine.document.DocVersionWriter;
 import com.xuejiai.aaf.framework.org.OrgContext;
 import com.xuejiai.aaf.framework.security.OperatorContext;
 import com.xuejiai.aaf.module.sdoc.doc.vo.SdocDocCreateInput;
 import com.xuejiai.aaf.module.sdoc.doc.vo.SdocDocSaveInput;
+import com.xuejiai.aaf.module.sdoc.doc.vo.SdocTypeVO;
 
 import lombok.RequiredArgsConstructor;
 
@@ -34,7 +37,9 @@ import lombok.RequiredArgsConstructor;
  * <p>权限：新建与创建副本的文档为本人私有（PRIVATE，所有者为本人，组织与工作区取当前上下文）；保存、移入垃圾箱、恢复、删除只允许所有者，内置文档一律拒绝。
  * 定义文档（组件、模块、视图、插件、应用）的定义键按类型唯一，用户不能新建或复制。功能权限码在 GraphQL 方法上校验。
  *
- * <p>未包含：内容层按类型 schema 校验（DocValidator）、使用方回调、提案、分享；随后续任务补齐。
+ * <p>结构校验：新建与保存时内容层、视图层按类型 schema 校验（{@link DocValidator}）；创建副本照搬源文档当前版本，不再校验。
+ *
+ * <p>未包含：使用方回调、提案、分享；随后续任务补齐。
  */
 @Service
 @RequiredArgsConstructor
@@ -70,7 +75,9 @@ public class SdocDocWriteService {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final SdocDocQuery docQuery;
+    private final SdocDocService sdocDocService;
     private final DocStore docStore;
+    private final DocValidator docValidator;
     private final DocVersionWriter docVersionWriter;
     private final OperatorContext operatorContext;
     private final NamedParameterJdbcTemplate jdbcTemplate;
@@ -110,6 +117,8 @@ public class SdocDocWriteService {
                                                         "类型不存在：" + typeName));
             }
             var derivedFromId = derivedFromIdOf(input.derivedFrom());
+            var layouts = layoutsOf(input.layouts());
+            validate(sdocDocService.typeByName(typeName), input.content(), layouts);
             docVersionWriter.write(
                     new DocVersionWrite(
                             uid,
@@ -125,7 +134,7 @@ public class SdocDocWriteService {
                             userId,
                             metaOf(input.meta()),
                             input.content(),
-                            layoutsOf(input.layouts()),
+                            layouts,
                             sourceOf(input.source(), derivedFromId == null ? "EDIT" : "TEMPLATE"),
                             AUTHOR_USER,
                             userId,
@@ -216,6 +225,8 @@ public class SdocDocWriteService {
         if (!(meta.get("title") instanceof String title) || title.isBlank()) {
             meta.put("title", head.title() == null ? "" : head.title());
         }
+        var layouts = layoutsOf(input.layouts());
+        validate(sdocDocService.typeByUid(head.typeUid()), input.content(), layouts);
         docVersionWriter.write(
                 new DocVersionWrite(
                         head.uid(),
@@ -231,7 +242,7 @@ public class SdocDocWriteService {
                         head.ownerId(),
                         meta,
                         input.content(),
-                        layoutsOf(input.layouts()),
+                        layouts,
                         sourceOf(input.source(), "EDIT"),
                         AUTHOR_USER,
                         userId,
@@ -450,6 +461,21 @@ public class SdocDocWriteService {
         var layouts = new LinkedHashMap<String, Object>();
         map.forEach((key, layout) -> layouts.put(String.valueOf(key), layout));
         return layouts;
+    }
+
+    /**
+     * 按类型 schema 校验内容层与视图层（{@link DocValidator}）；没有类型或类型未声明 schema 的层不校验，不合法抛
+     * BAD_REQUEST 并附字段级问题。
+     */
+    private void validate(Optional<SdocTypeVO> type, Object content, Object layouts) {
+        type.ifPresent(
+                resolved ->
+                        docValidator.validate(
+                                resolved.typeName(),
+                                resolved.contentSchema(),
+                                resolved.layoutsSchema(),
+                                content,
+                                layouts));
     }
 
     /** 业务类型文档 id；类型文档已不在库中时为空。 */

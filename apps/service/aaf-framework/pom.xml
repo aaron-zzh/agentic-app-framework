@@ -297,6 +297,12 @@
 			<artifactId>java-object-diff</artifactId>
 		</dependency>
 
+		<!-- 智能文档内容层按类型 JSON Schema 校验（DocValidator） -->
+		<dependency>
+			<groupId>com.networknt</groupId>
+			<artifactId>json-schema-validator</artifactId>
+		</dependency>
+
 		<!-- 测试 -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

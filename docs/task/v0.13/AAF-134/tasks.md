@@ -69,8 +69,8 @@ related:
 ### #13406 内容按类型校验（DocValidator）
 
 - **优先级**：P0
-- **状态**：⏳ 待开发
-- 保存与新建时按类型文档的 `contentSchema` / `layoutsSchema` 校验，失败返回 BAD_REQUEST 并附字段级问题。前端目前不再校验形状，此任务完成前只靠前端编辑器自身约束。
+- **状态**：✅ 已完成（未编译、未运行）
+- 保存与新建时按类型文档的 `contentSchema` / `layoutsSchema` 校验，失败返回 BAD_REQUEST 并附字段级问题（`extensions.issues`）。校验库 networknt json-schema-validator 3.0.9（Jackson 3）；创建副本不校验；内置文档入库前按文件中的类型校验，不合法即启动失败。
 
 ### #13407 版本历史读取
 

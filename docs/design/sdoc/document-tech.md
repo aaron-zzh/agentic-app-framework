@@ -3,10 +3,11 @@ level: Practice
 layer: Model
 purpose: 文档引擎后端技术方案——engine.document 类结构、真理层与投影层分离的存储（内容寻址版本对象、PostgreSQL 表、动态字段、知识关联、Neo4j 关系投影）、版本保存、校验库，以及智能文档 sdoc.doc 的 GraphQL 接口、视频生成任务、分享与助理工具
 status: draft
-version: 0.13.0
+version: 0.14.0
 date: 2026-12-14
 author: AI/architect
 changelog:
+  - 2026-12-14 | v0.14.0 「接口」补结构校验：新建与保存按类型 schema 校验（DocValidator，networknt json-schema-validator 3.x），失败附 extensions.issues；分区加 mine
   - 2026-12-14 | v0.13.0 新增「权限」：沿用四层授权，以头为权限边界，补字段级 access 方案与 Neo4j 不参与判定的理由、分步落地；权限码种子 v701
   - 2026-12-14 | v0.12.0 sdoc_doc 是「头」的登记表：头是节点的角色，节点与文档共用 uid 空间，经 doc.extract / doc.inline 提升或撤销；「一份文档怎么存」补表关系、对象树、增删改查与保存时序图
   - 2026-12-14 | v0.11.1 区分文档本体与库中状态：身份字段写入版本根对象，版本自身即完整文档；补自建 DSL 的约束
@@ -1015,7 +1016,7 @@ module/sdoc/doc/
 - 这些 Markdown 是内置文档的唯一来源：新增、修改内置文档都直接改文件，改动内容或文件头时把 `revision` 加 1。前端原型的 `features/sdoc/data/` 已冻结，前端改用 GraphQL 读取后删除。
 - 组件与模块的 `props`、类型的 `contentSchema` / `layoutsSchema`、视图的 `layoutSchema` 是代码契约，以组件与内容旁的 zod 为准；`apps/webui/src/features/sdoc/data/builtin-docs.test.ts` 比对 Markdown 中这些 schema 与 zod 生成的结果，不一致即失败，改了 zod 要同步改 Markdown。
 - 「组件」「模块」「应用」「类型」四个类型文档在前端原型中没有 zod，直接以 Markdown 定义（`types/widget.md`、`module.md`、`app.md`、`type.md`），按 [数字座舱 · 定义文档标准](cockpit.md#定义文档标准) 写成 JSON Schema。
-- 加载：`SdocBuiltinLoader` 启动时扫描全部文件，按种类注册表与类型 schema 校验，不合法即启动失败；按 `uid` 写入，库中没有则新建第 1 版，`revision` 变大则追加新版本（`source = BUILTIN`，`author_type = SYSTEM`），否则跳过；文件中已删除的内置文档标记 `TRASHED`。内置文档不设所有者（`builtin = TRUE`、`visibility = SYSTEM`），只读，理由见 [sdoc_doc](#文档-sdoc_doc)。正文只供仓库中阅读，不入库；以后「导出为 Markdown」「从 Markdown 导入」复用同一格式。
+- 加载：`SdocBuiltinLoader` 启动时扫描全部文件，写入前按文件中的类型文档（沿 `extends` 继承的 `contentSchema` / `layoutsSchema`）校验每一份（不论是否变化），任何一份不合法即启动失败并列出全部不合法的文件；按 `uid` 写入，库中没有则新建第 1 版，`revision` 变大则追加新版本（`source = BUILTIN`，`author_type = SYSTEM`），否则跳过；文件中已删除的内置文档标记 `TRASHED`。内置文档不设所有者（`builtin = TRUE`、`visibility = SYSTEM`），只读，理由见 [sdoc_doc](#文档-sdoc_doc)。正文只供仓库中阅读，不入库；以后「导出为 Markdown」「从 Markdown 导入」复用同一格式。
 - 可直接打开体验的示例（`examples/`，如示例演示）与其他内置文档一样入库，只读；「示例」文件夹按 `contains` 列出它们。用户要改，先「创建副本」（`copySdocDoc`）。
 - `samples/` 是前端原型留下的模拟用户文档（最近、收藏等列表的演示数据），不入库。
 
@@ -1103,7 +1104,8 @@ HTTP 端点：
 
 - 标识：文档参数接受 uid 或短码；版本以 `(docUid, versionNo)` 定位；提案、视频生成、导入任务以各自 uid 定位。
 - 文档的 meta、content、views 以 `JSON` 标量传输，由前后端各自按 schema 校验；文档头、版本、引用、组合树、任务等为强类型。
-- 错误经 GraphQL `errors[].extensions.code` 返回（`GraphQlBusinessExceptionResolver` 按业务异常的 HTTP 语义映射），`message` 为可直接展示的中文：`CONFLICT`（基线版本过期）、`BAD_REQUEST`（参数或校验不合法）、`FORBIDDEN`（如内置文档只读）、`NOT_FOUND`（不存在或无权，不区分）、`UNAUTHORIZED`。
+- 错误经 GraphQL `errors[].extensions.code` 返回（`GraphQlBusinessExceptionResolver` 按业务异常的 HTTP 语义映射），`message` 为可直接展示的中文：`CONFLICT`（基线版本过期）、`BAD_REQUEST`（参数或校验不合法）、`FORBIDDEN`（如内置文档只读）、`NOT_FOUND`（不存在或无权，不区分）、`UNAUTHORIZED`。内容层或视图层不符合类型 schema 时为 `BAD_REQUEST`，另附 `extensions.issues`（至多 20 项，每项 `layer`（content / layouts）、`path`（层内 JSON 路径）、`message`），`message` 为第一处问题与总数。
+- 结构校验：`createSdocDocs`、`saveSdocVersion` 写入前由 `DocValidator` 按类型（沿继承取到的）`contentSchema` / `layoutsSchema` 校验（JSON Schema，未写 `$schema` 按 2020-12，`format` 只作注解）；没有类型、类型未声明 schema 或文档没有该层时不校验。`copySdocDoc` 照搬源文档当前版本，不再校验。
 - 所有 sdoc 操作先经 `DocEngine.checkAccess`。使用方自有的发布、导出入口（如 AIGC 站点页）留在使用方模块，保存版本统一走 `saveSdocVersion`。权限码种子随 aaf-api `db/seed` 登记，版本号落在 v700-v799。
 - GraphQL 基础设施（schema 组织、鉴权接入、错误映射、分页约定、`@BatchMapping` 批量加载，前端查询键与类型生成）是 sdoc 的前置工作，项目中此前只有示例。
 

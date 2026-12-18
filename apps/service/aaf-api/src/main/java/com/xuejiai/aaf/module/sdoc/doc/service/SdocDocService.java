@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -35,7 +36,7 @@ import lombok.RequiredArgsConstructor;
 public class SdocDocService {
 
     /** 类型继承链上限，防止 extends 成环或过深。 */
-    private static final int MAX_TYPE_DEPTH = 8;
+    static final int MAX_TYPE_DEPTH = 8;
 
     private static final int DEFAULT_PAGE_SIZE = 50;
 
@@ -127,6 +128,30 @@ public class SdocDocService {
             }
         }
         return result;
+    }
+
+    /** 按类型名解析业务类型（含继承来的 schema）；同名多份时内置优先。类型不存在或无权读取时为空。 */
+    public Optional<SdocTypeVO> typeByName(String typeName) {
+        if (typeName == null || typeName.isBlank()) {
+            return Optional.empty();
+        }
+        return docQuery.findAll(SdocDocQuery.Criteria.typeDefinition(typeName.trim())).stream()
+                .min(SdocDocService::builtinFirst)
+                .map(this::resolveType);
+    }
+
+    /** 按类型文档 uid 解析业务类型（含继承来的 schema）；不存在或无权读取时为空。 */
+    public Optional<SdocTypeVO> typeByUid(UUID typeUid) {
+        if (typeUid == null) {
+            return Optional.empty();
+        }
+        return docQuery.findAll(SdocDocQuery.Criteria.byUids(Set.of(typeUid))).stream()
+                .findFirst()
+                .map(this::resolveType);
+    }
+
+    private SdocTypeVO resolveType(SdocDocRow head) {
+        return resolveType(head, contentsOf(List.of(head)).get(head.id()));
     }
 
     /** 包含本文档的父文档（完整文档，与 sdocDoc 同形），只返回有权读取的。 */
@@ -244,8 +269,8 @@ public class SdocDocService {
         return result;
     }
 
-    /** 沿继承链取第一个声明了该键的值（自身优先）。 */
-    private static Object inherited(List<Map<?, ?>> chain, String key) {
+    /** 沿继承链取第一个声明了该键的值（自身优先）；内置文档入库校验也用它。 */
+    static Object inherited(List<Map<?, ?>> chain, String key) {
         return chain.stream()
                 .map(content -> content.get(key))
                 .filter(Objects::nonNull)

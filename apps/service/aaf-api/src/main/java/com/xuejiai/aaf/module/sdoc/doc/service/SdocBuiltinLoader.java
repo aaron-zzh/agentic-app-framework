@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -17,6 +18,8 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.stereotype.Component;
 
 import com.xuejiai.aaf.framework.engine.document.DocStore;
+import com.xuejiai.aaf.framework.engine.document.DocValidationException;
+import com.xuejiai.aaf.framework.engine.document.DocValidator;
 import com.xuejiai.aaf.framework.engine.document.DocVersionWrite;
 import com.xuejiai.aaf.framework.engine.document.DocVersionWriter;
 
@@ -30,7 +33,7 @@ import lombok.extern.slf4j.Slf4j;
  * <p>内置文档不设所有者：builtin = TRUE、visibility = SYSTEM、组织 / 工作区 / 所有者为空，版本来源 BUILTIN、作者
  * SYSTEM。先写类型文档再写其他文档， 实例的 type_id 按 typeName 找到类型文档（kind = type 且内容 typeName 相同）后回填；找不到类型文档时为空并告警。
  *
- * <p>格式不合法或写入失败即启动失败。每份文档一个事务；开关 {@code aaf.sdoc.builtin.enabled}（默认开启）。
+ * <p>写入前按文件中的类型 schema 校验全部内置文档（{@link DocValidator}）；格式或结构不合法、写入失败即启动失败。每份文档一个事务；开关 {@code aaf.sdoc.builtin.enabled}（默认开启）。
  */
 @Slf4j
 @Component
@@ -48,11 +51,13 @@ public class SdocBuiltinLoader implements ApplicationRunner {
     private static final String KIND_TYPE = "type";
 
     private final DocStore docStore;
+    private final DocValidator docValidator;
     private final DocVersionWriter docVersionWriter;
 
     @Override
     public void run(ApplicationArguments args) throws IOException {
         var documents = scan();
+        validateAll(documents);
         var created = 0;
         var appended = 0;
         var missingTypes = new ArrayList<String>();
@@ -93,6 +98,60 @@ public class SdocBuiltinLoader implements ApplicationRunner {
                 created,
                 appended,
                 documents.size() - created - appended);
+    }
+
+    /**
+     * 写入前按文件中的类型文档校验全部内置文档（不论是否变化）：内容层与视图层按类型沿 extends 继承的 schema 校验，任何一份不合法即启动失败，
+     * 并列出全部不合法的文件。typeName 在文件中找不到类型文档的不校验（入库时另有告警）。
+     */
+    private void validateAll(List<SdocBuiltinDocument> documents) {
+        var types = new HashMap<String, Map<?, ?>>();
+        for (var doc : documents) {
+            if (KIND_TYPE.equals(doc.kind())
+                    && doc.content() instanceof Map<?, ?> content
+                    && content.get("typeName") instanceof String name) {
+                types.putIfAbsent(name, content);
+            }
+        }
+        var failures = new ArrayList<String>();
+        for (var doc : documents) {
+            var chain = typeChain(types, doc.typeName());
+            if (chain.isEmpty()) {
+                continue;
+            }
+            try {
+                docValidator.validate(
+                        doc.typeName(),
+                        SdocDocService.inherited(chain, "contentSchema"),
+                        SdocDocService.inherited(chain, "layoutsSchema"),
+                        doc.content(),
+                        doc.layouts());
+            } catch (DocValidationException failure) {
+                failures.add(doc.path() + "：" + failure.getMessage());
+            }
+        }
+        if (!failures.isEmpty()) {
+            throw new IllegalStateException(
+                    "内置文档不符合类型 schema（共 "
+                            + failures.size()
+                            + " 份）：\n"
+                            + String.join("\n", failures));
+        }
+    }
+
+    /** 类型名的继承链（自身在前、祖先在后）；类型不在文件中时为空，extends 成环或过深时截断。 */
+    private static List<Map<?, ?>> typeChain(Map<String, Map<?, ?>> types, String typeName) {
+        var chain = new ArrayList<Map<?, ?>>();
+        var seen = new HashSet<String>();
+        var name = typeName;
+        while (name != null
+                && chain.size() < SdocDocService.MAX_TYPE_DEPTH
+                && seen.add(name)
+                && types.get(name) instanceof Map<?, ?> content) {
+            chain.add(content);
+            name = content.get("extends") instanceof String parent && !parent.isBlank() ? parent : null;
+        }
+        return chain;
     }
 
     /** 扫描并解析；类型文档排在前面，其余按路径排序；uid 与短码不得重复。 */
