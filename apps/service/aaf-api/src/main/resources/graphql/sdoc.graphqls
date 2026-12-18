@@ -9,6 +9,10 @@ extend type Query {
   sdocDoc(ref: String!): SdocDoc
   "文档列表：条件可组合，均为空时列全部可读文档；first 默认 50、至多 200"
   sdocDocs(filter: SdocDocFilter, first: Int = 50, offset: Int = 0): SdocDocPage!
+  "版本列表，新版本在前；first 默认 20、至多 100。文档不存在或无权读取时为空页"
+  sdocVersions(ref: String!, first: Int = 20, offset: Int = 0): SdocVersionPage!
+  "按版本号读一个版本；不存在或无权读取时为 null"
+  sdocVersion(ref: String!, versionNo: Int!): SdocVersion
 }
 
 extend type Mutation {
@@ -175,4 +179,30 @@ type SdocType {
   layoutsSchema: JSON
   "字段定义，沿继承链按 id 合并，子类型覆盖父类型"
   fields: [JSON!]!
+}
+
+"文档的一个版本：不可变"
+type SdocVersion {
+  "文档 uid"
+  docUid: ID!
+  versionNo: Int!
+  "是否为当前版本"
+  current: Boolean!
+  "来源：BUILTIN / EDIT / SOURCE / IMPORT / TEMPLATE / COPY"
+  source: String!
+  "作者类型：USER / SYSTEM"
+  authorType: String!
+  "作者 id；系统写入时为 null"
+  authorId: ID
+  "保存时间（ISO-8601）"
+  createdAt: String!
+  "该版本的整份文档 JSON（与 SdocDoc.doc 同形），按版本对象树拼装；较重，只在需要时请求"
+  doc: JSON!
+}
+
+"一页版本"
+type SdocVersionPage {
+  items: [SdocVersion!]!
+  "版本总数"
+  total: Int!
 }

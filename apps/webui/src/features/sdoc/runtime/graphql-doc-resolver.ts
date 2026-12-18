@@ -17,6 +17,7 @@
  *   后端返回 CONFLICT 时 reject SdocConflictError（不自动覆盖）；
  * - 新建经 createSdocDocs（整批成功或整批失败，短码由后端生成），meta.template 作派生来源 derivedFrom；
  * - 移入垃圾箱、恢复、彻底删除经 trashSdocDocs / restoreSdocDocs / deleteSdocDocs，收藏与收集箱经 setSdocDocUserState。
+ * 版本历史：列表经 sdocVersions（不取版本内容 doc），单个版本的整份文档经 sdocVersion（较重，按版本读取）。
  * 内置文档只读，修改须先创建副本（后端 FORBIDDEN）。
  *
  * @example
@@ -39,7 +40,13 @@ import {
 } from "../data/fixtures"
 import { viewDefContentSchema } from "./content-schemas"
 import { isOfType, SDOC_TYPE_CODES } from "./doc-types"
-import { type DocResolver, SdocConflictError } from "./resolvers"
+import {
+  type DocResolver,
+  SdocConflictError,
+  type SdocVersionAuthorType,
+  type SdocVersionSource,
+  type SdocVersionSummary
+} from "./resolvers"
 import {
   isAppStructureContent,
   isModuleDefContent,
@@ -262,6 +269,47 @@ const SET_USER_STATE_MUTATION = `
 
 /** 保存新版本时的版本来源：SOURCE 源码视图，EDIT 内容编辑 */
 type SdocSaveSource = "EDIT" | "SOURCE"
+
+/** 版本列表一页的条数（后端默认 20） */
+const VERSION_PAGE_SIZE = 20
+
+/** 版本列表：不取版本内容 doc（由后端按版本对象树拼装，较重） */
+const VERSIONS_QUERY = `
+  query SdocVersions($ref: String!, $first: Int, $offset: Int) {
+    sdocVersions(ref: $ref, first: $first, offset: $offset) {
+      total
+      items { versionNo current source authorType authorId createdAt }
+    }
+  }
+`
+
+/** 单个版本的整份文档 */
+const VERSION_DOC_QUERY = `
+  query SdocVersion($ref: String!, $versionNo: Int!) {
+    sdocVersion(ref: $ref, versionNo: $versionNo) { doc }
+  }
+`
+
+/** 后端 SdocVersion 的列表字段 */
+interface SdocVersionNode {
+  versionNo: number
+  current: boolean
+  source: SdocVersionSource
+  authorType: SdocVersionAuthorType
+  authorId: string | null
+  createdAt: string
+}
+
+function toVersionSummary(node: SdocVersionNode): SdocVersionSummary {
+  return {
+    versionNo: node.versionNo,
+    current: node.current,
+    source: node.source,
+    authorType: node.authorType,
+    authorId: node.authorId ?? undefined,
+    createdAt: node.createdAt
+  }
+}
 
 /** 后端 SdocDoc 的文档头字段（HEADER_FIELDS） */
 interface SdocHeaderNode {
@@ -694,5 +742,26 @@ export const graphqlDocResolver: DocResolver = {
       { ref, favorite: state.favorite ?? null, inInbox: state.inInbox ?? null }
     )
     return toSummary(data.setSdocDocUserState)
+  },
+  async listVersions(uid, options) {
+    const data = await graphqlRequest<{
+      sdocVersions: { total: number; items: SdocVersionNode[] }
+    }>(VERSIONS_QUERY, {
+      ref: uid,
+      first: options?.first ?? VERSION_PAGE_SIZE,
+      offset: options?.offset ?? 0
+    })
+    return {
+      items: data.sdocVersions.items.map(toVersionSummary),
+      total: data.sdocVersions.total
+    }
+  },
+  async getVersionDoc(uid, versionNo) {
+    const data = await graphqlRequest<{ sdocVersion: { doc: unknown } | null }>(VERSION_DOC_QUERY, {
+      ref: uid,
+      versionNo
+    })
+    const doc = data.sdocVersion?.doc
+    return isRecord(doc) ? doc : null
   }
 }

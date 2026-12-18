@@ -3,10 +3,11 @@ level: Practice
 layer: Model
 purpose: 文档引擎后端技术方案——engine.document 类结构、真理层与投影层分离的存储（内容寻址版本对象、PostgreSQL 表、动态字段、知识关联、Neo4j 关系投影）、版本保存、校验库，以及智能文档 sdoc.doc 的 GraphQL 接口、视频生成任务、分享与助理工具
 status: draft
-version: 0.14.0
+version: 0.14.1
 date: 2026-12-14
 author: AI/architect
 changelog:
+  - 2026-12-14 | v0.14.1 「接口」版本历史落地：sdocVersions / sdocVersion 以 ref 定位，DocAssembler 拼装；前端只复用 DocumentDiffViewer，比较前按键排序
   - 2026-12-14 | v0.14.0 「接口」补结构校验：新建与保存按类型 schema 校验（DocValidator，networknt json-schema-validator 3.x），失败附 extensions.issues；分区加 mine
   - 2026-12-14 | v0.13.0 新增「权限」：沿用四层授权，以头为权限边界，补字段级 access 方案与 Neo4j 不参与判定的理由、分步落地；权限码种子 v701
   - 2026-12-14 | v0.12.0 sdoc_doc 是「头」的登记表：头是节点的角色，节点与文档共用 uid 空间，经 doc.extract / doc.inline 提升或撤销；「一份文档怎么存」补表关系、对象树、增删改查与保存时序图
@@ -1077,8 +1078,8 @@ GraphQL 操作：
 | Query | `sdocParents(uid)` | 包含本文档的父文档（PG 一层反查） |
 | Query | `sdocDefinition(typeName, key)`、`sdocDefinitions(typeName, keys)` | 按键取定义：模块、视图、组件、应用、插件 |
 | Query | `sdocTags`、`sdocMyStats` | 标签计数；个人统计 |
-| Query | `sdocVersions(uid, page)` | 版本列表（前端复用 `DocumentVersionHistory`） |
-| Query | `sdocVersion(uid, versionNo)` | 版本快照 + 已解析素材 + 被引文档摘要 |
+| Query | `sdocVersions(ref, first, offset)` | 版本列表，新版本在前（版本号、是否当前、来源、作者、时间）；可读文档即可看全部历史 |
+| Query | `sdocVersion(ref, versionNo)` | 一个版本；`doc` 由 `DocAssembler` 沿对象树拼装（递归 CTE 取对象），与当前快照同形，只在请求时读取。素材解析与被引文档摘要未做 |
 | Query | `sdocComposition(uid, versionNo, depth)` | 组合树（Neo4j）及各子文档版本摘要 |
 | Query | `sdocBacklinks(uid)`、`sdocAssetUsages(source, assetId)`、`sdocKnowledge(uid)` | 引用本文档的文档；使用某素材的文档；知识卡片（Neo4j） |
 | Query | `sdocSamples`、`senseCatalog` | 内置示例列表；组件 / 视图 / 动效 / 模板目录 |

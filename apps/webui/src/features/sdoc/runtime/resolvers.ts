@@ -10,12 +10,7 @@ import { importRecords } from "../data/import-records"
 import { localAssets } from "../data/local-assets"
 import { sdocMedia } from "../media"
 import type { ViewDefContent } from "./content-schemas"
-import type {
-  AppStructureDoc,
-  ModuleDefDoc,
-  SdocListSection,
-  WidgetDefContent
-} from "./structure"
+import type { AppStructureDoc, ModuleDefDoc, SdocListSection, WidgetDefContent } from "./structure"
 
 /** 新建文档的版本来源：EDIT 编辑新建、IMPORT 导入、TEMPLATE 套用模板 */
 export type SdocCreateSource = "EDIT" | "IMPORT" | "TEMPLATE"
@@ -26,6 +21,30 @@ export class SdocConflictError extends Error {
     super(message)
     this.name = "SdocConflictError"
   }
+}
+
+/** 版本来源：内置、编辑、源码、导入、模板、副本 */
+export type SdocVersionSource = "BUILTIN" | "EDIT" | "SOURCE" | "IMPORT" | "TEMPLATE" | "COPY"
+
+/** 版本作者类型：用户或系统 */
+export type SdocVersionAuthorType = "USER" | "SYSTEM"
+
+/** 版本列表中的一项：不含版本内容（doc 较重，按版本单独读取，见 getVersionDoc） */
+export interface SdocVersionSummary {
+  versionNo: number
+  /** 是否为文档的当前版本 */
+  current: boolean
+  source: SdocVersionSource
+  authorType: SdocVersionAuthorType
+  /** 作者用户 ID；系统写入时为空 */
+  authorId?: string
+  createdAt: string
+}
+
+/** 版本列表的一页：新版本在前 */
+export interface SdocVersionPage {
+  items: SdocVersionSummary[]
+  total: number
 }
 
 /** 列表的附加筛选 */
@@ -97,6 +116,13 @@ export interface DocResolver {
     ref: string,
     state: { favorite?: boolean; inInbox?: boolean }
   ): Promise<SdocDocSummary>
+  /** 文档的版本列表（新版本在前，不含版本内容）；无权读取或文档不存在时为空页 */
+  listVersions(uid: string, options?: { first?: number; offset?: number }): Promise<SdocVersionPage>
+  /**
+   * 某个版本的整份文档（与完整文档快照同形：身份、元数据、content、layouts），由后端按版本拼装；
+   * 无权读取或版本不存在时为 null
+   */
+  getVersionDoc(uid: string, versionNo: number): Promise<Record<string, unknown> | null>
 }
 
 /**

@@ -75,8 +75,8 @@ related:
 ### #13407 版本历史读取
 
 - **优先级**：P1
-- **状态**：⏳ 待开发
-- `sdocVersions(uid, page)`、`sdocVersion(uid, versionNo)`：按对象树还原历史版本（DocAssembler）；前端版本列表与对比。
+- **状态**：✅ 已完成（未编译、未运行）
+- `sdocVersions(ref, first, offset)`、`sdocVersion(ref, versionNo)`：按对象树还原历史版本（DocAssembler）；前端版本列表与对比（画板菜单「版本历史」）。未做：恢复为新版本、素材解析与被引文档摘要。
 
 ### #13408 分享与关系权限
 

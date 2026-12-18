@@ -15,6 +15,7 @@ import org.springframework.stereotype.Controller;
 import com.xuejiai.aaf.module.sdoc.SdocAuthorities;
 import com.xuejiai.aaf.module.sdoc.doc.service.SdocDocService;
 import com.xuejiai.aaf.module.sdoc.doc.service.SdocDocWriteService;
+import com.xuejiai.aaf.module.sdoc.doc.service.SdocVersionService;
 import com.xuejiai.aaf.module.sdoc.doc.vo.SdocCompositionNodeVO;
 import com.xuejiai.aaf.module.sdoc.doc.vo.SdocDocCreateInput;
 import com.xuejiai.aaf.module.sdoc.doc.vo.SdocDocFilterInput;
@@ -22,6 +23,8 @@ import com.xuejiai.aaf.module.sdoc.doc.vo.SdocDocPageVO;
 import com.xuejiai.aaf.module.sdoc.doc.vo.SdocDocSaveInput;
 import com.xuejiai.aaf.module.sdoc.doc.vo.SdocDocVO;
 import com.xuejiai.aaf.module.sdoc.doc.vo.SdocTypeVO;
+import com.xuejiai.aaf.module.sdoc.doc.vo.SdocVersionPageVO;
+import com.xuejiai.aaf.module.sdoc.doc.vo.SdocVersionVO;
 
 import lombok.RequiredArgsConstructor;
 
@@ -45,6 +48,7 @@ public class SdocGraphQlController {
 
     private final SdocDocService sdocDocService;
     private final SdocDocWriteService sdocDocWriteService;
+    private final SdocVersionService sdocVersionService;
 
     /** 按 uid 或短码读取文档当前版本。 */
     @QueryMapping
@@ -61,6 +65,27 @@ public class SdocGraphQlController {
             @Argument Integer first,
             @Argument Integer offset) {
         return sdocDocService.list(filter, first, offset);
+    }
+
+    /** 版本列表，新版本在前；文档不存在或无权读取时为空页。 */
+    @QueryMapping
+    @PreAuthorize(SdocAuthorities.HAS_DOC_READ)
+    public SdocVersionPageVO sdocVersions(
+            @Argument String ref, @Argument Integer first, @Argument Integer offset) {
+        return sdocVersionService.versions(ref, first, offset);
+    }
+
+    /** 按版本号读一个版本；不存在或无权读取时为 null。 */
+    @QueryMapping
+    @PreAuthorize(SdocAuthorities.HAS_DOC_READ)
+    public SdocVersionVO sdocVersion(@Argument String ref, @Argument int versionNo) {
+        return sdocVersionService.version(ref, versionNo).orElse(null);
+    }
+
+    /** 该版本的整份文档，按对象树拼装；只在请求了 doc 字段时读取。 */
+    @SchemaMapping(typeName = "SdocVersion", field = "doc")
+    public Map<String, Object> versionDoc(SdocVersionVO version) {
+        return sdocVersionService.doc(version);
     }
 
     /** 记本人打开了这份文档（画板真正打开时由前端调用）。 */

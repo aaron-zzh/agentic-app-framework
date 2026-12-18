@@ -5,8 +5,9 @@
  * 模块定义、视图定义各读一次全量列表，按键用 select 取出。
  * 读取不记「打开」；画板显示文档时调 useMarkSdocDocOpened。
  * 保鲜时间按类别统一定义（见下方 DEFINITION_CACHE / USER_CACHE / DOC_CACHE）；画板菜单「刷新」用 useRefreshSdocDoc。
+ * 版本历史：useSdocVersions 分页列版本（不含内容），useSdocVersionDoc 读单个版本的整份文档（版本不可变，不过期）。
  * 写入：保存类修改（useSaveSdocDocSource、useUpdateSdocDocContent）以完整文档缓存为基线，成功后写回返回的文档并只失效
- * 该文档相关的查询、各分区列表与定义查询（定义类文档）；冲突时提示刷新，不自动覆盖。新建、垃圾箱、收藏与收集箱各有 hook。
+ * 该文档相关的查询（含版本列表）、各分区列表与定义查询（定义类文档）；冲突时提示刷新，不自动覆盖。新建、垃圾箱、收藏与收集箱各有 hook。
  *
  * @example
  * const { data: docs } = useSdocDocs({ section: "recent" })
@@ -32,6 +33,7 @@
 import {
   type QueryClient,
   type QueryKey,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient
@@ -86,6 +88,10 @@ export const sdocQueryKeys = {
   viewDefs: () => ["sdoc", "view-defs"] as const,
   widgetDefs: () => ["sdoc", "widget-defs"] as const,
   myStats: () => ["sdoc", "my-stats"] as const,
+  /** 文档的版本列表（分页累加） */
+  versions: (uid: string) => ["sdoc", "versions", uid] as const,
+  /** 某个版本的整份文档（版本不可变） */
+  version: (uid: string, versionNo: number) => ["sdoc", "version", uid, versionNo] as const,
   /** 保存类修改的 mutationKey：画板头部的保存状态按它与文档 uid 筛选 */
   save: () => ["sdoc", "save"] as const,
   /** 复制为本人文档的 mutationKey：不是对来源文档的保存，不计入保存状态 */
@@ -231,6 +237,41 @@ export function useSdocTags() {
   })
 }
 
+/** 版本列表一页的条数 */
+export const SDOC_VERSION_PAGE_SIZE = 20
+
+/**
+ * 文档的版本列表（新版本在前，不含版本内容）：按页累加，「加载更多」调 fetchNextPage，已取条数达到 total 时没有下一页。
+ * uid 为空时不查询；保鲜同用户文档，保存与「刷新」时失效。
+ */
+export function useSdocVersions(uid: string | null) {
+  const { docs } = useSdocRuntime()
+  return useInfiniteQuery({
+    queryKey: sdocQueryKeys.versions(uid ?? ""),
+    queryFn: ({ pageParam }) =>
+      docs.listVersions(uid ?? "", { first: SDOC_VERSION_PAGE_SIZE, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, pages) => {
+      const loaded = pages.reduce((count, page) => count + page.items.length, 0)
+      return lastPage.items.length > 0 && loaded < lastPage.total ? loaded : undefined
+    },
+    enabled: uid !== null,
+    ...USER_CACHE
+  })
+}
+
+/** 某个版本的整份文档：版本不可变，会话内不过期、不回收；uid 或 versionNo 为空时不查询 */
+export function useSdocVersionDoc(uid: string | null, versionNo: number | null) {
+  const { docs } = useSdocRuntime()
+  return useQuery({
+    queryKey: sdocQueryKeys.version(uid ?? "", versionNo ?? 0),
+    queryFn: () => (uid && versionNo !== null ? docs.getVersionDoc(uid, versionNo) : null),
+    enabled: uid !== null && versionNo !== null,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: Number.POSITIVE_INFINITY
+  })
+}
+
 /**
  * 文档本身的查询键：完整文档、摘要（按 uid 与短码）、按短码的完整文档与父文档。
  * withDoc 为 false 时不含完整文档（保存后已用 setQueryData 写回）。
@@ -266,13 +307,13 @@ function invalidateAll(queryClient: QueryClient, keys: QueryKey[]) {
 
 /**
  * 刷新一篇文档（画板菜单「刷新」，调试与推送中断时的兜底）：重取该文档的完整文档、摘要（按 uid 与短码）、
- * 按短码的完整文档与父文档，以及其类型文档；文档本身是定义类时一并重取对应的定义查询。
+ * 按短码的完整文档、父文档与版本列表，以及其类型文档；文档本身是定义类时一并重取对应的定义查询。
  */
 export function useRefreshSdocDoc() {
   const queryClient = useQueryClient()
   return useCallback(
     (doc: SdocDocSummary) => {
-      const keys = docOwnKeys(doc)
+      const keys: QueryKey[] = [...docOwnKeys(doc), sdocQueryKeys.versions(doc.uid)]
       if (doc.type) {
         keys.push(
           sdocQueryKeys.doc(doc.type.uid),
@@ -335,7 +376,7 @@ async function baseDocOf(
 }
 
 /**
- * 保存类修改的缓存处理：成功后把返回的文档写入完整文档缓存，失效其摘要、按短码的读取、父文档、各分区列表，
+ * 保存类修改的缓存处理：成功后把返回的文档写入完整文档缓存，失效其摘要、按短码的读取、父文档、版本列表、各分区列表，
  * 定义类文档连同定义查询；保存冲突时提示后端说明并给出「刷新」（重取该文档），不自动覆盖。
  */
 function useSaveCallbacks() {
@@ -346,6 +387,7 @@ function useSaveCallbacks() {
       queryClient.setQueryData(sdocQueryKeys.doc(saved.uid), saved)
       void invalidateAll(queryClient, [
         ...docOwnKeys(saved, false),
+        sdocQueryKeys.versions(saved.uid),
         LIST_KEY,
         ...definitionKeys(saved)
       ])
@@ -404,13 +446,8 @@ export function useCreateSdocDocs() {
   const { docs } = useSdocRuntime()
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({
-      docs: drafts,
-      source
-    }: {
-      docs: SdocDocSummary[]
-      source: SdocCreateSource
-    }) => docs.createDocs(drafts, source),
+    mutationFn: ({ docs: drafts, source }: { docs: SdocDocSummary[]; source: SdocCreateSource }) =>
+      docs.createDocs(drafts, source),
     onSuccess: (created) => {
       for (const doc of created) queryClient.setQueryData(sdocQueryKeys.doc(doc.uid), doc)
       void invalidateAll(queryClient, [LIST_KEY, sdocQueryKeys.myStats(), sdocQueryKeys.tags()])

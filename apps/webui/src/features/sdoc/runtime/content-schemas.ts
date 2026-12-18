@@ -88,7 +88,9 @@ export const navEntrySchema = z
     open: z
       .enum(["panel", "board"])
       .optional()
-      .describe("打开方式：panel 在导航二级面板列出（目录默认），board 在焦点画板打开；不写时按类型决定")
+      .describe(
+        "打开方式：panel 在导航二级面板列出（目录默认），board 在焦点画板打开；不写时按类型决定"
+      )
   })
   .refine((entry) => (entry.ref === undefined) !== (entry.command === undefined), {
     message: "ref 与 command 须恰有一个"

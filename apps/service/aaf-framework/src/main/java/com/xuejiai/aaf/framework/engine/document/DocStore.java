@@ -42,6 +42,12 @@ public class DocStore {
             WHERE d.deleted = FALSE
             """;
 
+    private static final String VERSION_SELECT =
+            """
+            SELECT id, version_no, encode(root_hash, 'hex') AS root_hash, source, author_type, author_id, create_time
+            FROM sdoc_version
+            """;
+
     private final JdbcTemplate jdbcTemplate;
 
     // ---------------------------------------------------------------- 读取
@@ -106,6 +112,79 @@ public class DocStore {
                                 rs.getString("mode"),
                                 rs.getObject("pinned_version_no", Integer.class)),
                 docId);
+    }
+
+    /** 版本列表，新版本在前。 */
+    public List<DocVersionRow> findVersions(long docId, int limit, int offset) {
+        return jdbcTemplate.query(
+                VERSION_SELECT + " WHERE doc_id = ? ORDER BY version_no DESC LIMIT ? OFFSET ?",
+                DocStore::mapVersion,
+                docId,
+                limit,
+                offset);
+    }
+
+    /** 版本数。 */
+    public int countVersions(long docId) {
+        var count =
+                jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM sdoc_version WHERE doc_id = ?", Integer.class, docId);
+        return count == null ? 0 : count;
+    }
+
+    /** 按版本号取一个版本。 */
+    public Optional<DocVersionRow> findVersion(long docId, int versionNo) {
+        return jdbcTemplate
+                .query(
+                        VERSION_SELECT + " WHERE doc_id = ? AND version_no = ?",
+                        DocStore::mapVersion,
+                        docId,
+                        versionNo)
+                .stream()
+                .findFirst();
+    }
+
+    /**
+     * 版本对象：根对象及其全部后代（递归 CTE 沿 children），按十六进制哈希。对象不可变，同一哈希只返回一行。
+     *
+     * @return 哈希 → 对象（body 为 JSON 文本）
+     */
+    public Map<String, DocStoredObject> findObjectTree(String rootHash) {
+        var result = new LinkedHashMap<String, DocStoredObject>();
+        jdbcTemplate.query(
+                """
+                WITH RECURSIVE tree(hash) AS (
+                    SELECT decode(?, 'hex')
+                    UNION
+                    SELECT c.child FROM tree
+                    JOIN sdoc_object o ON o.hash = tree.hash
+                    CROSS JOIN LATERAL unnest(o.children) AS c(child))
+                SELECT encode(o.hash, 'hex') AS hash, o.kind, o.body::text AS body,
+                       ARRAY(SELECT encode(x, 'hex') FROM unnest(o.children) WITH ORDINALITY AS t(x, n) ORDER BY n)
+                           AS children
+                FROM sdoc_object o JOIN tree ON tree.hash = o.hash
+                """,
+                rs -> {
+                    var children = (String[]) rs.getArray("children").getArray();
+                    var hash = rs.getString("hash");
+                    result.put(
+                            hash,
+                            new DocStoredObject(
+                                    hash, rs.getString("kind"), rs.getString("body"), List.of(children)));
+                },
+                rootHash);
+        return result;
+    }
+
+    private static DocVersionRow mapVersion(ResultSet rs, int rowNum) throws SQLException {
+        return new DocVersionRow(
+                rs.getLong("id"),
+                rs.getInt("version_no"),
+                rs.getString("root_hash"),
+                rs.getString("source"),
+                rs.getString("author_type"),
+                rs.getObject("author_id", Long.class),
+                rs.getTimestamp("create_time").toInstant());
     }
 
     /** 文档头（按内部 id），供投影器读取当前版本。 */
