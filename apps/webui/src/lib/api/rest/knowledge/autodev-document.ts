@@ -14,7 +14,7 @@ export const autodevDocApi = {
   create: (dto: { title: string; filePath: string; docType?: string; content?: string }) =>
     backendApi.post<Document>(`${BASE}`, dto),
   update: (id: number, content: string) => backendApi.put<Document>(`${BASE}/${id}`, content),
-  import: () => backendApi.post<number>(`${BASE}/import`),
+  import: (path: string) => backendApi.post<number>(`${BASE}/import`, { path }),
   relations: (id: number) => backendApi.get<DocRelationGraph>(`${BASE}/${id}/relations`),
   search: (q: string) =>
     backendApi.get<DocSearchResult[]>(`${BASE}/search?q=${encodeURIComponent(q)}`)

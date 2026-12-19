@@ -23,4 +23,11 @@ describe("autodevDocApi", () => {
     await autodevDocApi.update(42, "# 开发文档")
     expect(backendApiMock.put).toHaveBeenCalledWith("/autodev/docs/42", "# 开发文档")
   })
+
+  it("导入应按路径提交", async () => {
+    await autodevDocApi.import("docs/design/x.md")
+    expect(backendApiMock.post).toHaveBeenCalledWith("/autodev/docs/import", {
+      path: "docs/design/x.md"
+    })
+  })
 })

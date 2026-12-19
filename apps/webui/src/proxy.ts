@@ -23,6 +23,7 @@ const PROTECTED_PATHS = [
   "/trash",
   "/admin",
   "/device",
+  "/auto-dev",
   "/examples/ocr",
   "/examples/realtime-conversation"
 ]

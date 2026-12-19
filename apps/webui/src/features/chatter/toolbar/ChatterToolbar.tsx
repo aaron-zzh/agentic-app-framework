@@ -55,8 +55,6 @@ import {
   SelectTrigger,
   SelectValue
 } from "@/components/ui/select"
-// 临时注释：AI/Kiro 切换已隐藏
-// import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import type { ChatterPreset, ChatterTarget } from "@/features/chatter/types"
 import { useAgentRunStore } from "@/features/livechat/runtime/agent-run-store"
 import { type AssistantItem, useAssistants, useChatSessions } from "@/lib/api/rest/ai"
@@ -71,7 +69,7 @@ interface ChatterToolbarProps {
   toolbar?: ReactNode
   dragProps?: React.HTMLAttributes<HTMLDivElement>
   availableModes?: ("panel" | "page")[]
-  /** 隐藏 AI/Kiro 切换和角色选择器 */
+  /** 隐藏 target 切换和角色选择器 */
   hideRoleSwitch?: boolean
   /** 固定会话标题；存在时禁用会话与 target 切换。 */
   fixedTitle?: string
@@ -89,31 +87,9 @@ function roleOptionValue(assistantId: string, roleKey: string): string {
   return JSON.stringify([assistantId, roleKey])
 }
 
-// 临时注释：AI/Kiro 切换已隐藏，以下目标列表与图标暂不使用
-// function getAvailableTargets(preset: ChatterPreset): ChatterTarget["type"][] {
-//   switch (preset) {
-//     case "ai":
-//       return ["ai", "kiro"]
-//     case "kiro":
-//       return ["kiro", "ai"]
-//     case "livechat":
-//       return ["ai", "kiro", "user"]
-//     case "guest":
-//       return []
-//   }
-// }
-//
-// const TARGET_ICONS: Record<ChatterTarget["type"], ReactNode> = {
-//   ai: <Sparkles className="size-3.5" />,
-//   guest: <MessageSquareIcon className="size-3.5" />,
-//   kiro: <Bot className="size-3.5" />,
-//   user: <User className="size-3.5" />
-// }
-
 const TARGET_LABELS: Record<ChatterTarget["type"], string> = {
   ai: "AI",
   guest: "客服",
-  kiro: "Kiro",
   user: "用户"
 }
 
@@ -128,7 +104,6 @@ export function ChatterToolbar({
   hideRoleSwitch = false,
   fixedTitle
 }: ChatterToolbarProps) {
-  // const targets = getAvailableTargets(preset) // 临时注释：AI/Kiro 切换已隐藏
   const showRoleSelector = target.type === "ai" && fixedTitle === undefined
   const layoutOverride = useChatterStore((s) => s.layoutOverride)
   const setLayoutOverride = useChatterStore((s) => s.setLayoutOverride)
@@ -139,7 +114,7 @@ export function ChatterToolbar({
   const isPageMode = layoutOverride === "page"
   const canPanel = availableModes.includes("panel")
   const canPage = availableModes.includes("page")
-  const hasVoice = preset === "ai" || preset === "kiro"
+  const hasVoice = preset === "ai"
 
   const { data: assistants } = useAssistants()
   const roleOptions: AssistantRoleOption[] = (assistants ?? []).flatMap((assistant) =>
@@ -264,34 +239,7 @@ export function ChatterToolbar({
           ) : hideRoleSwitch ? (
             <span className="flex-1" />
           ) : (
-            <>
-              {/* 临时注释：AI/Kiro 切换，当前仅保留 AI 助理模式
-              <ToggleGroup
-                value={[target.type]}
-                onValueChange={(value: string[]) => {
-                  const newType = value.find((v) => v !== target.type) ?? target.type
-                  if (newType !== target.type) {
-                    onTargetChange({ ...target, type: newType as ChatterTarget["type"] })
-                  }
-                }}
-                size="sm"
-                spacing={0}
-              >
-                {targets.map((targetType) => (
-                  <ToggleGroupItem
-                    key={targetType}
-                    value={targetType}
-                    aria-label={TARGET_LABELS[targetType]}
-                  >
-                    {TARGET_ICONS[targetType]}
-                    <span className="ml-1 text-xs">{TARGET_LABELS[targetType]}</span>
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-              */}
-
-              {roleSelector}
-            </>
+            roleSelector
           )}
         </>
       )}

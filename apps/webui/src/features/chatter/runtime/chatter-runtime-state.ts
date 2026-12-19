@@ -110,8 +110,5 @@ export function resolveChatterAguiPath(target: ChatterTarget): string {
   if (target.type === "guest") {
     return "/public/customer-service/run"
   }
-  if (target.type === "kiro") {
-    return "/autodev/kiro/run"
-  }
   return "/agui/run"
 }

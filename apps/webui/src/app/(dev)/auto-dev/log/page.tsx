@@ -1,11 +1,10 @@
 /**
- * 开发日志面板（/workspace/dev/log）
+ * 开发日志面板（/auto-dev/log）
  * 左侧任务编号列表 + 右侧 Markdown 时间线视图
  * @author AaronZZH & Kiro
  */
 "use client"
 
-import { useQuery } from "@tanstack/react-query"
 import { CheckCircle2, Circle, Search } from "lucide-react"
 import { useMemo, useState } from "react"
 
@@ -15,8 +14,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Skeleton } from "@/components/ui/skeleton"
-import { request } from "@/lib/api/rest/crud"
-import type { DocTreeNode, Document } from "@/lib/types/document"
+import { useAutodevDoc, useAutodevDocTree } from "@/lib/api/rest/knowledge/autodev-document"
+import type { DocTreeNode } from "@/lib/types/document"
 import { cn } from "@/lib/utils/cn"
 
 /** 从文档树中筛选 dev-log 文档 */
@@ -70,16 +69,8 @@ export default function DevLogPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [search, setSearch] = useState("")
 
-  const { data: tree, isLoading: treeLoading } = useQuery({
-    queryKey: ["autodev-docs", "tree"],
-    queryFn: () => request<DocTreeNode[]>("/autodev/docs/tree")
-  })
-
-  const { data: doc, isLoading: docLoading } = useQuery({
-    queryKey: ["autodev-docs", selectedId],
-    queryFn: () => request<Document>(`/autodev/docs/${selectedId}`),
-    enabled: selectedId != null
-  })
+  const { data: tree, isLoading: treeLoading } = useAutodevDocTree()
+  const { data: doc, isLoading: docLoading } = useAutodevDoc(selectedId)
 
   const devLogs = useMemo(() => collectDevLogs(tree ?? []), [tree])
 

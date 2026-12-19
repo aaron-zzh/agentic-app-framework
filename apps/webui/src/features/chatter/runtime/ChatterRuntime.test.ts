@@ -49,16 +49,6 @@ describe("Chatter 任务模型 forwardedProps", () => {
     })
     expect(props).not.toHaveProperty("assistantId")
   })
-
-  it("Kiro 场景不应注入 Assistant 调用参数", () => {
-    const props = buildChatterForwardedProps({
-      scope: "global",
-      target: { type: "kiro" }
-    })
-
-    expect(props).not.toHaveProperty("assistantId")
-    expect(props).not.toHaveProperty("taskModelSelection")
-  })
 })
 
 describe("Chatter 线程共享状态", () => {

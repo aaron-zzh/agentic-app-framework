@@ -4,10 +4,9 @@
  */
 "use client"
 
-import { useQueryClient } from "@tanstack/react-query"
-import { Bot, Edit, ExternalLink, FileText, Plus, RefreshCw } from "lucide-react"
+import { Edit, ExternalLink, FileText, Plus, RefreshCw } from "lucide-react"
 import Link from "next/link"
-import { useCallback, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { toast } from "sonner"
@@ -23,9 +22,7 @@ import { Button } from "@/components/ui/button"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { KiroAgentDrawer } from "@/features/livechat/kiro/KiroAgentDrawer"
 import {
-  docKeys,
   useDocTree,
   useDocument,
   useImportDocs,
@@ -33,7 +30,6 @@ import {
   useUnpublishDocument
 } from "@/lib/api/rest/system"
 import { paths } from "@/lib/constants/paths"
-import { useDocEvents } from "@/lib/hooks/use-doc-events"
 import type { DocTreeNode } from "@/lib/types/document"
 import { DocCreateDialog } from "./DocCreateDialog"
 import { DocRelationGraph } from "./DocRelationGraph"
@@ -55,25 +51,14 @@ type PublishTab = "all" | "draft" | "published"
 export default function DocsPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
-  const [kiroOpen, setKiroOpen] = useState(false)
   const [contentTab, setContentTab] = useState("content")
   const [publishTab, setPublishTab] = useState<PublishTab>("all")
 
-  const queryClient = useQueryClient()
   const { data: tree, isLoading: treeLoading } = useDocTree()
   const { data: doc, isLoading: docLoading } = useDocument(selectedId)
   const { mutate: importDocs, isPending: importing } = useImportDocs()
   const { mutate: publish, isPending: publishing } = usePublishDocument()
   const { mutate: unpublish, isPending: unpublishing } = useUnpublishDocument()
-
-  /** SSE 文档变更通知 */
-  const handleDocUpdate = useCallback(() => {
-    if (selectedId) {
-      queryClient.invalidateQueries({ queryKey: docKeys.detail(selectedId) })
-    }
-  }, [selectedId, queryClient])
-
-  useDocEvents(selectedId, handleDocUpdate)
 
   const hasPublishedVersion = doc?.publishedVersionId != null
   const isCurrentVersionPublished =
@@ -338,14 +323,6 @@ export default function DocsPage() {
 
       {/* 新建文档弹窗 */}
       <DocCreateDialog open={createOpen} onOpenChange={setCreateOpen} />
-
-      {/* Kiro Agent 悬浮按钮 */}
-      <div className="fixed right-6 bottom-6 z-50">
-        <Button size="icon" className="rounded-full shadow-lg" onClick={() => setKiroOpen(true)}>
-          <Bot className="size-5" />
-        </Button>
-      </div>
-      <KiroAgentDrawer open={kiroOpen} onOpenChange={setKiroOpen} />
     </PageContainer>
   )
 }

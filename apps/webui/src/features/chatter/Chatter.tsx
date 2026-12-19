@@ -11,9 +11,6 @@
  * // AI 助手面板
  * <Chatter preset="ai" layout="panel" />
  *
- * // Kiro Agent 弹窗
- * <Chatter preset="kiro" layout="dialog" open onOpenChange={setOpen} />
- *
  * // 用户聊天抽屉
  * <Chatter preset="livechat" layout="drawer" targetUserId="user-123" />
  * ```
@@ -47,8 +44,6 @@ function presetToTarget(
   assistantId?: string
 ): ChatterTarget {
   switch (preset) {
-    case "kiro":
-      return { type: "kiro", agentRole }
     case "livechat":
       return { type: "user", userId: targetUserId }
     case "guest":

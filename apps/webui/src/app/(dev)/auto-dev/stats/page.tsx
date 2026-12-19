@@ -1,5 +1,5 @@
 /**
- * 迭代统计仪表盘（/workspace/dev/stats）
+ * 迭代统计仪表盘（/auto-dev/stats）
  * 燃尽图 + 任务完成率 + 质量指标 + 提交历史
  * @author AaronZZH & Kiro
  */

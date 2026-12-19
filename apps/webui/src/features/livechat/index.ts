@@ -8,7 +8,7 @@
  * @author AaronZZH & Kiro
  */
 
-// 布局（仅 KiroAgentDrawer 内部使用，不作为公开 API）
+// 布局
 export { ChatLayout } from "./ChatLayout"
 // 对话分支
 export {

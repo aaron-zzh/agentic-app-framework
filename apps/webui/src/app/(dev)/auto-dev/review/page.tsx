@@ -2,7 +2,7 @@
 
 /**
  * AI 产出总览——查看所有助理工作成果，支持筛选、调整、回退
- * 路由：/workspace/dev/review
+ * 路由：/auto-dev/review
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"

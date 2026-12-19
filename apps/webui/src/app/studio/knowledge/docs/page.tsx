@@ -6,7 +6,6 @@
 
 "use client"
 
-import { useQueryClient } from "@tanstack/react-query"
 import { FileText, GitCompare, Plus, Trash2 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
@@ -27,13 +26,11 @@ import { KnowledgeSourceVersionComparison } from "@/features/knowledge/component
 import { DocumentEditor } from "@/features/studio/content/DocumentEditor"
 import type { DocListItem } from "@/lib/api/rest/system/document"
 import {
-  docKeys,
   useCreateDocument,
   useDeleteDocument,
   useDocList,
   useDocument
 } from "@/lib/api/rest/system/document"
-import { useDocEvents } from "@/lib/hooks/use-doc-events"
 
 const DOC_TYPE_GROUPS = [
   { key: "spec", label: "规格" },
@@ -57,7 +54,6 @@ export default function StudioKnowledgeDocsPage() {
     documentId: number
     versionId: number
   } | null>(null)
-  const queryClient = useQueryClient()
 
   const { data: list, isLoading: treeLoading } = useDocList()
   const { mutate: createDocMutate, isPending: creating } = useCreateDocument()
@@ -96,12 +92,6 @@ export default function StudioKnowledgeDocsPage() {
         }
       }
     )
-
-  useDocEvents(typeof selectedId === "number" ? selectedId : null, () => {
-    queryClient.invalidateQueries({ queryKey: docKeys.list })
-    if (typeof selectedId === "number")
-      queryClient.invalidateQueries({ queryKey: docKeys.detail(selectedId) })
-  })
 
   const grouped = useMemo(() => {
     const allNodes: DocListItem[] = []

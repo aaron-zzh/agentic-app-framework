@@ -124,8 +124,7 @@ export const restEndpoints = {
     gitCiDeploy: "/autodev/git/ci/deploy",
     gitCiRecent: "/autodev/git/ci/recent",
     gitCiTrigger: "/autodev/git/ci/trigger",
-    gitLog: "/autodev/git/log",
-    kiroAgents: "/autodev/kiro/agents"
+    gitLog: "/autodev/git/log"
   },
   entity: {
     activityLog: "/activity-log",

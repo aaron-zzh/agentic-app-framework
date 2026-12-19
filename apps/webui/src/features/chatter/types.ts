@@ -9,7 +9,7 @@ import type { Toolkit } from "@assistant-ui/react"
 import type { ReactNode } from "react"
 
 /** 场景预设：决定默认 target + 是否持久化 */
-export type ChatterPreset = "ai" | "kiro" | "livechat" | "guest"
+export type ChatterPreset = "ai" | "livechat" | "guest"
 
 /** 布局模式 */
 export type ChatterLayout = "panel" | "dialog" | "drawer" | "page"
@@ -33,7 +33,7 @@ export const DEFAULT_CHATTER_DISPLAY_PREFERENCES: ChatterDisplayPreferences = {
 
 /** 对话目标 */
 export interface ChatterTarget {
-  type: "ai" | "guest" | "kiro" | "user"
+  type: "ai" | "guest" | "user"
   agentRole?: string
   /** 显式指定 Skill code（AAF-107 #10708），与 agentRole 各自独立可选。 */
   agentSkill?: string

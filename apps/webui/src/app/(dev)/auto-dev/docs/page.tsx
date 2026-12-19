@@ -1,14 +1,14 @@
 /**
- * 开发文档页面（/workspace/dev/docs）
- * 三栏 ResizablePanel：左侧文件树+大纲 | 中间文档/图谱 | 右侧 Kiro Agent 对话
+ * 开发文档页面（/auto-dev/docs）
+ * 两栏 ResizablePanel：左侧文件树+大纲 | 右侧文档/图谱；支持 ?doc={id} 直接打开指定文档
  * @author AaronZZH & Kiro
  */
 "use client"
 
 import { DndContext } from "@dnd-kit/core"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Edit, FileText, Plus, RefreshCw } from "lucide-react"
-import { useCallback, useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { Download, Edit, FileText, Plus } from "lucide-react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { PageContainer } from "@/components/common/PageContainer"
 import { DocOutline } from "@/components/docs/DocOutline"
@@ -17,36 +17,21 @@ import { DocTree } from "@/components/docs/DocTree"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Chatter } from "@/features/chatter"
+import { useEventSource } from "@/features/auto-dev/hooks/use-event-source"
 import { RichTextEditor } from "@/features/rich-text-editor"
-import { request } from "@/lib/api/rest/crud"
 import {
   autodevDocKeys,
   useAutodevDoc,
   useAutodevDocRelations,
   useAutodevDocTree,
-  useImportAutodevDocs,
   useUpdateAutodevDoc
 } from "@/lib/api/rest/knowledge/autodev-document"
-import { useDocEvents } from "@/lib/hooks/use-doc-events"
 import { AutodevDocCreateDialog } from "./AutodevDocCreateDialog"
+import { AutodevDocImportDialog } from "./AutodevDocImportDialog"
 
-/** 获取可用 agent 角色列表 */
-function useKiroAgents() {
-  return useQuery({
-    queryKey: ["kiro", "agents"],
-    queryFn: () => request<string[]>("/autodev/kiro/agents")
-  })
-}
+const DOC_EVENT_NAMES = ["doc_updated"] as const
 
 export default function DevDocsPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null)
@@ -54,7 +39,7 @@ export default function DevDocsPage() {
   const [editOpen, setEditOpen] = useState(false)
   const [editContent, setEditContent] = useState("")
   const [createOpen, setCreateOpen] = useState(false)
-  const [agentRole, setAgentRole] = useState("")
+  const [importOpen, setImportOpen] = useState(false)
 
   const qc = useQueryClient()
   const { data: tree, isLoading: treeLoading } = useAutodevDocTree()
@@ -63,14 +48,24 @@ export default function DevDocsPage() {
     tab === "graph" ? selectedId : null
   )
   const { mutate: update, isPending: saving } = useUpdateAutodevDoc()
-  const { mutate: importDocs, isPending: importing } = useImportAutodevDocs()
-  const { data: agents } = useKiroAgents()
 
-  // SSE 订阅文档变更，自动刷新
-  const onDocUpdate = useCallback(() => {
-    if (selectedId) qc.invalidateQueries({ queryKey: autodevDocKeys.detail(selectedId) })
-  }, [selectedId, qc])
-  useDocEvents(selectedId, onDocUpdate)
+  // 从任务等入口带 ?doc={id} 跳转时直接打开该文档
+  useEffect(() => {
+    const id = Number(new URLSearchParams(window.location.search).get("doc"))
+    if (Number.isInteger(id) && id > 0) setSelectedId(id)
+  }, [])
+
+  // SSE 订阅当前文档的变更，自动刷新
+  useEventSource(
+    selectedId ? `/autodev/docs/events?docId=${selectedId}` : null,
+    DOC_EVENT_NAMES,
+    () => {
+      if (selectedId) {
+        qc.invalidateQueries({ queryKey: autodevDocKeys.detail(selectedId) })
+        toast.info("文档已更新，已自动刷新")
+      }
+    }
+  )
 
   function handleEdit() {
     if (!doc) return
@@ -105,11 +100,10 @@ export default function DevDocsPage() {
                   <Button
                     size="sm"
                     variant="ghost"
-                    onClick={() => importDocs()}
-                    disabled={importing}
-                    title="同步本地文档"
+                    onClick={() => setImportOpen(true)}
+                    title="导入文档"
                   >
-                    <RefreshCw className={`size-3.5 ${importing ? "animate-spin" : ""}`} />
+                    <Download className="size-3.5" />
                   </Button>
                   <Button
                     size="sm"
@@ -148,7 +142,7 @@ export default function DevDocsPage() {
           <ResizableHandle withHandle />
 
           {/* 中间：文档内容 / 关系图谱 */}
-          <ResizablePanel defaultSize="50%" minSize="30%">
+          <ResizablePanel defaultSize="82%" minSize="30%">
             <div className="flex h-full flex-col">
               {!selectedId ? (
                 <div className="flex h-full items-center justify-center text-muted-foreground">
@@ -200,40 +194,6 @@ export default function DevDocsPage() {
               )}
             </div>
           </ResizablePanel>
-
-          <ResizableHandle withHandle />
-
-          {/* 右侧：Kiro Agent 对话（内嵌，无遮罩） */}
-          <ResizablePanel defaultSize="32%" minSize="20%" maxSize="50%">
-            <Chatter
-              preset="kiro"
-              layout="panel"
-              agentRole={agentRole}
-              toolbar={
-                <Select value={agentRole} onValueChange={(v) => setAgentRole(v ?? "")}>
-                  <SelectTrigger className="h-7 text-xs">
-                    <SelectValue placeholder="选择 Agent..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(
-                      agents ?? [
-                        "kiro_default",
-                        "product",
-                        "architect",
-                        "developer-service",
-                        "tester",
-                        "qa"
-                      ]
-                    ).map((role) => (
-                      <SelectItem key={role} value={role} className="text-xs">
-                        {role}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              }
-            />
-          </ResizablePanel>
         </ResizablePanelGroup>
       </DndContext>
 
@@ -262,6 +222,7 @@ export default function DevDocsPage() {
       </Dialog>
 
       <AutodevDocCreateDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <AutodevDocImportDialog open={importOpen} onOpenChange={setImportOpen} />
     </PageContainer>
   )
 }
