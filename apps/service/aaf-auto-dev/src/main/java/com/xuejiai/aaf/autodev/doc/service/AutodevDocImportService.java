@@ -8,8 +8,6 @@ import java.util.regex.*;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.context.event.ApplicationStartedEvent;
-import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.yaml.snakeyaml.Yaml;
@@ -20,8 +18,10 @@ import com.xuejiai.aaf.autodev.doc.domain.AutodevDocNode;
 import com.xuejiai.aaf.autodev.doc.repository.AutodevDocLinkRepository;
 import com.xuejiai.aaf.autodev.doc.repository.AutodevDocRelationRepository;
 import com.xuejiai.aaf.autodev.doc.repository.AutodevDocRepository;
+import com.xuejiai.aaf.common.exception.BusinessException;
+import com.xuejiai.aaf.common.exception.GlobalErrorCode;
 
-/** 开发文档导入服务：扫描 docs/ 目录，同步到 autodev_doc 表，提取引用关系写入 Neo4j。 */
+/** 开发文档导入服务：按需导入 docs/ 下指定文件或目录，同步到 autodev_doc 表，提取引用关系写入 Neo4j。 */
 @Service
 public class AutodevDocImportService {
 
@@ -43,23 +43,36 @@ public class AutodevDocImportService {
         this.docRelationRepository = docRelationRepository;
     }
 
-    /** 启动时自动触发全量导入。 */
-    @EventListener(ApplicationStartedEvent.class)
-    public void onStartup() {
-        log.info("启动时自动扫描 docs/ 目录（autodev_doc）");
-        // importAll();
-    }
-
-    /** 全量导入（手动触发或启动时调用）。 */
+    /**
+     * 按需导入：path 为相对项目根目录的单个 md 文件或目录，必须落在 docs/ 之内。
+     *
+     * @return 实际导入的文件数
+     */
     @Transactional
-    public int importAll() {
+    public int importPath(String path) {
         Path docsRoot = resolveDocsRoot();
-        if (!Files.exists(docsRoot)) {
-            log.warn("docs/ 目录不存在：{}", docsRoot);
-            return 0;
+        Path target = docsRoot.getParent().resolve(path).normalize();
+        if (!Files.exists(target)) {
+            throw new BusinessException(GlobalErrorCode.NOT_FOUND, "路径不存在：" + path);
+        }
+        try {
+            // 解析符号链接后再校验，防止经链接逃出 docs/
+            if (!target.toRealPath().startsWith(docsRoot.toRealPath())) {
+                throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "只能导入 docs/ 下的文档");
+            }
+        } catch (IOException e) {
+            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "无法读取路径：" + path);
         }
 
-        List<Path> mdFiles = collectMarkdownFiles(docsRoot);
+        List<Path> mdFiles;
+        if (Files.isDirectory(target)) {
+            mdFiles = collectMarkdownFiles(target);
+        } else if (target.toString().endsWith(".md")) {
+            mdFiles = List.of(target);
+        } else {
+            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "只能导入 .md 文件或目录");
+        }
+
         int count = 0;
         for (Path file : mdFiles) {
             try {
@@ -69,7 +82,7 @@ public class AutodevDocImportService {
                 log.warn("导入文件失败：{}，原因：{}", file, e.getMessage());
             }
         }
-        log.info("开发文档导入完成，共处理 {} 个文件", count);
+        log.info("开发文档导入完成：{}，共处理 {} 个文件", path, count);
         extractLinks();
         return count;
     }

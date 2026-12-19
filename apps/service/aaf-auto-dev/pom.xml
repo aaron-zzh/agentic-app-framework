@@ -38,6 +38,16 @@
 			<artifactId>caffeine</artifactId>
 		</dependency>
 
+		<!-- 独立开发库迁移：只用 flyway-core，不用 starter，避免触发主库的 Flyway 自动配置 -->
+		<dependency>
+			<groupId>org.flywaydb</groupId>
+			<artifactId>flyway-core</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.flywaydb</groupId>
+			<artifactId>flyway-database-postgresql</artifactId>
+		</dependency>
+
 		<!-- 工具 -->
 		<dependency>
 			<groupId>org.projectlombok</groupId>

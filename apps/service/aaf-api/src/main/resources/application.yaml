@@ -297,6 +297,17 @@ aaf:
       api-key: ${IQS_API_KEY:}
       base-url: ${IQS_BASE_URL:https://cloud-iqs.aliyuncs.com}
       engine-type: ${IQS_ENGINE_TYPE:CNLiteBasic}
+  autodev:
+    # 本地自动化开发（经 ACP 驱动 kiro-cli）总开关，默认关闭：关闭时不连接独立库，也不注册相关组件。
+    # 它会在本机以当前账号权限执行命令，只应在开发环境开启。
+    enabled: ${AAF_AUTODEV_ENABLED:false}
+    # 项目允许所在的根目录，项目路径规范化后必须落在其中；为空则不允许创建项目
+    allowed-roots: []
+    # 独立数据库（与主库同一 PostgreSQL 实例，库名 aaf_autodev），不随主库启动清理；库需预先创建
+    datasource:
+      url: jdbc:postgresql://${AAF_AUTODEV_DB_HOST:${DB_HOST:localhost}}:${AAF_AUTODEV_DB_PORT:${DB_PORT:5432}}/${AAF_AUTODEV_DB_NAME:aaf_autodev}
+      username: ${AAF_AUTODEV_DB_USERNAME:${DB_USERNAME:postgres}}
+      password: ${AAF_AUTODEV_DB_PASSWORD:${DB_PASSWORD:postgres}}
 
 management:
   info:

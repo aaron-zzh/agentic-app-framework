@@ -171,7 +171,7 @@ public class AutodevDocService {
             if (list == null) continue;
             for (SseEmitter emitter : list) {
                 try {
-                    emitter.send(SseEmitter.event().data(json));
+                    emitter.send(SseEmitter.event().name("doc_updated").data(json));
                 } catch (IOException e) {
                     log.debug("SSE 发送失败（客户端已断开）");
                 }

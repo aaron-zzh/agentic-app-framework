@@ -16,7 +16,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
-/** 开发文档管理接口（docs/ 目录同步，协作开发专用）。 */
+/** 开发文档管理接口（docs/ 目录按需导入与编辑，协作开发专用）。 */
 @Tag(name = "开发文档管理")
 @RestController
 @RequestMapping("/api/autodev/docs")
@@ -57,11 +57,11 @@ public class AutodevDocController {
         return Result.success(docService.update(id, content));
     }
 
-    @Operation(summary = "触发全量文档导入")
+    @Operation(summary = "按需导入指定文件或目录（限 docs/ 下）")
     @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
     @PostMapping("/import")
-    public Result<Integer> importDocs() {
-        return Result.success(importService.importAll());
+    public Result<Integer> importDocs(@Valid @RequestBody AutodevDocImportDTO dto) {
+        return Result.success(importService.importPath(dto.path()));
     }
 
     @Operation(summary = "获取文档关系图")
