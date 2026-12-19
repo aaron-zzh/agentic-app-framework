@@ -24,6 +24,7 @@ import java.util.List;
  * @param updatedAt 更新时间（ISO-8601）
  * @param favorite 本人收藏
  * @param inInbox 本人收集箱
+ * @param owned 本人是否为所有者（可修改、移入垃圾箱、在其中导入追加）
  */
 public record SdocDocVO(
         Long docId,
@@ -41,4 +42,5 @@ public record SdocDocVO(
         int versionNo,
         String updatedAt,
         boolean favorite,
-        boolean inInbox) {}
+        boolean inInbox,
+        boolean owned) {}

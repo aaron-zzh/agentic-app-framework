@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -50,6 +51,7 @@ public class SdocDocWriteService {
     private static final String STATUS_TRASHED = "TRASHED";
     private static final String AUTHOR_USER = "USER";
     private static final String SOURCE_COPY = "COPY";
+    private static final String SOURCE_IMPORT = "IMPORT";
     private static final String COPY_SUFFIX = "（副本）";
 
     /** 用户可新建的种类；类型、组件、插件属于定义，只由内置文档提供。 */
@@ -92,7 +94,8 @@ public class SdocDocWriteService {
             return List.of();
         }
         if (inputs.size() > MAX_BATCH) {
-            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "一次至多新建 " + MAX_BATCH + " 份文档");
+            throw new BusinessException(
+                    GlobalErrorCode.BAD_REQUEST, "一次至多新建 " + MAX_BATCH + " 份文档");
         }
         var uids = new ArrayList<UUID>(inputs.size());
         for (var input : inputs) {
@@ -251,6 +254,149 @@ public class SdocDocWriteService {
         return head.uid();
     }
 
+    // ---------------------------------------------------------------- 导入（服务端任务调用）
+
+    /**
+     * 导入组装出的整份文档。
+     *
+     * @param meta 元数据（可含身份键，写入时去掉）
+     * @param content 内容层
+     * @param layouts 视图层；没有时为空
+     */
+    public record ImportDraft(Map<String, Object> meta, Object content, Map<String, Object> layouts) {}
+
+    /**
+     * 导入写入结果。
+     *
+     * @param docId 文档内部 id
+     * @param uid 文档 uid
+     * @param versionNo 写入（或此前已写入）的版本号
+     */
+    public record ImportWritten(long docId, UUID uid, int versionNo) {}
+
+    /**
+     * 导入为新文档（AAF-143）：以当前用户（任务所有者）身份新建本人私有文档，写第 1 版，来源 IMPORT；按类型 schema 校验。
+     *
+     * <p>幂等：uid 由任务首次执行时生成并记下，重试沿用；该 uid 已存在且其版本带同一幂等键时直接返回该版本，不再写。
+     *
+     * @param uid 新文档 uid
+     * @param typeName 业务类型名
+     * @param idempotencyKey 版本幂等键（任务 uid）
+     */
+    @Transactional
+    public ImportWritten createFromImport(
+            UUID uid, String typeName, ImportDraft draft, String idempotencyKey) {
+        var userId = requireUser();
+        var existing = docStore.lockHead(uid);
+        if (existing.isPresent()) {
+            var docId = existing.get().id();
+            return versionNoOf(docId, idempotencyKey)
+                    .map(versionNo -> new ImportWritten(docId, uid, versionNo))
+                    .orElseThrow(
+                            () -> new BusinessException(GlobalErrorCode.BAD_REQUEST, "文档 uid 已存在：" + uid));
+        }
+        var type =
+                sdocDocService
+                        .typeByName(typeName)
+                        .orElseThrow(
+                                () -> new BusinessException(GlobalErrorCode.BAD_REQUEST, "类型不存在：" + typeName));
+        var kind = type.baseKind();
+        if (kind == null || !USER_KINDS.contains(kind)) {
+            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "不能新建该种类的文档：" + kind);
+        }
+        rejectDefinition(kind, draft.content());
+        var typeId =
+                docStore.findTypeDocId(typeName)
+                        .orElseThrow(
+                                () -> new BusinessException(GlobalErrorCode.BAD_REQUEST, "类型不存在：" + typeName));
+        var layouts = layoutsOf(draft.layouts());
+        validate(Optional.of(type), draft.content(), layouts);
+        var result =
+                docVersionWriter.write(
+                        new DocVersionWrite(
+                                uid,
+                                newShortCode(),
+                                kind,
+                                typeName,
+                                typeId,
+                                false,
+                                null,
+                                VISIBILITY_PRIVATE,
+                                OrgContext.getCurrentOrgId(),
+                                OrgContext.getCurrentWorkspaceId(),
+                                userId,
+                                metaOf(draft.meta()),
+                                draft.content(),
+                                layouts,
+                                SOURCE_IMPORT,
+                                AUTHOR_USER,
+                                userId,
+                                null,
+                                idempotencyKey));
+        return new ImportWritten(result.docId(), uid, result.versionNo());
+    }
+
+    /**
+     * 导入追加到已有文档（AAF-143）：锁文档头后读保存时的最新快照，交给 merge 合并，再写新版本（来源 IMPORT）。追加只增不改，总以最新版本为基线，不覆盖用户在导入期间的修改。
+     *
+     * <p>权限与保存相同：只允许所有者追加未进垃圾箱的非内置文档。幂等：已有带同一幂等键的版本时直接返回该版本，不再合并。
+     *
+     * @param ref 目标文档 uid 或短码
+     * @param idempotencyKey 版本幂等键（任务 uid）
+     * @param merge 最新快照（含元数据、content、layouts）→ 合并后的整份文档；在锁内调用
+     */
+    @Transactional
+    public ImportWritten appendFromImport(
+            String ref, String idempotencyKey, Function<Map<String, Object>, ImportDraft> merge) {
+        var userId = requireUser();
+        var head = owned(List.of(ref)).getFirst();
+        if (!STATUS_ACTIVE.equals(head.status())) {
+            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "垃圾箱中的文档不能追加导入，请先恢复");
+        }
+        var lock =
+                docStore.lockHead(head.uid())
+                        .orElseThrow(
+                                () -> new BusinessException(GlobalErrorCode.NOT_FOUND, "文档不存在"));
+        var done = versionNoOf(lock.id(), idempotencyKey);
+        if (done.isPresent()) {
+            return new ImportWritten(lock.id(), head.uid(), done.get());
+        }
+        var snapshot = new LinkedHashMap<String, Object>();
+        docStore.findSnapshotJson(lock.id())
+                .map(json -> JsonUtils.parseObject(json, Map.class))
+                .ifPresent(map -> ((Map<?, ?>) map).forEach((key, value) -> snapshot.put(String.valueOf(key), value)));
+        var draft = merge.apply(snapshot);
+        var meta = metaOf(draft.meta());
+        if (!(meta.get("title") instanceof String title) || title.isBlank()) {
+            meta.put("title", head.title() == null ? "" : head.title());
+        }
+        var layouts = layoutsOf(draft.layouts());
+        validate(sdocDocService.typeByUid(head.typeUid()), draft.content(), layouts);
+        var result =
+                docVersionWriter.write(
+                        new DocVersionWrite(
+                                head.uid(),
+                                head.shortCode(),
+                                head.kind(),
+                                head.typeName(),
+                                typeIdOf(head.typeUid()),
+                                false,
+                                null,
+                                head.visibility(),
+                                head.orgId(),
+                                head.workspaceId(),
+                                head.ownerId(),
+                                meta,
+                                draft.content(),
+                                layouts,
+                                SOURCE_IMPORT,
+                                AUTHOR_USER,
+                                userId,
+                                null,
+                                idempotencyKey));
+        return new ImportWritten(result.docId(), head.uid(), result.versionNo());
+    }
+
     // ---------------------------------------------------------------- 垃圾箱与删除
 
     /** 移入垃圾箱（已在垃圾箱的不变）；只允许所有者，内置文档拒绝。 */
@@ -271,7 +417,8 @@ public class SdocDocWriteService {
     @Transactional
     public int delete(List<String> refs) {
         var heads = owned(refs);
-        var notTrashed = heads.stream().filter(head -> !STATUS_TRASHED.equals(head.status())).toList();
+        var notTrashed =
+                heads.stream().filter(head -> !STATUS_TRASHED.equals(head.status())).toList();
         if (!notTrashed.isEmpty()) {
             throw new BusinessException(
                     GlobalErrorCode.BAD_REQUEST, "只能彻底删除垃圾箱中的文档：" + notTrashed.getFirst().title());
@@ -348,9 +495,7 @@ public class SdocDocWriteService {
                 .orElseThrow(() -> new BusinessException(GlobalErrorCode.NOT_FOUND, "文档不存在或无权读取"));
     }
 
-    /**
-     * 本人所有、可修改的文档头：须可读（组织与工作区范围）、非内置、所有者为本人；任一份不满足即整批拒绝。不存在与无权一律 NOT_FOUND，内置文档 FORBIDDEN。
-     */
+    /** 本人所有、可修改的文档头：须可读（组织与工作区范围）、非内置、所有者为本人；任一份不满足即整批拒绝。不存在与无权一律 NOT_FOUND，内置文档 FORBIDDEN。 */
     private List<DocHeadRow> owned(List<String> refs) {
         var userId = requireUser();
         var distinct =
@@ -365,7 +510,8 @@ public class SdocDocWriteService {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "没有指定文档");
         }
         if (distinct.size() > MAX_BATCH) {
-            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "一次至多处理 " + MAX_BATCH + " 份文档");
+            throw new BusinessException(
+                    GlobalErrorCode.BAD_REQUEST, "一次至多处理 " + MAX_BATCH + " 份文档");
         }
         var readableRows =
                 docQuery.findAll(
@@ -401,8 +547,7 @@ public class SdocDocWriteService {
                                 .formatted(extraSet),
                         params);
         // 投影层的节点状态与文档头一致
-        jdbcTemplate.update(
-                "UPDATE sdoc_node SET status = :status WHERE doc_id IN (:ids)", params);
+        jdbcTemplate.update("UPDATE sdoc_node SET status = :status WHERE doc_id IN (:ids)", params);
         return count;
     }
 
@@ -419,6 +564,22 @@ public class SdocDocWriteService {
                                 .addValue("key", idempotencyKey),
                         Integer.class)
                 .isEmpty();
+    }
+
+    /** 带该幂等键的版本号；没有时为空。 */
+    private Optional<Integer> versionNoOf(long docId, String idempotencyKey) {
+        if (idempotencyKey == null) {
+            return Optional.empty();
+        }
+        return jdbcTemplate
+                .queryForList(
+                        "SELECT version_no FROM sdoc_version WHERE doc_id = :docId AND idempotency_key = :key",
+                        new MapSqlParameterSource()
+                                .addValue("docId", docId)
+                                .addValue("key", idempotencyKey),
+                        Integer.class)
+                .stream()
+                .findFirst();
     }
 
     private Map<?, ?> snapshotOf(SdocDocRow source) {
@@ -464,8 +625,7 @@ public class SdocDocWriteService {
     }
 
     /**
-     * 按类型 schema 校验内容层与视图层（{@link DocValidator}）；没有类型或类型未声明 schema 的层不校验，不合法抛
-     * BAD_REQUEST 并附字段级问题。
+     * 按类型 schema 校验内容层与视图层（{@link DocValidator}）；没有类型或类型未声明 schema 的层不校验，不合法抛 BAD_REQUEST 并附字段级问题。
      */
     private void validate(Optional<SdocTypeVO> type, Object content, Object layouts) {
         type.ifPresent(

@@ -49,7 +49,8 @@ class DocAssemblerTest extends BaseMockitoUnitTest {
     @DisplayName("Given 普通 JSON 内容层、无视图层 When 拆分后拼装 Then 内容层原样且没有 layouts")
     void should_round_trip_plain_json_without_layouts() {
         // 准备参数
-        Map<String, Object> content = Map.of("blocks", List.of(Map.of("kind", "text", "id", "a", "text", "你好")));
+        Map<String, Object> content =
+                Map.of("blocks", List.of(Map.of("kind", "text", "id", "a", "text", "你好")));
         var tree = writer.split("1", identity(), meta(), content, null);
         stubTree(tree);
 
@@ -133,7 +134,9 @@ class DocAssemblerTest extends BaseMockitoUnitTest {
         for (var i = 0; i < count; i++) {
             var id = "u" + i;
             children.add(id);
-            units.put(id, Map.of("id", id, "semantic", "text", "data", Map.of("text", "第 " + i + " 段")));
+            units.put(
+                    id,
+                    Map.of("id", id, "semantic", "text", "data", Map.of("text", "第 " + i + " 段")));
         }
         var root = new LinkedHashMap<String, Object>();
         root.put("id", "root");

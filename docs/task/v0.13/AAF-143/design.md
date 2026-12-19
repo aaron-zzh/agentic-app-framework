@@ -1,0 +1,176 @@
+---
+level: Practice
+layer: Model
+purpose: 数字座舱「导入」的后端异步方案：上传后由后端任务按目标文档类型与文件格式分派处理器，新建时多文件合并为一份、已有文档中追加，导入窗口展示任务状态
+status: draft
+version: 0.2.0
+date: 2026-12-14
+author: AaronZZH & Kiro
+---
+
+# AAF-143 文档导入：后端异步处理
+
+方案已于 12-14 经人类确认。开发完成后，本文的接口、表结构与处理器约定并入 [文档引擎技术方案](../../../design/sdoc/document-tech.md)「接口」与 [在线演示](../../../design/sdoc/presentation.md)「导入」，以那里为真理源；本文只留范围与决策。
+
+## 背景
+
+AAF-141 的导入只服务在线演示，全部在浏览器里完成：上传为平台文件 → pdf.js / 图片 / Markdown 读取器读本地文件 → `assembleDeck` 套演示版式 → `createSdocDocs` 新建。它有三个限制：
+
+- 只能新建演示，不看当前画板打开的是什么文档，不能往已有文档里追加；
+- 一次只能导入一种格式、一个 PDF；
+- 解析在浏览器里，关掉对话框就中断，大文件卡页面，也做不了栅格化、OCR、PPTX 这类重处理。
+
+[S4 导入课件](../../../design/sdoc/scenario/courseware-import.md) 早已规划后端读取器、异步任务 `sdoc.doc.import` 与 `sdoc_import` 表，本方案把它从「课件专用」推广为通用导入。
+
+## 目标
+
+- 导入是一个后端异步任务：上传完成后提交任务，后端解析、组装并保存版本；关闭窗口、刷新页面不中断。
+- 按上下文决定结果：
+  - **追加**：在已有文档里导入（焦点画板有文档，且该文档类型有可用的处理器），新内容追加进这份文档，产生一个新版本；
+  - **新建**：没有可追加的目标，或用户在模板、应用入口选择「导入为新文档」时，一次选的多个文件合并成一份新文档。
+- 按「目标类型 + 文件格式」分派处理器，沿类型继承链查找（与支付成功后按订单类型分派 `PaySuccessHandler` 同一思路，多一层类型继承）。
+- 导入窗口列出任务：排队、处理中（进度与当前步骤）、成功（打开）、失败（原因与重试）。
+
+## 总体流程
+
+```text
+前端                                   后端
+选文件 ─→ 逐个上传为平台文件（已有接口，进度、重试）
+      ─→ submitSdocImport(目标/新建类型, 文件 id 列表, 幂等键) ─→ 写 sdoc_job(IMPORT, PENDING)，入队 SDOC_JOB
+                                                               ↓ TaskHandler（事务外运行）
+      ←── SSE sdoc.job.progress / succeeded / failed ←── RUNNING：取处理器 → 读文件 → 组装 → 保存版本
+导入窗口刷新任务行；成功后打开（新建）或刷新（追加）文档
+```
+
+## 上下文与模式
+
+| 入口 | 模式 | 目标 | 生成或追加的类型 |
+|---|---|---|---|
+| 画板菜单或工具箱「导入」、把文件拖到画板上 | 追加 | 焦点画板的文档 | 目标文档的类型 |
+| 应用入口（如在线演示的「导入课件」） | 新建 | — | 应用声明的类型（演示） |
+| 工具箱「导入为新文档」、空画板 | 新建 | — | 按文件格式选默认类型：PDF、图片 → 演示；Markdown → 文档 |
+
+- 追加只允许本人所有、未进垃圾箱、非内置的文档；不满足时入口降级为新建并提示原因。
+- 追加位置：演示在当前页之后（前端随任务提交 `position`，没有时追加到末尾）；普通文档追加到末尾。
+- 新建时多个文件按用户在窗口中的排列顺序合并（默认按文件名自然排序），格式可以混合，例如两个 PDF 加几张图片合成一份演示；标题默认取第一个文件名，可改。
+
+## 处理器扩展点
+
+```java
+/** 导入处理器：一个目标类型下处理一组格式；Spring Bean 自动登记。 */
+public interface SdocImportHandler {
+    /** 目标类型短码，如 t-presentation；t-doc 为普通文档的兜底。 */
+    String targetType();
+    /** 能处理的格式：pdf / image / markdown（以后 pptx、ppt）。 */
+    Set<String> formats();
+    /** 新建：多个文件合并为一份文档的元数据、内容层与视图层。 */
+    SdocImportOutput create(SdocImportContext context);
+    /** 追加：在目标文档当前快照上合并新内容，返回整份新的元数据、内容层与视图层。 */
+    SdocImportOutput append(SdocImportContext context, Map<String, Object> target);
+}
+```
+
+- 查找：取目标类型的 `lineage`（自身到根），逐级找「类型短码 + 每个文件的格式」都能处理的处理器，第一个命中即用；都没有时拒绝提交（`BAD_REQUEST`，提示可导入的格式）。
+- 哪些格式对哪种类型开放，前端读插件文档 `p-import` 的声明（现有 `readers` 改为 `importers: [{ type, formats }]`），后端以已登记的处理器为准，二者不一致时以后端为准并在启动时告警。
+- `SdocImportContext`：任务 uid、所有者、文件列表（平台文件 id、原名、格式、按需打开的输入流）、追加位置、`progress(done, total, step)` 回调、`checkCancelled()`、导入报告收集器。
+- `SdocImportOutput`：元数据、内容层、视图层与导入报告（跳过、截断、栅格化的内容）。
+
+读取与组装分两层，处理器只管组装：
+
+| 层 | 做什么 | 第一期实现 |
+|---|---|---|
+| 读取器（按格式） | 读平台文件，输出与格式无关的中间结构 `Deck`（页、背景、文字、章节、封面、警告），与现在前端的 `Deck` 同形 | `PdfDeckReader`（PDFBox：每页尺寸、书签、带位置的文字）、`ImageDeckReader`（尺寸、自然排序）、`MarkdownDeckReader`（标题、段落、列表、网络图片） |
+| 处理器（按目标类型） | 把一个或多个 `Deck` 组装成目标类型的内容，或合并进已有文档 | 演示（`t-presentation`）：移植前端 `assembleDeck`，套演示模板版式；文档（`t-doc`）：Markdown → 文本块，图片 → 图片块，PDF → 每页文字为一个文本块 |
+
+## 保存与并发
+
+- 新建：以任务所有者身份经 `SdocDocWriteService` 的新建路径写第 1 版（来源 `IMPORT`，派生自套用的模板），按类型 schema 校验（DocValidator）。
+- 追加：任务在保存时才读目标文档的最新快照合并，并锁文档头写新版本（来源 `IMPORT`）；追加只增不改，所以总以保存时的最新版本为基线，不会覆盖用户在导入期间的修改。用户手里的编辑器基线随之过期，前端收到 `succeeded` 后刷新该文档；用户恰好同时保存时走现有的 `CONFLICT` 提示。
+- 任务线程恢复所有者的组织与工作区上下文（沿用知识库导入的 `PermissionExecutionService` 做法）。
+- 失败可重试：处理器幂等（同一任务重跑得到同一结果，追加按任务 uid 去重，已写过版本的任务不再写）；保存版本用任务 uid 作幂等键。
+
+## 通用任务
+
+导入、起草讲稿、配音、数字人口型视频（[AAF-144](../AAF-144/design.md)）都是「提交 → 排队 → 进度 → 成功或失败可重试」的后端异步任务，共用一张表、一套状态与一个任务列表，按 `kind` 区分（12-14 经人类确认）。本故事只实现 `IMPORT`，其余种类随 AAF-144 接入。
+
+- `SdocJobService`：提交（幂等键按所有者唯一）、重试、取消、查询；入队 `TaskQueue` 任务类型 `SDOC_JOB`，载荷只有任务 uid。
+- `SdocJobTaskHandler implements TaskHandler`：取任务行 → RUNNING → 按 `kind` 找执行器 `SdocJobRunner`（Spring Bean，`kind()` 路由）→ 写结果与状态；恢复所有者的组织与工作区上下文；进度节流写库并发事件。
+- `SdocJobRunner`：`kind()`、`run(SdocJobContext)`；导入执行器 `SdocImportRunner` 再按「目标类型 + 格式」找 `SdocImportHandler`（见上）。
+
+## 接口
+
+| 类型 | 操作 | 说明 |
+|---|---|---|
+| Mutation | `submitSdocImport(input)` | `input`：`target`（追加目标的 uid 或短码）或 `typeName`（新建的类型）二选一、`fileIds`（按合并顺序）、`title`、`position`、`idempotencyKey`；返回任务 |
+| Mutation | `retrySdocJob(uid)`、`cancelSdocJob(uid)` | 重试失败的任务；取消排队或处理中的任务（执行器在步骤间检查） |
+| Query | `sdocJob(uid)`、`sdocJobs(kinds, active, first)` | 单个任务；本人最近的任务（`active` 时只列未结束的），导入窗口重新打开时恢复列表 |
+| 事件 | `sdoc.job.progress`、`sdoc.job.succeeded`、`sdoc.job.failed` | 经 `SysEventPublisher` 发给所有者，前端全局事件流已接入；载荷含任务 uid、种类、进度、步骤、结果文档 uid |
+
+任务 `SdocJob`：`uid`、`kind`、`status`（PENDING / RUNNING / SUCCEEDED / FAILED / CANCELLED）、`progress`（0～100）、`step`（如「读取 第 3/20 页」）、`input`（导入时为模式、文件原名与格式、位置）、`targetDoc`（结果或追加的文档摘要）、`report`、`failureMessage`、`createdAt`、`updatedAt`。
+
+## 表结构
+
+取代 `document-tech.md` 中已规划、尚未建表的 `sdoc_import`（v700 未部署，直接在 v700 中建表，不另起迁移）：
+
+```sql
+CREATE TABLE sdoc_job (
+    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    uid UUID NOT NULL UNIQUE,
+    version INTEGER NOT NULL DEFAULT 0,
+    kind VARCHAR(16) NOT NULL,                 -- IMPORT / TRANSCRIPT / NARRATION / AVATAR
+    target_doc_id BIGINT REFERENCES sdoc_doc(id) ON DELETE RESTRICT,  -- 作用或生成的文档
+    input JSONB NOT NULL,                      -- 按种类：导入为 {mode, typeName, title, position, files[{fileId, name, format}]}
+    status VARCHAR(16) NOT NULL,
+    attempt INTEGER NOT NULL DEFAULT 0,          -- 用户重试时加一，队列任务 ID 为 sdoc-job:{uid}:{attempt}
+    progress INTEGER NOT NULL DEFAULT 0,
+    step VARCHAR(100),
+    result JSONB,                              -- 按种类：导入为 {handlerKey, versionNo}；写过版本后重试据此跳过保存
+    report JSONB,                              -- 跳过、截断、近似的内容
+    failure_code VARCHAR(64), failure_detail VARCHAR(1000),
+    idempotency_key VARCHAR(100) NOT NULL,
+    org_id BIGINT, workspace_id BIGINT, owner_id BIGINT NOT NULL,
+    create_time TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_sdoc_job_idem UNIQUE (owner_id, idempotency_key),
+    CONSTRAINT ck_sdoc_job_kind CHECK (kind IN ('IMPORT', 'TRANSCRIPT', 'NARRATION', 'AVATAR')),
+    CONSTRAINT ck_sdoc_job_status CHECK (status IN ('PENDING', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED'))
+);
+CREATE INDEX idx_sdoc_job_owner ON sdoc_job (owner_id, create_time DESC);
+CREATE INDEX idx_sdoc_job_active ON sdoc_job (owner_id) WHERE status IN ('PENDING', 'RUNNING');
+```
+
+与原规划 `sdoc_import` 的差异：改名并按 `kind` 通用；单个原文件改为 `input.files` 有序列表；`page_count` 并入 `report`；幂等键按所有者唯一。
+
+## 导入窗口
+
+- 一个窗口两段：上面选文件与排序（拖入、点击、粘贴；显示模式「追加到《标题》」或「新建 演示」，新建时可改标题与类型），下面是任务列表。
+- 上传阶段每个文件一行进度（沿用现有）；全部上传完点「导入」提交任务，任务行显示状态、进度条与步骤；失败显示原因与「重试」，成功显示「打开」（追加时自动刷新画板）。
+- 关闭窗口不影响任务；再次打开时用 `sdocJobs(active)` 恢复列表；底栏监控模块显示进行中的导入数。
+- 文件上限沿用现有：PDF 单个 ≤ 50 MB、图片单张 ≤ 10 MB、Markdown ≤ 1 MB；一次至多 20 个文件；合并后演示 ≤ 100 页，超出时任务失败并说明。
+
+## 前端改动
+
+- 通用命令 `doc.import { target? }` 取代 `presentation.import`；插件 `p-import` 改为通用导入插件，声明各类型开放的格式。
+- 删除前端读取器与组装（`presentation/readers/`、`assemble.ts`）及「本地副本作渲染来源」：解析与组装全部在后端（禁兼容层，不保留前端解析路径）。
+- 解析与渲染分开：后端只解析（页数、每页尺寸、书签、带位置的文字），不产出页面图片；页面仍在浏览器里由 pdf.js（react-pdf，现有 `w-pdf-page` 与分页播放器）按平台文件地址渲染，矢量清晰、可缩放。整页栅格化（缩略图、扫描件 OCR、视频逐帧兜底）放到后续期。
+- 文件管理的 PDF 预览现为浏览器内置查看器（`iframe`），与导入无关，本故事不改。
+- `DocResolver` 增 `submitImport`、`retryJob`、`cancelJob`、`getJob`、`listJobs`；TanStack Query 管任务，事件到达时更新缓存。
+
+## 分期
+
+| 第一期（本故事） | 后续 |
+|---|---|
+| 表、接口、任务、事件；处理器扩展点与类型继承查找 | 整页栅格化与缩略图、扫描件 OCR |
+| 读取器：PDF（PDFBox）、图片、Markdown | PPTX（POI）、PPT（IMM 转 PDF），见 S4 |
+| 处理器：演示（新建、追加）、文档（新建、追加） | 知识库、文件管理等类型的处理器；导入后自动起草讲稿 |
+| 导入窗口与任务列表；前端解析路径删除 | 取消正在读取的大文件时释放临时文件之外的资源回收 |
+
+## 风险与已确认
+
+- 🔴 高风险：新增表与异步任务、跨前后端、删除前端解析路径；方案已于 12-14 经人类确认。
+- 已确认（12-14）：
+  1. 在 v700 中直接建通用任务表 `sdoc_job`（未部署，不另起迁移），导入、讲稿、配音、数字人共用；
+  2. 新建时允许混合格式合并；
+  3. 演示追加位置为「当前页之后」；
+  4. 第一期删除前端读取器，PDF 由后端 PDFBox 解析（文字与书签可能与 pdf.js 略有差异）；页面渲染仍用 pdf.js；
+  5. 普通文档（`t-doc`）第一期即支持追加 Markdown 与图片。

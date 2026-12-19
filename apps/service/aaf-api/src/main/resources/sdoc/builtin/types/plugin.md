@@ -5,16 +5,16 @@ kind: type
 typeName: 类型
 title: 插件
 icon: shapes
-summary: 打包模块、组件、命令与读取器，由应用或模板启用，如在线演示的导入、剪辑、录制
+summary: 打包模块、组件、命令与导入声明，由应用或模板启用，如在线演示的导入、剪辑、录制
 tags: []
 views: [text, source]
 defaultView: text
-revision: 1
+revision: 2
 ---
 
 # 插件
 
-打包模块、组件、命令与读取器，由应用或模板启用，如在线演示的导入、剪辑、录制
+打包模块、组件、命令与导入声明，由应用或模板启用，如在线演示的导入、剪辑、录制
 
 ## 内容
 
@@ -30,7 +30,7 @@ revision: 1
     "properties": {
       "key": {
         "type": "string",
-        "description": "插件键，如 presentation.import"
+        "description": "插件键，如 doc.import"
       },
       "modules": {
         "default": [],
@@ -56,11 +56,33 @@ revision: 1
           "type": "string"
         }
       },
-      "readers": {
-        "description": "导入插件：支持的格式",
+      "importers": {
+        "description": "导入插件：各类型开放的格式",
         "type": "array",
         "items": {
-          "type": "string"
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "description": "可导入的类型短码，如 t-presentation"
+            },
+            "formats": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "pdf",
+                  "image",
+                  "markdown"
+                ]
+              },
+              "description": "该类型开放的文件格式"
+            }
+          },
+          "required": [
+            "type",
+            "formats"
+          ]
         }
       },
       "when": {

@@ -9,7 +9,7 @@ summary: 数字座舱应用：外壳各插槽挂载的模块与可调整区域�
 tags: []
 views: [text, source]
 contains: [0193f000-0000-7000-8000-00000000c002, 0193f000-0000-7000-8000-00000000c003, 0193f000-0000-7000-8000-00000000c004]
-revision: 1
+revision: 2
 ---
 
 # 数字座舱
@@ -80,7 +80,7 @@ revision: 1
                         "key": "import-course",
                         "label": "导入课件",
                         "icon": "file-up",
-                        "command": "presentation.import"
+                        "command": "doc.import"
                       },
                       {
                         "key": "record-video",

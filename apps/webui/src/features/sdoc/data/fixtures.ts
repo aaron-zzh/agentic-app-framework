@@ -62,6 +62,8 @@ export interface SdocDocSummary {
   spaceUid?: string
   favorite?: boolean
   inInbox?: boolean
+  /** 本人是否为所有者（后端判定）：可修改、移入垃圾箱、在其中导入追加；本地数据没有 */
+  owned?: boolean
   trashed?: boolean
   updatedAt: string
   /** 当前版本号：保存新版本时作基线（baseVersionNo）；前端新建、尚未保存的文档没有 */

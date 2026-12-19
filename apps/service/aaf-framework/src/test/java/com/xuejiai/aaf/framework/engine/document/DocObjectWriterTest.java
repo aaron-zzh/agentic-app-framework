@@ -121,7 +121,7 @@ class DocObjectWriterTest extends BaseMockitoUnitTest {
                 .extracting(DocObject::kind)
                 .containsExactly("unit", "unit", "unit", "unit", "relations");
         assertThat(children.subList(0, 4))
-                .extracting(o -> ((Map<?, ?>) o.body()).get("id"))
+                .extracting(o -> (Object) ((Map<?, ?>) o.body()).get("id"))
                 .containsExactly("r", "a", "c", "b");
         assertThat(children.get(4).body()).isEqualTo(relations);
 
@@ -134,7 +134,7 @@ class DocObjectWriterTest extends BaseMockitoUnitTest {
                 .extracting(DocObject::kind)
                 .containsExactly("unit", "unit", "unit", "unit", "unit", "relations");
         assertThat(leaves.subList(0, 5))
-                .extracting(o -> ((Map<?, ?>) o.body()).get("id"))
+                .extracting(o -> (Object) ((Map<?, ?>) o.body()).get("id"))
                 .containsExactly("r", "a", "c", "b", "orphan");
     }
 

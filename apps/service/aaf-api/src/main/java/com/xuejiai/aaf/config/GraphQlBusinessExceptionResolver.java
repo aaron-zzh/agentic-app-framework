@@ -16,9 +16,8 @@ import graphql.schema.DataFetchingEnvironment;
 
 /**
  * GraphQL 中的业务异常 → {@code errors[]}：message 为业务提示，{@code extensions.code} 按 HTTP 语义取 BAD_REQUEST /
- * UNAUTHORIZED / FORBIDDEN / NOT_FOUND / CONFLICT（见 document-tech.md「接口」的错误约定）；文档结构校验失败时另有
- * {@code extensions.issues}（每项 layer、path、message）。其他异常仍按 Spring
- * GraphQL 默认处理（不外泄内部信息）。
+ * UNAUTHORIZED / FORBIDDEN / NOT_FOUND / CONFLICT（见 document-tech.md「接口」的错误约定）；文档结构校验失败时另有 {@code
+ * extensions.issues}（每项 layer、path、message）。其他异常仍按 Spring GraphQL 默认处理（不外泄内部信息）。
  */
 @Component
 public class GraphQlBusinessExceptionResolver extends DataFetcherExceptionResolverAdapter {

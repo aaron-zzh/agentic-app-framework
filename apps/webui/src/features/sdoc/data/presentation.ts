@@ -46,12 +46,7 @@ export const PRESENTATION_APP_DETAILS = {
     { doc: PRESENTATION_UIDS.pluginClip },
     { doc: PRESENTATION_UIDS.pluginRecord }
   ],
-  tools: [
-    "presentation.import",
-    "presentation.play",
-    "presentation.narrate",
-    "presentation.record"
-  ],
+  tools: ["doc.import", "presentation.play", "presentation.narrate", "presentation.record"],
   flow: ["import", "apply-template", "narrate"]
 }
 
@@ -784,13 +779,16 @@ export const PRESENTATION_PLUGIN_DOCS: SdocDocSummary[] = [
     PRESENTATION_UIDS.pluginImport,
     "p-import",
     "导入",
-    "把 PDF、图片或 Markdown 导入为演示：先上传为平台文件，再按格式选读取器生成内容单元并套用演示模板版式",
+    "把 PDF、图片或 Markdown 导入为新文档或追加到已有文档：先上传为平台文件，再由后端异步解析、组装并保存",
     {
-      key: "presentation.import",
+      key: "doc.import",
       modules: ["sdoc.presentation-import"],
       widgets: [],
-      commands: ["presentation.import"],
-      readers: ["pdf", "image", "markdown"],
+      commands: ["doc.import"],
+      importers: [
+        { type: "t-presentation", formats: ["pdf", "image", "markdown"] },
+        { type: "t-doc", formats: ["pdf", "image", "markdown"] }
+      ],
       when: "always"
     }
   ),

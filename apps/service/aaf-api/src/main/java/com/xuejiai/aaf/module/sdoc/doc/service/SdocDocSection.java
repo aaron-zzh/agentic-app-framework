@@ -1,6 +1,9 @@
 package com.xuejiai.aaf.module.sdoc.doc.service;
 
-/** 文档列表分区，与 GraphQL 枚举 {@code SdocDocSection}、前端 {@code SDOC_LIST_SECTIONS} 一一对应；语义见 {@link SdocDocQuery}。 */
+/**
+ * 文档列表分区，与 GraphQL 枚举 {@code SdocDocSection}、前端 {@code SDOC_LIST_SECTIONS} 一一对应；语义见 {@link
+ * SdocDocQuery}。
+ */
 public enum SdocDocSection {
     SPACES,
     MINE,

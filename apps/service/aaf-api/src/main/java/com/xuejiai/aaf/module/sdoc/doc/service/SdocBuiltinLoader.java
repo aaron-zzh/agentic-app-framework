@@ -33,7 +33,8 @@ import lombok.extern.slf4j.Slf4j;
  * <p>内置文档不设所有者：builtin = TRUE、visibility = SYSTEM、组织 / 工作区 / 所有者为空，版本来源 BUILTIN、作者
  * SYSTEM。先写类型文档再写其他文档， 实例的 type_id 按 typeName 找到类型文档（kind = type 且内容 typeName 相同）后回填；找不到类型文档时为空并告警。
  *
- * <p>写入前按文件中的类型 schema 校验全部内置文档（{@link DocValidator}）；格式或结构不合法、写入失败即启动失败。每份文档一个事务；开关 {@code aaf.sdoc.builtin.enabled}（默认开启）。
+ * <p>写入前按文件中的类型 schema 校验全部内置文档（{@link DocValidator}）；格式或结构不合法、写入失败即启动失败。每份文档一个事务；开关 {@code
+ * aaf.sdoc.builtin.enabled}（默认开启）。
  */
 @Slf4j
 @Component
@@ -149,7 +150,10 @@ public class SdocBuiltinLoader implements ApplicationRunner {
                 && seen.add(name)
                 && types.get(name) instanceof Map<?, ?> content) {
             chain.add(content);
-            name = content.get("extends") instanceof String parent && !parent.isBlank() ? parent : null;
+            name =
+                    content.get("extends") instanceof String parent && !parent.isBlank()
+                            ? parent
+                            : null;
         }
         return chain;
     }

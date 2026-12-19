@@ -23,6 +23,7 @@ import java.util.UUID;
  * @param updatedAt 文档头更新时间
  * @param favorite 本人收藏
  * @param inInbox 本人收集箱
+ * @param owned 本人是否为所有者
  * @param total 符合条件的总数（窗口计数）
  */
 public record SdocDocRow(
@@ -42,4 +43,5 @@ public record SdocDocRow(
         Instant updatedAt,
         boolean favorite,
         boolean inInbox,
+        boolean owned,
         int total) {}

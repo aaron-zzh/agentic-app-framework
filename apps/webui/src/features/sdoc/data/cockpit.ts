@@ -67,7 +67,7 @@ const content: AppStructureContent = {
                         key: "import-course",
                         label: "导入课件",
                         icon: "file-up",
-                        command: "presentation.import"
+                        command: "doc.import"
                       },
                       {
                         key: "record-video",

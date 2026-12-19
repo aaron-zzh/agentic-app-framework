@@ -1100,7 +1100,7 @@ related:
   - 浏览器后退、前进（或顶栏的后退、前进按钮）回到某个短码时：已有画板打开着该文档就把焦点移过去，否则打开到焦点画板。
   - 刷新或粘贴 `/sdoc/{短码}` 时按短码找到文档，打开到焦点画板；其余画板与布局仍从本地保存的工作区状态恢复。
   - `/sdoc` 下的静态页面（`/sdoc/me`、`/sdoc/home`）优先，不当作短码；新增这类页面须登记到 `workspace-path.ts`。
-- 空画板：显示空状态（`sense.empty-state`）：「新建」投递 `doc.new`（从模板新建），「上传」投递 `presentation.import`（PDF、图片、Markdown 生成演示），结果在本画板打开。
+- 空画板：显示空状态（`sense.empty-state`）：「新建」投递 `doc.new`（从模板新建），「上传」投递 `doc.import`（PDF、图片、Markdown 新建演示或文档），结果在本画板打开。
 
 ### 入口
 

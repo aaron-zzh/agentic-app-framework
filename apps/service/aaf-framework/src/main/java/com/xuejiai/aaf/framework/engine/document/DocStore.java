@@ -170,7 +170,10 @@ public class DocStore {
                     result.put(
                             hash,
                             new DocStoredObject(
-                                    hash, rs.getString("kind"), rs.getString("body"), List.of(children)));
+                                    hash,
+                                    rs.getString("kind"),
+                                    rs.getString("body"),
+                                    List.of(children)));
                 },
                 rootHash);
         return result;

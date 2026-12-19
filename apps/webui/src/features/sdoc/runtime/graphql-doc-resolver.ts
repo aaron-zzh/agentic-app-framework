@@ -18,6 +18,8 @@
  * - 新建经 createSdocDocs（整批成功或整批失败，短码由后端生成），meta.template 作派生来源 derivedFrom；
  * - 移入垃圾箱、恢复、彻底删除经 trashSdocDocs / restoreSdocDocs / deleteSdocDocs，收藏与收集箱经 setSdocDocUserState。
  * 版本历史：列表经 sdocVersions（不取版本内容 doc），单个版本的整份文档经 sdocVersion（较重，按版本读取）。
+ * 异步任务：提交导入经 submitSdocImport，重试、取消经 retrySdocJob / cancelSdocJob，读取经 sdocJob / sdocJobs；
+ * 任务的结果文档只取摘要字段。
  * 内置文档只读，修改须先创建副本（后端 FORBIDDEN）。
  *
  * @example
@@ -43,6 +45,9 @@ import { isOfType, SDOC_TYPE_CODES } from "./doc-types"
 import {
   type DocResolver,
   SdocConflictError,
+  type SdocJob,
+  type SdocJobKind,
+  type SdocJobStatus,
   type SdocVersionAuthorType,
   type SdocVersionSource,
   type SdocVersionSummary
@@ -138,6 +143,7 @@ const HEADER_FIELDS = `
     updatedAt
     favorite
     inInbox
+    owned
 `
 
 /** 摘要字段：不取快照 doc，类型只取判断用的字段 */
@@ -290,6 +296,90 @@ const VERSION_DOC_QUERY = `
   }
 `
 
+/** 异步任务字段：结果文档只取摘要 */
+const JOB_FIELDS = `
+  fragment SdocJobFields on SdocJob {
+    uid
+    kind
+    status
+    progress
+    step
+    input
+    targetDoc { ...SdocDocSummaryFields }
+    report
+    failureMessage
+    createdAt
+    updatedAt
+  }
+  ${SUMMARY_FIELDS}
+`
+
+const SUBMIT_IMPORT_MUTATION = `
+  mutation SubmitSdocImport($input: SdocImportInput!) {
+    submitSdocImport(input: $input) { ...SdocJobFields }
+  }
+  ${JOB_FIELDS}
+`
+
+const RETRY_JOB_MUTATION = `
+  mutation RetrySdocJob($uid: ID!) {
+    retrySdocJob(uid: $uid) { ...SdocJobFields }
+  }
+  ${JOB_FIELDS}
+`
+
+const CANCEL_JOB_MUTATION = `
+  mutation CancelSdocJob($uid: ID!) {
+    cancelSdocJob(uid: $uid) { ...SdocJobFields }
+  }
+  ${JOB_FIELDS}
+`
+
+const JOB_QUERY = `
+  query SdocJob($uid: ID!) {
+    sdocJob(uid: $uid) { ...SdocJobFields }
+  }
+  ${JOB_FIELDS}
+`
+
+const JOBS_QUERY = `
+  query SdocJobs($kinds: [SdocJobKind!], $active: Boolean, $first: Int) {
+    sdocJobs(kinds: $kinds, active: $active, first: $first) { ...SdocJobFields }
+  }
+  ${JOB_FIELDS}
+`
+
+/** 后端 SdocJob */
+interface SdocJobNode {
+  uid: string
+  kind: SdocJobKind
+  status: SdocJobStatus
+  progress: number
+  step: string | null
+  input: unknown
+  targetDoc: SdocSummaryNode | null
+  report: unknown
+  failureMessage: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+function toJob(node: SdocJobNode): SdocJob {
+  return {
+    uid: node.uid,
+    kind: node.kind,
+    status: node.status,
+    progress: node.progress,
+    step: node.step ?? undefined,
+    input: isRecord(node.input) ? node.input : {},
+    targetDoc: node.targetDoc ? toSummary(node.targetDoc) : undefined,
+    report: isRecord(node.report) ? node.report : undefined,
+    failureMessage: node.failureMessage ?? undefined,
+    createdAt: node.createdAt,
+    updatedAt: node.updatedAt
+  }
+}
+
 /** 后端 SdocVersion 的列表字段 */
 interface SdocVersionNode {
   versionNo: number
@@ -327,6 +417,7 @@ interface SdocHeaderNode {
   updatedAt: string | null
   favorite: boolean
   inInbox: boolean
+  owned: boolean
 }
 
 /** 摘要字段取回的文档 */
@@ -384,6 +475,7 @@ function headerOf(
     builtin: node.builtin,
     favorite: node.favorite,
     inInbox: node.inInbox,
+    owned: node.owned,
     trashed: node.status === "TRASHED",
     updatedAt: node.updatedAt ?? "",
     versionNo: node.versionNo
@@ -763,5 +855,39 @@ export const graphqlDocResolver: DocResolver = {
     })
     const doc = data.sdocVersion?.doc
     return isRecord(doc) ? doc : null
+  },
+  async submitImport(request) {
+    const data = await graphqlRequest<{ submitSdocImport: SdocJobNode }>(SUBMIT_IMPORT_MUTATION, {
+      input: {
+        target: request.target ?? null,
+        typeName: request.typeName ?? null,
+        fileIds: request.fileIds,
+        title: request.title ?? null,
+        position: request.position ?? null,
+        ratio: request.ratio ?? null,
+        idempotencyKey: request.idempotencyKey
+      }
+    })
+    return toJob(data.submitSdocImport)
+  },
+  async retryJob(uid) {
+    const data = await graphqlRequest<{ retrySdocJob: SdocJobNode }>(RETRY_JOB_MUTATION, { uid })
+    return toJob(data.retrySdocJob)
+  },
+  async cancelJob(uid) {
+    const data = await graphqlRequest<{ cancelSdocJob: SdocJobNode }>(CANCEL_JOB_MUTATION, { uid })
+    return toJob(data.cancelSdocJob)
+  },
+  async getJob(uid) {
+    const data = await graphqlRequest<{ sdocJob: SdocJobNode | null }>(JOB_QUERY, { uid })
+    return data.sdocJob ? toJob(data.sdocJob) : null
+  },
+  async listJobs(options) {
+    const data = await graphqlRequest<{ sdocJobs: SdocJobNode[] }>(JOBS_QUERY, {
+      kinds: options?.kinds ?? null,
+      active: options?.active ?? false,
+      first: options?.first ?? 20
+    })
+    return data.sdocJobs.map(toJob)
   }
 }

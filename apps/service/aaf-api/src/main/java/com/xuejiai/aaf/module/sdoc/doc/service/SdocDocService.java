@@ -156,7 +156,8 @@ public class SdocDocService {
 
     /** 包含本文档的父文档（完整文档，与 sdocDoc 同形），只返回有权读取的。 */
     public List<SdocDocVO> parents(SdocDocVO doc) {
-        return docQuery.findAll(SdocDocQuery.Criteria.parentsOf(UUID.fromString(doc.uid())))
+        return docQuery
+                .findAll(SdocDocQuery.Criteria.parentsOf(UUID.fromString(doc.uid())))
                 .stream()
                 .map(SdocDocService::toVO)
                 .toList();
@@ -202,11 +203,15 @@ public class SdocDocService {
             lineage.add(current.get().shortCode());
             current =
                     content.get("extends") instanceof String parent && !parent.isBlank()
-                            ? docQuery.findAll(SdocDocQuery.Criteria.typeDefinition(parent)).stream()
+                            ? docQuery
+                                    .findAll(SdocDocQuery.Criteria.typeDefinition(parent))
+                                    .stream()
                                     .min(SdocDocService::builtinFirst)
                             : Optional.empty();
             if (current.isPresent()) {
-                content = contentsOf(List.of(current.get())).getOrDefault(current.get().id(), Map.of());
+                content =
+                        contentsOf(List.of(current.get()))
+                                .getOrDefault(current.get().id(), Map.of());
             }
         }
         return new SdocTypeVO(
@@ -309,7 +314,8 @@ public class SdocDocService {
                 row.versionNo(),
                 row.updatedAt() == null ? null : row.updatedAt().toString(),
                 row.favorite(),
-                row.inInbox());
+                row.inInbox(),
+                row.owned());
     }
 
     private static List<String> stringList(Object value) {

@@ -132,6 +132,8 @@ PPTX 解析难度：
 | 视频生成 | 智能文档视频生成（AAF-139），对串联视图逐帧渲染 | 不新增 |
 | 文件与素材 | `FileRecordApi`；素材来源 `sys.file` | 原文件、整页图、拆出的图片都是平台文件 |
 
+> 导入已推广为通用导入（[AAF-143](../../../task/v0.13/AAF-143/design.md)）：任务为通用异步任务表 `sdoc_job`（`IMPORT`），读取器在 `module.sdoc.imports`；讲稿、配音与数字人见 [AAF-144](../../../task/v0.13/AAF-144/design.md)。下面的类名为原规划。
+
 新增实现落在 `module.sdoc.doc`：
 
 - `SdocImportService` 与异步任务 `sdoc.doc.import`：校验文件类型（扩展名 + 文件头）与大小，按页解析，组装课程与课件页文档，经文档引擎保存；进度经全局事件 `sdoc.import.*` 推送。

@@ -9,7 +9,7 @@ summary: 分页演示：导入课件、讲稿配音、数字人讲解与录制�
 tags: []
 views: [presentation-home, card, text]
 defaultView: presentation-home
-revision: 1
+revision: 2
 ---
 
 # 在线演示
@@ -58,7 +58,7 @@ revision: 1
     }
   ],
   "tools": [
-    "presentation.import",
+    "doc.import",
     "presentation.play",
     "presentation.narrate",
     "presentation.record"

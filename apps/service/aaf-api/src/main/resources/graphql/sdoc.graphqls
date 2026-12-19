@@ -137,6 +137,8 @@ type SdocDoc {
   favorite: Boolean!
   "本人收集箱"
   inInbox: Boolean!
+  "本人是否为所有者：可修改、移入垃圾箱、在其中导入追加；内置文档为 false"
+  owned: Boolean!
   "整份文档 JSON（PostgreSQL 当前快照）：uid、shortCode、kind、typeName、元数据、content、layouts（按批加载）"
   doc: JSON!
   "包含本文档的父文档（PostgreSQL 一层反查，与 sdocDoc 同形），只含有权读取的"
@@ -205,4 +207,84 @@ type SdocVersionPage {
   items: [SdocVersion!]!
   "版本总数"
   total: Int!
+}
+
+# ---------------------------------------------------------------- 异步任务与导入（AAF-143）
+
+extend type Query {
+  "本人的一个异步任务；不存在或不是本人的为 null"
+  sdocJob(uid: ID!): SdocJob
+  "本人最近的异步任务，新的在前；kinds 为空时不限种类，active 为 true 时只列排队与处理中的；first 默认 20、至多 100"
+  sdocJobs(kinds: [SdocJobKind!], active: Boolean = false, first: Int = 20): [SdocJob!]!
+}
+
+extend type Mutation {
+  """
+  提交导入任务：上传完成的平台文件（本人上传，一次至多 20 个，按 fileIds 顺序合并）由后端异步解析、组装并保存版本。
+  target（追加到已有文档）与 typeName（新建该类型的文档）二选一；同一 idempotencyKey 重复提交返回同一任务。
+  进度与结果经事件 sdoc.job.progress / succeeded / failed 通知
+  """
+  submitSdocImport(input: SdocImportInput!): SdocJob!
+  "重试失败或已取消的任务"
+  retrySdocJob(uid: ID!): SdocJob!
+  "取消排队或处理中的任务（处理中的在下一步之间结束）"
+  cancelSdocJob(uid: ID!): SdocJob!
+}
+
+"提交导入"
+input SdocImportInput {
+  "追加目标的 uid 或短码；与 typeName 二选一"
+  target: String
+  "新建的业务类型名（如「演示」「文档」）；与 target 二选一"
+  typeName: String
+  "平台文件 id，按合并顺序"
+  fileIds: [ID!]!
+  "新建的标题；为空时取第一个文件名"
+  title: String
+  "追加位置：演示插在第几页之后（0 为最前）；为空时在末尾"
+  position: Int
+  "舞台比例：standard（默认，16:9 或 9:16）/ pdf（跟随 PDF 页面）"
+  ratio: String
+  "幂等键，不超过 100 个字符"
+  idempotencyKey: String!
+}
+
+"异步任务种类"
+enum SdocJobKind {
+  IMPORT
+  TRANSCRIPT
+  NARRATION
+  AVATAR
+}
+
+"异步任务状态"
+enum SdocJobStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+"智能文档异步任务（导入、起草讲稿、配音、数字人）"
+type SdocJob {
+  uid: ID!
+  kind: SdocJobKind!
+  status: SdocJobStatus!
+  "进度 0～100"
+  progress: Int!
+  "当前步骤，如「读取 课件.pdf 第 3/20 页」"
+  step: String
+  "按种类的输入；导入为 {mode, typeName | target, title, position, ratio, files[{fileId, name, format}]}"
+  input: JSON!
+  "结果或追加的文档；新建尚未成功或无权读取时为 null"
+  targetDoc: SdocDoc
+  "报告：跳过、截断、近似的内容；导入为 {warnings, files[{name, format, pages, textlessPages}]}"
+  report: JSON
+  "失败原因（中文）"
+  failureMessage: String
+  "提交时间（ISO-8601）"
+  createdAt: String!
+  "更新时间（ISO-8601）"
+  updatedAt: String!
 }

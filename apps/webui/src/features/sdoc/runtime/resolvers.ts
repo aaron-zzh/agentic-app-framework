@@ -5,8 +5,8 @@
  * @author AaronZZH & Kiro
  */
 
+import { buildApiUrl } from "@/lib/api/config"
 import type { SdocApp, SdocDocSummary, SdocMyStats } from "../data/fixtures"
-import { importRecords } from "../data/import-records"
 import { localAssets } from "../data/local-assets"
 import { sdocMedia } from "../media"
 import type { ViewDefContent } from "./content-schemas"
@@ -45,6 +45,63 @@ export interface SdocVersionSummary {
 export interface SdocVersionPage {
   items: SdocVersionSummary[]
   total: number
+}
+
+/** 异步任务种类：导入、起草讲稿、配音、数字人 */
+export type SdocJobKind = "IMPORT" | "TRANSCRIPT" | "NARRATION" | "AVATAR"
+
+/** 异步任务状态：排队、处理中、成功、失败、已取消 */
+export type SdocJobStatus = "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED"
+
+/** 智能文档异步任务（后端 SdocJob）；只属于本人 */
+export interface SdocJob {
+  uid: string
+  kind: SdocJobKind
+  status: SdocJobStatus
+  /** 进度 0～100 */
+  progress: number
+  /** 当前步骤，如「读取 课件.pdf 第 3/20 页」 */
+  step?: string
+  /** 按种类的输入；导入为 {mode, typeName | target, title, position, ratio, files[{fileId, name, format}]} */
+  input: Record<string, unknown>
+  /** 结果或追加的文档（摘要）；新建尚未成功或无权读取时为空 */
+  targetDoc?: SdocDocSummary
+  /** 报告；导入为 {warnings, files[{name, format, pages, textlessPages}]} */
+  report?: Record<string, unknown>
+  /** 失败原因（中文） */
+  failureMessage?: string
+  createdAt: string
+  updatedAt: string
+}
+
+/** 舞台比例：standard 为 16:9 或 9:16，pdf 跟随 PDF 页面 */
+export type SdocImportRatio = "standard" | "pdf"
+
+/** 提交导入（后端 SdocImportInput）：target 与 typeName 二选一 */
+export interface SdocImportRequest {
+  /** 追加目标的 uid 或短码 */
+  target?: string
+  /** 新建的业务类型名（如「演示」「文档」） */
+  typeName?: string
+  /** 平台文件 ID，按合并顺序 */
+  fileIds: string[]
+  /** 新建的标题；为空时后端取第一个文件名 */
+  title?: string
+  /** 追加位置：演示插在第几页之后（0 为最前）；为空时在末尾 */
+  position?: number
+  ratio?: SdocImportRatio
+  /** 幂等键：每次提交新生成，同一键重复提交返回同一任务 */
+  idempotencyKey: string
+}
+
+/** 列出任务的筛选 */
+export interface ListJobsOptions {
+  /** 为空时不限种类 */
+  kinds?: SdocJobKind[]
+  /** 只列排队与处理中的 */
+  active?: boolean
+  /** 条数，默认 20、至多 100 */
+  first?: number
 }
 
 /** 列表的附加筛选 */
@@ -123,11 +180,24 @@ export interface DocResolver {
    * 无权读取或版本不存在时为 null
    */
   getVersionDoc(uid: string, versionNo: number): Promise<Record<string, unknown> | null>
+  /**
+   * 提交导入任务：平台文件由后端异步解析、组装并保存版本，返回任务；
+   * 进度与结果经事件 sdoc.job.* 通知。参数不合法或无权追加时 reject，带后端说明
+   */
+  submitImport(request: SdocImportRequest): Promise<SdocJob>
+  /** 重试失败或已取消的任务 */
+  retryJob(uid: string): Promise<SdocJob>
+  /** 取消排队或处理中的任务 */
+  cancelJob(uid: string): Promise<SdocJob>
+  /** 本人的一个任务；不存在或不是本人的为 null */
+  getJob(uid: string): Promise<SdocJob | null>
+  /** 本人最近的任务，新的在前 */
+  listJobs(options?: ListJobsOptions): Promise<SdocJob[]>
 }
 
 /**
  * 素材解析：CDN、签名地址等同步解析；按素材引用（AssetRef）异步取地址：
- * static 为站点静态文件，local 为浏览器本地素材，sys.file 为平台文件（先找本地副本，再找导入时记下的地址）。
+ * static 为站点静态文件，local 为浏览器本地素材，sys.file 为平台文件（受控访问地址 /system/files/{id}/content）。
  * 后端素材存储接入后，load 改为按平台文件 ID 取签名地址，save 与 remove 改为平台文件，只替换实现。
  */
 export interface AssetResolver {
@@ -139,11 +209,6 @@ export interface AssetResolver {
   remove(ids: readonly string[]): Promise<void>
 }
 
-/** 平台文件在本地素材库中的副本 ID */
-export function localCopyId(fileId: string) {
-  return `sys-file:${fileId}`
-}
-
 export const localAssetResolver: AssetResolver = {
   resolve: sdocMedia,
   async load(ref) {
@@ -153,7 +218,7 @@ export const localAssetResolver: AssetResolver = {
       case "local":
         return localAssets.url(ref.id)
       case "sys.file":
-        return (await localAssets.url(localCopyId(ref.id))) ?? importRecords.fileUrl(ref.id)
+        return buildApiUrl(`/system/files/${encodeURIComponent(ref.id)}/content`)
       case "url":
         return ref.id
       default:

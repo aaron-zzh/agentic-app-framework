@@ -8,6 +8,7 @@
  * 版本历史：useSdocVersions 分页列版本（不含内容），useSdocVersionDoc 读单个版本的整份文档（版本不可变，不过期）。
  * 写入：保存类修改（useSaveSdocDocSource、useUpdateSdocDocContent）以完整文档缓存为基线，成功后写回返回的文档并只失效
  * 该文档相关的查询（含版本列表）、各分区列表与定义查询（定义类文档）；冲突时提示刷新，不自动覆盖。新建、垃圾箱、收藏与收集箱各有 hook。
+ * 异步任务：useSdocJobs 列本人任务，提交导入、重试、取消各有 hook；任务事件 sdoc.job.* 由 useSdocJobEvents 合进缓存。
  *
  * @example
  * const { data: docs } = useSdocDocs({ section: "recent" })
@@ -40,8 +41,17 @@ import {
 } from "@tanstack/react-query"
 import { useCallback } from "react"
 import { toast } from "sonner"
+import { useEventSubscription } from "@/lib/realtime/use-event-subscription"
 import { isOfType, SDOC_TYPE_CODES } from "../runtime/doc-types"
-import { type DocResolver, SdocConflictError, type SdocCreateSource } from "../runtime/resolvers"
+import {
+  type DocResolver,
+  SdocConflictError,
+  type SdocCreateSource,
+  type SdocImportRequest,
+  type SdocJob,
+  type SdocJobKind,
+  type SdocJobStatus
+} from "../runtime/resolvers"
 import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
 import type { SdocListSection } from "../runtime/structure"
 import { COCKPIT_STRUCTURE_UID } from "./cockpit"
@@ -96,7 +106,10 @@ export const sdocQueryKeys = {
   save: () => ["sdoc", "save"] as const,
   /** 复制为本人文档的 mutationKey：不是对来源文档的保存，不计入保存状态 */
   copy: () => ["sdoc", "copy"] as const,
-  tags: () => ["sdoc", "tags"] as const
+  tags: () => ["sdoc", "tags"] as const,
+  /** 本人的异步任务列表；按前缀 ["sdoc", "jobs"] 可整体失效 */
+  jobs: (active = false, kinds?: readonly SdocJobKind[]) =>
+    ["sdoc", "jobs", active ? "active" : "recent", kinds?.join(",") ?? "all"] as const
 }
 
 /**
@@ -516,5 +529,179 @@ export function useSetSdocDocUserState() {
     }) => docs.setUserState(doc.uid, { favorite, inInbox }),
     onSuccess: (_updated, { doc }) =>
       invalidateAll(queryClient, [...docOwnKeys(doc), LIST_KEY, sdocQueryKeys.myStats()])
+  })
+}
+
+/* ---------------------------------------------------------------- 异步任务（AAF-143） */
+
+/** 任务事件前缀：sdoc.job.progress / succeeded / failed / cancelled，载荷 {uid, kind, status, progress, step?, docUid?, failure?} */
+const SDOC_JOB_EVENT_PREFIX = "sdoc.job."
+
+/** 任务列表的公共前缀 */
+const JOBS_KEY: QueryKey = ["sdoc", "jobs"]
+
+const JOB_STATUSES: ReadonlySet<string> = new Set<SdocJobStatus>([
+  "PENDING",
+  "RUNNING",
+  "SUCCEEDED",
+  "FAILED",
+  "CANCELLED"
+])
+
+function isJobStatus(value: unknown): value is SdocJobStatus {
+  return typeof value === "string" && JOB_STATUSES.has(value)
+}
+
+/** 任务是否已结束（成功、失败或已取消） */
+export function isJobFinished(status: SdocJobStatus): boolean {
+  return status === "SUCCEEDED" || status === "FAILED" || status === "CANCELLED"
+}
+
+/** 事件载荷中的任务变化；载荷不完整时为 null */
+interface SdocJobEventPayload {
+  uid: string
+  status: SdocJobStatus
+  progress?: number
+  step?: string
+  docUid?: string
+}
+
+function jobEventOf(payload: Record<string, unknown>): SdocJobEventPayload | null {
+  // failure 为失败详情，界面显示的失败原因以重取的任务 failureMessage 为准
+  const { uid, status, progress, step, docUid } = payload
+  if (typeof uid !== "string" || !isJobStatus(status)) return null
+  return {
+    uid,
+    status,
+    progress: typeof progress === "number" ? progress : undefined,
+    step: typeof step === "string" ? step : undefined,
+    docUid: typeof docUid === "string" ? docUid : undefined
+  }
+}
+
+/** 把一次变化合进缓存中的任务列表；返回是否找到该任务 */
+function patchJobLists(queryClient: QueryClient, change: SdocJobEventPayload): boolean {
+  let found = false
+  for (const [queryKey, jobs] of queryClient.getQueriesData<SdocJob[]>({ queryKey: JOBS_KEY })) {
+    if (!jobs?.some((job) => job.uid === change.uid)) continue
+    found = true
+    queryClient.setQueryData<SdocJob[]>(queryKey, (current) =>
+      current?.map((job) =>
+        job.uid === change.uid
+          ? {
+              ...job,
+              status: change.status,
+              progress: change.progress ?? job.progress,
+              step: change.step ?? job.step
+            }
+          : job
+      )
+    )
+  }
+  return found
+}
+
+/** 导入或追加成功后的失效：目标文档本身（完整、摘要、版本）、各分区列表、个人统计与标签 */
+function invalidateJobTarget(queryClient: QueryClient, docUid: string) {
+  const cached =
+    queryClient.getQueryData<SdocDocSummary | null>(sdocQueryKeys.doc(docUid)) ??
+    queryClient.getQueryData<SdocDocSummary | null>(sdocQueryKeys.summary(docUid))
+  const keys: QueryKey[] = cached
+    ? docOwnKeys(cached)
+    : [sdocQueryKeys.doc(docUid), sdocQueryKeys.summary(docUid), sdocQueryKeys.parents(docUid)]
+  return invalidateAll(queryClient, [
+    ...keys,
+    sdocQueryKeys.versions(docUid),
+    LIST_KEY,
+    sdocQueryKeys.myStats(),
+    sdocQueryKeys.tags()
+  ])
+}
+
+/**
+ * 订阅任务事件并更新缓存：进度合进任务列表（找不到该任务时失效列表）；
+ * 结束（成功、失败、取消）时失效任务列表以取回报告与结果文档，成功时另失效目标文档（docUid）与各分区列表。
+ * 只在一个常驻处调用一次（导入模块，见 import/ImportDialog.tsx），避免重复失效。
+ */
+export function useSdocJobEvents() {
+  const queryClient = useQueryClient()
+  useEventSubscription(SDOC_JOB_EVENT_PREFIX, (event) => {
+    const change = jobEventOf(event.payload)
+    if (!change) {
+      void queryClient.invalidateQueries({ queryKey: JOBS_KEY })
+      return
+    }
+    const found = patchJobLists(queryClient, change)
+    if (!found || isJobFinished(change.status)) {
+      void queryClient.invalidateQueries({ queryKey: JOBS_KEY })
+    }
+    if (change.status === "SUCCEEDED" && change.docUid) {
+      void invalidateJobTarget(queryClient, change.docUid)
+    }
+  })
+}
+
+/** 本人最近的任务（新的在前）；active 时只列排队与处理中的。事件更新见 useSdocJobEvents */
+export function useSdocJobs({
+  active = false,
+  kinds,
+  enabled = true
+}: {
+  active?: boolean
+  kinds?: SdocJobKind[]
+  enabled?: boolean
+} = {}) {
+  const { docs } = useSdocRuntime()
+  return useQuery({
+    queryKey: sdocQueryKeys.jobs(active, kinds),
+    queryFn: () => docs.listJobs({ active, kinds }),
+    enabled,
+    ...USER_CACHE
+  })
+}
+
+/** 新的或改变的任务放进各任务列表的最前（已有则替换），并失效列表与服务端对齐 */
+function useJobWritten() {
+  const queryClient = useQueryClient()
+  return useCallback(
+    (job: SdocJob) => {
+      for (const [queryKey] of queryClient.getQueriesData<SdocJob[]>({ queryKey: JOBS_KEY })) {
+        queryClient.setQueryData<SdocJob[]>(queryKey, (current) =>
+          current ? [job, ...current.filter((item) => item.uid !== job.uid)] : current
+        )
+      }
+      void queryClient.invalidateQueries({ queryKey: JOBS_KEY })
+    },
+    [queryClient]
+  )
+}
+
+/** 提交导入任务；幂等键由调用方每次提交新生成 */
+export function useSubmitSdocImport() {
+  const { docs } = useSdocRuntime()
+  const written = useJobWritten()
+  return useMutation({
+    mutationFn: (request: SdocImportRequest) => docs.submitImport(request),
+    onSuccess: written
+  })
+}
+
+/** 重试失败或已取消的任务 */
+export function useRetrySdocJob() {
+  const { docs } = useSdocRuntime()
+  const written = useJobWritten()
+  return useMutation({
+    mutationFn: (uid: string) => docs.retryJob(uid),
+    onSuccess: written
+  })
+}
+
+/** 取消排队或处理中的任务 */
+export function useCancelSdocJob() {
+  const { docs } = useSdocRuntime()
+  const written = useJobWritten()
+  return useMutation({
+    mutationFn: (uid: string) => docs.cancelJob(uid),
+    onSuccess: written
   })
 }

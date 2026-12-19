@@ -24,8 +24,8 @@ import lombok.RequiredArgsConstructor;
 /**
  * 智能文档读取查询：单篇、列表、父文档、组合树子文档与类型文档共用一条 SQL，读取权限只在这里判定（document-tech.md「权限」简化版）。
  *
- * <p>权限条件写进 SQL：{@code SYSTEM} 人人可读；其余文档须落在当前组织（未归属组织的只看所有者），工作区为空或为当前工作区，再要求本人所有，或可见性为
- * {@code WORKSPACE} 且未进垃圾箱。
+ * <p>权限条件写进 SQL：{@code SYSTEM} 人人可读；其余文档须落在当前组织（未归属组织的只看所有者），工作区为空或为当前工作区，再要求本人所有，或可见性为 {@code
+ * WORKSPACE} 且未进垃圾箱。
  */
 @Component
 @RequiredArgsConstructor
@@ -39,6 +39,7 @@ public class SdocDocQuery {
             SELECT d.id, d.uid, d.short_code, d.kind, t.uid AS type_uid, s.doc ->> 'typeName' AS type_name,
                    n.title, n.summary, n.icon, n.tags, d.builtin, d.status, v.version_no, d.update_time,
                    COALESCE(u.favorite, FALSE) AS favorite, COALESCE(u.in_inbox, FALSE) AS in_inbox,
+                   COALESCE(d.owner_id = CAST(:userId AS BIGINT), FALSE) AS owned,
                    COUNT(*) OVER () AS total
             FROM sdoc_doc d
             JOIN sdoc_version v ON v.id = d.head_version_id
@@ -204,7 +205,8 @@ public class SdocDocQuery {
         }
         if (criteria.uids() != null) {
             sql.append(" AND d.uid IN (:uids)");
-            params.addValue("uids", criteria.uids().isEmpty() ? List.of(new UUID(0, 0)) : criteria.uids());
+            params.addValue(
+                    "uids", criteria.uids().isEmpty() ? List.of(new UUID(0, 0)) : criteria.uids());
         }
         if (criteria.refs() != null) {
             var refUids = new ArrayList<UUID>();
@@ -246,16 +248,16 @@ public class SdocDocQuery {
     }
 
     /**
-     * 分区语义：spaces 为空间；mine 为本人所有的非内置文档（种类不限），按更新时间排序；recent 为本人打开过或本人所有的普通文档，按最近打开排序；tags 为带标签的普通文档；目录（类型「目录」及子类型）是查询，不算普通文档；
-     * favorites、inbox 取本人文档状态；trash 为本人垃圾箱；apps 为应用类型（含子类型）的文档；system 为应用以外的内置文档。
+     * 分区语义：spaces 为空间；mine 为本人所有的非内置文档（种类不限），按更新时间排序；recent 为本人打开过或本人所有的普通文档，按最近打开排序；tags
+     * 为带标签的普通文档；目录（类型「目录」及子类型）是查询，不算普通文档； favorites、inbox 取本人文档状态；trash 为本人垃圾箱；apps
+     * 为应用类型（含子类型）的文档；system 为应用以外的内置文档。
      */
     private static void appendSection(
             SdocDocSection section, StringBuilder sql, MapSqlParameterSource params) {
         switch (section) {
             case SPACES -> sql.append(" AND d.kind = 'space'");
             case MINE ->
-                    sql.append(
-                            " AND d.builtin = FALSE AND d.owner_id = CAST(:userId AS BIGINT)");
+                    sql.append(" AND d.builtin = FALSE AND d.owner_id = CAST(:userId AS BIGINT)");
             case RECENT -> {
                 appendPlainDocument(sql, params);
                 sql.append(
@@ -345,6 +347,7 @@ public class SdocDocQuery {
                 updated == null ? null : updated.toInstant(),
                 rs.getBoolean("favorite"),
                 rs.getBoolean("in_inbox"),
+                rs.getBoolean("owned"),
                 rs.getInt("total"));
     }
 

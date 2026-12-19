@@ -205,13 +205,19 @@ export const presentationContentSchema = contentLayerSchema
 /** 演示与演示模板的视图层：分页视图的数据存在 layouts.paged */
 export const presentationLayoutsSchema = z.object({ paged: pagedViewSchema })
 
-/** 插件（类型「插件」）：打包的模块、组件、命令与读取器，由应用或模板启用 */
+/** 导入插件声明的一项：某类型开放导入的格式 */
+export const importerSchema = z.object({
+  type: z.string().describe("可导入的类型短码，如 t-presentation"),
+  formats: z.array(z.enum(["pdf", "image", "markdown"])).describe("该类型开放的文件格式")
+})
+
+/** 插件（类型「插件」）：打包的模块、组件、命令与导入声明，由应用或模板启用 */
 export const pluginContentSchema = z.object({
-  key: z.string().describe("插件键，如 presentation.import"),
+  key: z.string().describe("插件键，如 doc.import"),
   modules: z.array(z.string()).default([]).describe("带的模块键"),
   widgets: z.array(z.string()).default([]).describe("带的组件键"),
   commands: z.array(z.string()).default([]).describe("提供的命令（宏，执行时展开为核心指令）"),
-  readers: z.array(z.string()).optional().describe("导入插件：支持的格式"),
+  importers: z.array(importerSchema).optional().describe("导入插件：各类型开放的格式"),
   when: z.enum(["always", "edit"]).default("always").describe("何时出现：任何模式，或只在编辑模式")
 })
 

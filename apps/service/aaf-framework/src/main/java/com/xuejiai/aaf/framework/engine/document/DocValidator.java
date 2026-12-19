@@ -17,8 +17,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 文档结构校验（document-tech.md「组件」中的 DocValidator）：内容层按类型的 {@code contentSchema}、视图层按 {@code layoutsSchema}
- * 校验（JSON Schema，未写 {@code $schema} 时按 2020-12），不合法抛 {@link DocValidationException} 并附字段级问题。
+ * 文档结构校验（document-tech.md「组件」中的 DocValidator）：内容层按类型的 {@code contentSchema}、视图层按 {@code
+ * layoutsSchema} 校验（JSON Schema，未写 {@code $schema} 时按 2020-12），不合法抛 {@link DocValidationException}
+ * 并附字段级问题。
  *
  * <p>类型未声明 schema 的层、文档没有的层不校验。{@code format} 只作注解不作断言（2020-12 默认），因此 {@code doc-ref}
  * 等自定义格式不影响结果。编译后的 schema 按 schema 内容缓存；类型文档改了 schema 即是新的键。
@@ -97,7 +98,9 @@ public class DocValidator {
             }
             issues.add(
                     new DocValidationIssue(
-                            layer, String.valueOf(error.getInstanceLocation()), error.getMessage()));
+                            layer,
+                            String.valueOf(error.getInstanceLocation()),
+                            error.getMessage()));
         }
     }
 

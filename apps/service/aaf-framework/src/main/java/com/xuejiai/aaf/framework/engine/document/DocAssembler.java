@@ -12,11 +12,12 @@ import com.xuejiai.aaf.common.util.JsonUtils;
 import lombok.RequiredArgsConstructor;
 
 /**
- * 版本对象树 → 文档 JSON（document-tech.md「组件」中的 DocAssembler），{@link DocObjectWriter} 拆分的逆过程：读历史版本时用，当前版本读快照不走这里。
+ * 版本对象树 → 文档 JSON（document-tech.md「组件」中的 DocAssembler），{@link DocObjectWriter}
+ * 拆分的逆过程：读历史版本时用，当前版本读快照不走这里。
  *
  * <p>拼出的文档与快照同形：身份字段（去掉 schemaVersion）、元数据、content、layouts（有视图层时）。分段对象 {@code segment}
- * 展开为原顺序；单元表形态的内容层按单元的 {@code id} 还原 {@code units}，单元顺序为单元树先序；分页视图的各页还原为
- * {@code pages}。对象键的顺序以 JSONB 存储为准，与写入时可能不同。
+ * 展开为原顺序；单元表形态的内容层按单元的 {@code id} 还原 {@code units}，单元顺序为单元树先序；分页视图的各页还原为 {@code pages}。对象键的顺序以
+ * JSONB 存储为准，与写入时可能不同。
  *
  * <p>已知差异：分页视图的 {@code pages} 为空数组时拆分后不留痕迹，拼回后没有 {@code pages} 键。
  */
@@ -71,7 +72,8 @@ public class DocAssembler {
         return content;
     }
 
-    private Map<String, Object> layouts(Map<String, DocStoredObject> objects, DocStoredObject object) {
+    private Map<String, Object> layouts(
+            Map<String, DocStoredObject> objects, DocStoredObject object) {
         var layouts = new LinkedHashMap<String, Object>();
         for (var view : flatten(objects, object.children())) {
             var body = mapOf(body(view));
@@ -94,7 +96,8 @@ public class DocAssembler {
     }
 
     /** 展开分段：segment 换成它的子对象（可多层），其余原样，保持顺序。 */
-    private List<DocStoredObject> flatten(Map<String, DocStoredObject> objects, List<String> hashes) {
+    private List<DocStoredObject> flatten(
+            Map<String, DocStoredObject> objects, List<String> hashes) {
         var result = new ArrayList<DocStoredObject>(hashes.size());
         for (var hash : hashes) {
             var object = require(objects, hash, null);

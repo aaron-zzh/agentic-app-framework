@@ -74,9 +74,7 @@ export function PresentationHomeView({ doc }: ViewRenderProps) {
             icon={<FileUp />}
             title="导入文件"
             description="PDF、图片或 Markdown 生成演示，可配讲稿、配音与数字人"
-            onClick={() =>
-              commands.dispatch({ target: { kind: "focused" }, type: "presentation.import" })
-            }
+            onClick={() => commands.dispatch({ target: { kind: "focused" }, type: "doc.import" })}
           />
           <CreateCard
             icon={<FilePlus />}

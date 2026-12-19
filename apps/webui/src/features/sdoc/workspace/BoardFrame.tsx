@@ -296,7 +296,7 @@ export function BoardFrame({ board, focused, onFocus, onClose, dragHandle }: Boa
             lastCommand={lastCommand}
           />
         ) : (
-          // 空画板：新建（从模板新建，doc.new）或上传（导入为演示，presentation.import）；按下时画板已成为焦点，结果在本画板打开
+          // 空画板：新建（从模板新建，doc.new）或上传（导入，doc.import）；按下时画板已成为焦点，结果在本画板打开
           <EmptyState
             title="空画板"
             description="新建、上传或打开文档"
@@ -307,8 +307,7 @@ export function BoardFrame({ board, focused, onFocus, onClose, dragHandle }: Boa
             secondary={{
               label: "上传",
               icon: <Upload />,
-              onClick: () =>
-                commands.dispatch({ target: { kind: "focused" }, type: "presentation.import" })
+              onClick: () => commands.dispatch({ target: { kind: "focused" }, type: "doc.import" })
             }}
           />
         )}

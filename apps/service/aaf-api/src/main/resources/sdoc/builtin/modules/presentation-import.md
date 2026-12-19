@@ -3,18 +3,18 @@ uid: 0193f000-0000-7000-8000-00000000d011
 shortCode: m-presentation-import
 kind: widget
 typeName: 模块
-title: 导入课件
+title: 导入
 icon: shapes
-summary: 导入插件的模块（浮层）：收到 presentation.import 时打开导入对话框，选一份 PDF，上传备份并套用演示模板生成演示，完成后在焦点画板打开
+summary: 导入插件的模块（浮层）：收到 doc.import 时打开导入窗口，选文件并排序、上传为平台文件后提交后端导入任务，追加到焦点画板的文档或新建演示、文档；下段列出本人的导入任务
 tags: []
 views: [text, source]
 defaultView: text
-revision: 1
+revision: 2
 ---
 
-# 导入课件
+# 导入
 
-导入插件的模块（浮层）：收到 presentation.import 时打开导入对话框，选一份 PDF，上传备份并套用演示模板生成演示，完成后在焦点画板打开
+导入插件的模块（浮层）：收到 doc.import 时打开导入窗口，选文件并排序、上传为平台文件后提交后端导入任务，追加到焦点画板的文档或新建演示、文档；下段列出本人的导入任务
 
 ## 内容
 
@@ -30,7 +30,7 @@ revision: 1
     "properties": {}
   },
   "commands": [
-    "presentation.import"
+    "doc.import"
   ]
 }
 ```

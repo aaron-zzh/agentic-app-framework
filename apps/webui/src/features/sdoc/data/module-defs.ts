@@ -155,10 +155,10 @@ export const SDOC_MODULE_DOCS: SdocDocSummary[] = [
     key: "sdoc.presentation-import",
     title: "导入课件",
     summary:
-      "导入插件的模块（浮层）：收到 presentation.import 时打开导入对话框，选一份 PDF，上传备份并套用演示模板生成演示，完成后在焦点画板打开",
+      "导入插件的模块（浮层）：收到 doc.import 时打开导入窗口，上传文件后提交后端导入任务，追加到焦点画板的文档或新建演示、文档",
     part: "工具箱",
     props: propsSchema(emptyProps),
-    commands: ["presentation.import"]
+    commands: ["doc.import"]
   }),
   moduleDoc({
     uid: "0193f000-0000-7000-8000-00000000d012",

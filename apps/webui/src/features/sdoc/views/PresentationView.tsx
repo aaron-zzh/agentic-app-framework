@@ -15,6 +15,7 @@
 import { ScrollText } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { cn } from "@/lib/utils/index"
+import { useCurrentPageStore } from "../presentation/current-page-store"
 import { TimelinePanel } from "../presentation/TimelinePanel"
 import { usePresenter } from "../presentation/use-presenter"
 import type { ViewRenderProps } from "../runtime/view-registry"
@@ -36,6 +37,12 @@ export default function PresentationView({ doc, layout, mode, lastCommand }: Vie
   const { presenter } = usePresenter()
   const [transcriptOpen, setTranscriptOpen] = useState(true)
 
+  // 记下当前页，导入追加时插在它之后（只在页序变化时写入）
+  const pageIndex = timeline ? locatePaged(timeline, clock.t).index : 0
+  const setCurrentPage = useCurrentPageStore((s) => s.setPage)
+  useEffect(() => {
+    setCurrentPage(doc.uid, pageIndex)
+  }, [doc.uid, pageIndex, setCurrentPage])
   // 视图指令（如手势转成的 paged.next）：每条只执行一次；挂载时已有的旧指令不执行
   const handled = useRef(lastCommand)
   const latest = useRef({ timeline, clock })
