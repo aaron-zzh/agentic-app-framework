@@ -90,7 +90,39 @@ export interface SdocImportRequest {
   /** 追加位置：演示插在第几页之后（0 为最前）；为空时在末尾 */
   position?: number
   ratio?: SdocImportRatio
+  /** 导入成功后依次自动提交的任务（AAF-144），如 ["TRANSCRIPT", "NARRATION", "AVATAR"]；仅演示可用 */
+  next?: SdocMediaKind[]
+  /** 串联配音的音色；为空时后端用默认音色 */
+  voice?: string
+  /** 串联配音的语速 0.5～2.0 */
+  rate?: number
+  /** 串联数字人一步所用的数字人 ID；next 含 AVATAR 时必填 */
+  digitalHumanId?: string
   /** 幂等键：每次提交新生成，同一键重复提交返回同一任务 */
+  idempotencyKey: string
+}
+
+/** 演示的媒体任务种类：起草讲稿、配音、数字人口型视频（AAF-144） */
+export type SdocMediaKind = Exclude<SdocJobKind, "IMPORT">
+
+/** 提交演示的讲稿、配音或数字人任务（后端 SdocMediaInput） */
+export interface SdocMediaRequest {
+  kind: SdocMediaKind
+  /** 演示的 uid 或短码 */
+  target: string
+  /** 页序（从 0 起，按分页视图）；为空时全部页 */
+  pages?: number[]
+  /** 忽略哈希强制重做（讲稿含手动改过的页） */
+  force?: boolean
+  /** 配音音色；为空时后端用默认音色 */
+  voice?: string
+  /** 配音语速 0.5～2.0 */
+  rate?: number
+  /** 数字人 ID（AVATAR 必填） */
+  digitalHumanId?: string
+  /** 成功后依次自动提交的任务 */
+  next?: SdocMediaKind[]
+  /** 幂等键：每次提交新生成 */
   idempotencyKey: string
 }
 
@@ -185,6 +217,11 @@ export interface DocResolver {
    * 进度与结果经事件 sdoc.job.* 通知。参数不合法或无权追加时 reject，带后端说明
    */
   submitImport(request: SdocImportRequest): Promise<SdocJob>
+  /**
+   * 提交演示的讲稿、配音或数字人任务（AAF-144）：后端异步处理，结果保存为新版本，只改配音单元；
+   * 进度与结果同样经事件 sdoc.job.* 通知。参数不合法或无权修改时 reject，带后端说明
+   */
+  submitMedia(request: SdocMediaRequest): Promise<SdocJob>
   /** 重试失败或已取消的任务 */
   retryJob(uid: string): Promise<SdocJob>
   /** 取消排队或处理中的任务 */

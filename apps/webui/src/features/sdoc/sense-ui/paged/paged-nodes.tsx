@@ -16,6 +16,7 @@ import {
   type ContentLayer,
   headingDataSchema,
   imageDataSchema,
+  type NarrationData,
   pdfDataSchema,
   pdfPageSize,
   textDataSchema,
@@ -23,7 +24,7 @@ import {
 } from "../core/model/content.schema"
 import type { Frame, NodeStyle, PageNode } from "../core/model/paged-view.schema"
 import { useSenseUi } from "../core/provider"
-import { cueWords } from "../core/timeline/paged-timeline"
+import { type CueWord, cueWords } from "../core/timeline/paged-timeline"
 import { LightboxGrid, type LightboxImage } from "../widgets/lightbox-grid"
 import { RainGlass } from "../widgets/rain-glass"
 import { rainGlassPropsSchema } from "../widgets/rain-glass.schema"
@@ -45,6 +46,20 @@ export interface NodeContext {
   presenter?: Presenter
   /** 字幕拖动（浏览与编辑时由播放器提供；逐帧渲染时不提供，字幕按文档位置画） */
   caption?: CaptionDrag
+  /** 本页数字人口型视频的播放状态（AAF-144）；没有时数字人显示静态头像 */
+  avatar?: AvatarPlayback
+}
+
+/** 数字人口型视频：本页配音单元的 avatar 与画板时钟 */
+export interface AvatarPlayback {
+  data?: NarrationData["avatar"]
+  /** 本页局部时间 */
+  pageLocal: number
+  playing: boolean
+  /** 本页已配音（可生成数字人） */
+  voiced: boolean
+  /** 编辑模式下提交本页数字人任务；浏览与逐帧渲染时不提供 */
+  onRegenerate?: () => void
 }
 
 /** 字幕位置的运行状态：相对文档位置的偏移（设计尺寸坐标），不改文档 */
@@ -190,10 +205,36 @@ const CAPTION_TEXT: React.CSSProperties = {
 /** 字幕里一个字从开始念到完全亮起的时长 */
 const WORD_RISE_MS = 180
 
+/**
+ * 句中字词的显示时间：有配音返回的字级时间（cue.words，AAF-144）时按它，下标之间的标点并入前一个字；
+ * 没有时按字数均分（cueWords）。
+ */
+function captionTokens(cue: CaptionCue): CueWord[] {
+  const words = cue.words
+  if (!words || words.length === 0) return cueWords(cue)
+  const sorted = [...words].sort((a, b) => a.beginIndex - b.beginIndex)
+  const tokens: CueWord[] = []
+  let cursor = 0
+  for (const word of sorted) {
+    const begin = Math.min(Math.max(word.beginIndex, cursor), cue.text.length)
+    const end = Math.min(Math.max(word.endIndex, begin), cue.text.length)
+    const gap = cue.text.slice(cursor, begin)
+    const last = tokens.at(-1)
+    if (gap && last) last.text += gap
+    const text = (last ? "" : gap) + (end > begin ? cue.text.slice(begin, end) : word.text)
+    tokens.push({ text, startMs: word.startMs, endMs: word.endMs })
+    cursor = Math.max(cursor, end)
+  }
+  const rest = cue.text.slice(cursor)
+  const last = tokens.at(-1)
+  if (rest && last) last.text += rest
+  return tokens
+}
+
 function CaptionWords({ cue, local }: { cue: CaptionCue; local: number }) {
   return (
     <>
-      {cueWords(cue).map((word, i) => {
+      {captionTokens(cue).map((word, i) => {
         // 只按时间求值：念到的字由暗变亮并轻轻上浮，未念到的保持半透明
         const p = Math.min(Math.max((local - word.startMs) / WORD_RISE_MS, 0), 1)
         const eased = 1 - (1 - p) ** 3
@@ -272,9 +313,78 @@ function CaptionNode({ ctx, node }: { node: PageNode; ctx: NodeContext }) {
   )
 }
 
-/** 数字人：圆形头像，静态显示，不随字幕做动效（录制时由后端叠加数字人视频） */
+/** 数字人视频与画板时钟的允许偏差，超过即重新定位 */
+const AVATAR_DRIFT_MS = 300
+
+type AvatarSegment = NonNullable<NarrationData["avatar"]>["segments"][number]
+
+/** 当前要播的数字人视频段：有视频、未过期且本页时间落在某段内时才有 */
+export function activeAvatarSegment(playback: AvatarPlayback | undefined): AvatarSegment | null {
+  const data = playback?.data
+  if (!data || data.stale) return null
+  return (
+    data.segments.find(
+      (segment) => playback.pageLocal >= segment.startMs && playback.pageLocal < segment.endMs
+    ) ?? null
+  )
+}
+
+/**
+ * 一段数字人口型视频：按画板时钟定位（本页时间 − 段开始），随时钟播放与暂停；静音（声音来自本页配音）。
+ * 视频地址经宿主素材解析（平台文件 sys.file）。
+ */
+function AvatarVideo({
+  segment,
+  playback,
+  poster
+}: {
+  segment: AvatarSegment
+  playback: AvatarPlayback
+  poster?: string
+}) {
+  const ref = useRef<HTMLVideoElement | null>(null)
+  const url = useAssetUrl({ source: "sys.file", id: String(segment.fileId) })
+  const expectedMs = playback.pageLocal - segment.startMs
+
+  // 换段、开始或暂停时重新定位
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在换段与播放状态变化时定位，逐帧偏差由下一个 effect 校正
+  useEffect(() => {
+    const video = ref.current
+    if (!video || !url) return
+    video.currentTime = Math.max(expectedMs, 0) / 1000
+    if (playback.playing) void video.play().catch(() => {})
+    else video.pause()
+  }, [url, segment.fileId, segment.startMs, playback.playing])
+
+  // 播放中偏差过大（拖动进度条、卡顿）时以画板时钟为准；暂停时跟随拖动
+  useEffect(() => {
+    const video = ref.current
+    if (!video || !url) return
+    const drift = Math.abs(video.currentTime * 1000 - expectedMs)
+    if (drift > AVATAR_DRIFT_MS) video.currentTime = Math.max(expectedMs, 0) / 1000
+  }, [url, expectedMs])
+
+  if (!url) return null
+  return (
+    <video
+      ref={ref}
+      src={url}
+      poster={poster}
+      muted
+      playsInline
+      preload="auto"
+      className="absolute inset-0 h-full w-full object-cover"
+    />
+  )
+}
+
+/**
+ * 数字人：圆形头像。本页有未过期的口型视频且当前时间落在某段内时按段播放视频（AAF-144），
+ * 否则静态显示形象图（录制时由后端叠加同一视频）。
+ */
 export function AvatarNode({ ctx }: { node: PageNode; ctx: NodeContext }) {
   const name = ctx.presenter?.name ?? "数字人"
+  const segment = activeAvatarSegment(ctx.avatar)
   return (
     <div className="relative h-full w-full overflow-hidden rounded-full bg-muted shadow-2xl">
       {ctx.presenter?.imageUrl ? (
@@ -288,6 +398,14 @@ export function AvatarNode({ ctx }: { node: PageNode; ctx: NodeContext }) {
         <div className="flex h-full w-full items-center justify-center font-semibold text-6xl text-muted-foreground">
           {name.slice(0, 1)}
         </div>
+      )}
+      {segment && ctx.avatar && (
+        <AvatarVideo
+          key={String(segment.fileId)}
+          segment={segment}
+          playback={ctx.avatar}
+          poster={ctx.presenter?.imageUrl}
+        />
       )}
     </div>
   )

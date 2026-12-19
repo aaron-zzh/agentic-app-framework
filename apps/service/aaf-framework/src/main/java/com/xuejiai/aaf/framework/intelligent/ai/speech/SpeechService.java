@@ -83,6 +83,19 @@ public interface SpeechService extends AiCapability {
     /** TTS 非流式：返回合成结果（含音频字节和计费用量） */
     SynthesisResult synthesize(AiModel model, String text, String voice);
 
+    /**
+     * TTS 非流式，带字级时间（AAF-144 配音）：输出 PCM16 {@value #REALTIME_TTS_SAMPLE_RATE}Hz 单声道，开启字级时间戳。
+     *
+     * @param model 合成模型；为空时用实现的默认模型
+     * @param voice 音色；为空时用默认音色
+     * @param rate 语速 0.5～2.0
+     * @return 音频与字级时间；音色不返回时间时 words 为空
+     */
+    default TimedSynthesisResult synthesizeWithTimestamps(
+            AiModel model, String text, String voice, double rate) {
+        throw new UnsupportedOperationException("该实现不支持带字级时间的语音合成");
+    }
+
     /** TTS 单向流式：文本一次性传入，音频分帧返回。 适合短文本实时播放场景。 */
     Flux<byte[]> synthesizeStream(String text, String voice);
 

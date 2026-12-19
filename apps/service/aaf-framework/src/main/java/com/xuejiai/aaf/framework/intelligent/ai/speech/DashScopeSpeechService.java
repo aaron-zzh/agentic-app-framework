@@ -1,7 +1,11 @@
 package com.xuejiai.aaf.framework.intelligent.ai.speech;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -11,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import com.alibaba.dashscope.audio.asr.recognition.Recognition;
+import com.alibaba.dashscope.audio.tts.timestamp.Sentence;
 import com.alibaba.dashscope.audio.asr.recognition.RecognitionParam;
 import com.alibaba.dashscope.audio.ttsv2.SpeechSynthesisAudioFormat;
 import com.alibaba.dashscope.audio.ttsv2.SpeechSynthesisParam;
@@ -241,6 +246,69 @@ public class DashScopeSpeechService implements SpeechService {
         } finally {
             synthesizer.getDuplexApi().close(1000, "done");
         }
+    }
+
+    /**
+     * TTS 带字级时间：callAsFlowable 逐帧收集 PCM16 16kHz 音频与时间戳。
+     *
+     * <p>同一句的时间戳会随帧重复下发（字逐步增加），按句序号保留最后一次；字的起止毫秒相对整段音频。系统音色可能不返回时间戳，此时 words 为空。
+     */
+    @Override
+    public TimedSynthesisResult synthesizeWithTimestamps(
+            AiModel model, String text, String voice, double rate) {
+        var cleaned = cleanText(text);
+        var modelName =
+                (model != null && StringUtils.hasText(model.getModelName()))
+                        ? model.getModelName()
+                        : DEFAULT_TTS_MODEL;
+        var param =
+                SpeechSynthesisParam.builder()
+                        .apiKey(apiKey)
+                        .model(modelName)
+                        .voice(StringUtils.hasText(voice) ? voice : defaultVoice)
+                        .format(SpeechSynthesisAudioFormat.PCM_16000HZ_MONO_16BIT)
+                        .speechRate((float) Math.clamp(rate, 0.5, 2.0))
+                        .enableWordTimestamp(true)
+                        .build();
+        var synthesizer = new SpeechSynthesizer(param, null);
+        var audio = new ByteArrayOutputStream();
+        var sentences =
+                new TreeMap<Integer, Sentence>();
+        try {
+            synthesizer
+                    .callAsFlowable(cleaned)
+                    .blockingForEach(
+                            result -> {
+                                var frame = result.getAudioFrame();
+                                if (frame != null) {
+                                    var bytes = new byte[frame.remaining()];
+                                    frame.get(bytes);
+                                    audio.write(bytes, 0, bytes.length);
+                                }
+                                var sentence = result.getTimestamp();
+                                if (sentence != null && sentence.getWords() != null) {
+                                    sentences.put(sentence.getIndex(), sentence);
+                                }
+                            });
+        } catch (Exception e) {
+            log.error("TTS 合成（字级时间）失败: model={}, voice={}", modelName, voice, e);
+            throw new RuntimeException("语音合成失败: " + e.getMessage(), e);
+        } finally {
+            synthesizer.getDuplexApi().close(1000, "done");
+        }
+        var words = new ArrayList<TimedSynthesisResult.Word>();
+        for (var sentence : sentences.values()) {
+            for (var word : sentence.getWords()) {
+                words.add(
+                        new TimedSynthesisResult.Word(
+                                word.getText(),
+                                word.getBeginIndex(),
+                                word.getEndIndex(),
+                                word.getBeginTime(),
+                                word.getEndTime()));
+            }
+        }
+        return new TimedSynthesisResult(audio.toByteArray(), cleaned.length(), List.copyOf(words));
     }
 
     /** TTS 单向流式：callAsFlowable，文本一次性传入，音频分帧推送。 */

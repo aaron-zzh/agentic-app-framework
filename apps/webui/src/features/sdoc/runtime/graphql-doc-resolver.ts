@@ -18,7 +18,7 @@
  * - 新建经 createSdocDocs（整批成功或整批失败，短码由后端生成），meta.template 作派生来源 derivedFrom；
  * - 移入垃圾箱、恢复、彻底删除经 trashSdocDocs / restoreSdocDocs / deleteSdocDocs，收藏与收集箱经 setSdocDocUserState。
  * 版本历史：列表经 sdocVersions（不取版本内容 doc），单个版本的整份文档经 sdocVersion（较重，按版本读取）。
- * 异步任务：提交导入经 submitSdocImport，重试、取消经 retrySdocJob / cancelSdocJob，读取经 sdocJob / sdocJobs；
+ * 异步任务：提交导入经 submitSdocImport，提交讲稿、配音、数字人经 submitSdocMedia，重试、取消经 retrySdocJob / cancelSdocJob，读取经 sdocJob / sdocJobs；
  * 任务的结果文档只取摘要字段。
  * 内置文档只读，修改须先创建副本（后端 FORBIDDEN）。
  *
@@ -317,6 +317,13 @@ const JOB_FIELDS = `
 const SUBMIT_IMPORT_MUTATION = `
   mutation SubmitSdocImport($input: SdocImportInput!) {
     submitSdocImport(input: $input) { ...SdocJobFields }
+  }
+  ${JOB_FIELDS}
+`
+
+const SUBMIT_MEDIA_MUTATION = `
+  mutation SubmitSdocMedia($input: SdocMediaInput!) {
+    submitSdocMedia(input: $input) { ...SdocJobFields }
   }
   ${JOB_FIELDS}
 `
@@ -865,10 +872,30 @@ export const graphqlDocResolver: DocResolver = {
         title: request.title ?? null,
         position: request.position ?? null,
         ratio: request.ratio ?? null,
+        next: request.next?.length ? request.next : null,
+        voice: request.voice ?? null,
+        rate: request.rate ?? null,
+        digitalHumanId: request.digitalHumanId ?? null,
         idempotencyKey: request.idempotencyKey
       }
     })
     return toJob(data.submitSdocImport)
+  },
+  async submitMedia(request) {
+    const data = await graphqlRequest<{ submitSdocMedia: SdocJobNode }>(SUBMIT_MEDIA_MUTATION, {
+      input: {
+        kind: request.kind,
+        target: request.target,
+        pages: request.pages?.length ? request.pages : null,
+        force: request.force ?? null,
+        voice: request.voice ?? null,
+        rate: request.rate ?? null,
+        digitalHumanId: request.digitalHumanId ?? null,
+        next: request.next?.length ? request.next : null,
+        idempotencyKey: request.idempotencyKey
+      }
+    })
+    return toJob(data.submitSdocMedia)
   },
   async retryJob(uid) {
     const data = await graphqlRequest<{ retrySdocJob: SdocJobNode }>(RETRY_JOB_MUTATION, { uid })

@@ -39,6 +39,7 @@ import {
 import { type CarouselCard, CarouselCards } from "../widgets/carousel-cards"
 import { AvatarOverlay } from "./avatar-overlay"
 import {
+  type AvatarPlayback,
   type CaptionDrag,
   frameStyle,
   ImageBackground,
@@ -71,6 +72,11 @@ export interface PagedPlayerProps {
   timeline: PagedTimeline
   clock: RealtimeClock
   presenter?: Presenter
+  /**
+   * 编辑模式下提交某页（页序从 0）的数字人任务（AAF-144）；提供时数字人在过期或未生成时显示「重新生成」。
+   * 浏览与逐帧渲染不提供
+   */
+  onRegenerateAvatar?: (pageIndex: number) => void
   /** 显示播放控件；逐帧渲染时关闭。浏览时 PDF 页舞台跟随本页比例，逐帧渲染按设计尺寸（见 stageHeightOf） */
   controls?: boolean
   /** 播放控件右端的附加按钮（如宿主的讲稿开关） */
@@ -402,6 +408,7 @@ export function PagedPlayer({
   timeline,
   clock,
   presenter,
+  onRegenerateAvatar,
   controls = true,
   toolbar,
   className
@@ -477,7 +484,14 @@ export function PagedPlayer({
   const caption: CaptionDrag | undefined = controls
     ? { offset: captionOffset, scale, design: stage, onMove: setCaptionOffset }
     : undefined
-  const trackCtx: NodeContext = { content, local: clock.t, cue, presenter }
+  const avatarPlayback: AvatarPlayback = {
+    data: narration?.avatar,
+    pageLocal: local,
+    playing: clock.playing,
+    voiced: narration?.timing === "audio",
+    onRegenerate: onRegenerateAvatar ? () => onRegenerateAvatar(index) : undefined
+  }
+  const trackCtx: NodeContext = { content, local: clock.t, cue, presenter, avatar: avatarPlayback }
   const tracks = fitLayers(
     (view.tracks ?? []).filter((layer) => !layer.hidden),
     design.height,

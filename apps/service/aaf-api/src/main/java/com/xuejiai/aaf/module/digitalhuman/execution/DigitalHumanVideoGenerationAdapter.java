@@ -9,15 +9,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
 import org.springframework.stereotype.Component;
 
 import com.xuejiai.aaf.common.exception.BusinessException;
 import com.xuejiai.aaf.common.util.JsonUtils;
+import com.xuejiai.aaf.framework.engine.cache.ConfigCacheManager;
+import com.xuejiai.aaf.framework.intelligent.ai.speech.SpeechService;
+import com.xuejiai.aaf.framework.intelligent.ai.video.WanS2vClient;
+import com.xuejiai.aaf.framework.intelligent.core.registry.AiServiceRegistry;
 import com.xuejiai.aaf.module.ai.aigc.execution.api.AigcRuntimeExecution.Command;
 import com.xuejiai.aaf.module.ai.aigc.execution.api.AigcToolExecutionPort;
 import com.xuejiai.aaf.module.digitalhuman.domain.DigitalHuman;
 import com.xuejiai.aaf.module.digitalhuman.repository.DigitalHumanRepository;
+import com.xuejiai.aaf.module.digitalhuman.service.DigitalHumanVideoApiService;
+import com.xuejiai.aaf.module.system.file.api.FileStoragePort;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,7 +44,8 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>路由规则（唯一一处）：单场景且不超过 {@value #ALIYUN_MAX_DURATION} 秒直接调阿里云出片；其余情况每个场景用阿里云出一段，再交给 Hyperframes 合成。
  *
- * <p>阿里云与 Hyperframes 的实际调用尚未接入，仍返回占位地址。
+ * <p>阿里云单段：按数字人音色合成台词音频，再经 {@link WanS2vClient}（wan2.2-s2v）由形象图 + 音频生成口型视频并转存为平台文件（AAF-144）；画面比例跟随形象图，{@code aspectRatio}
+ * 暂不生效。Hyperframes 合成仍为占位。
  *
  * @author Kiro
  */
@@ -61,6 +69,11 @@ public class DigitalHumanVideoGenerationAdapter implements AigcToolExecutionPort
     private static final String PROVIDER_HYPERFRAMES = "hyperframes";
 
     private final DigitalHumanRepository digitalHumanRepository;
+    private final DigitalHumanVideoApiService videoApiService;
+    private final WanS2vClient wanS2vClient;
+    private final ConfigCacheManager configCacheManager;
+    private final AiServiceRegistry aiServiceRegistry;
+    private final FileStoragePort fileStorage;
 
     @Override
     public boolean supports(String targetRef) {
@@ -84,7 +97,7 @@ public class DigitalHumanVideoGenerationAdapter implements AigcToolExecutionPort
         try {
             if (scenes.size() == 1 && totalDuration <= ALIYUN_MAX_DURATION) {
                 log.info("数字人视频走阿里云单段，数字人: {}，时长: {}秒", digitalHuman.getId(), totalDuration);
-                videoUrl = generateAliyunClip(digitalHuman, scenes.getFirst(), aspectRatio);
+                videoUrl = generateAliyunClip(command, digitalHuman, scenes.getFirst(), aspectRatio);
                 provider = PROVIDER_ALIYUN;
             } else {
                 log.info(
@@ -94,7 +107,7 @@ public class DigitalHumanVideoGenerationAdapter implements AigcToolExecutionPort
                         totalDuration);
                 var clipUrls = new ArrayList<String>(scenes.size());
                 for (var scene : scenes) {
-                    clipUrls.add(generateAliyunClip(digitalHuman, scene, aspectRatio));
+                    clipUrls.add(generateAliyunClip(command, digitalHuman, scene, aspectRatio));
                 }
                 videoUrl = composeWithHyperframes(scenes, clipUrls, aspectRatio);
                 provider = PROVIDER_HYPERFRAMES;
@@ -115,17 +128,54 @@ public class DigitalHumanVideoGenerationAdapter implements AigcToolExecutionPort
         return new ToolResult(JsonUtils.toJsonString(output), List.of());
     }
 
-    /** 调用阿里云数字人视频生成 API，为单个场景出片（场景时长不超过 15 秒）。 */
-    private String generateAliyunClip(DigitalHuman digitalHuman, Scene scene, String aspectRatio) {
-        // TODO: 接入阿里云：提交任务、轮询状态、取回视频地址；形象取 digitalHuman.getAvatarImageUrl()，
-        // 音色取 digitalHuman.getVoiceConfig()，台词取 scene.content()
+    /**
+     * 阿里云为单个场景出片（场景时长不超过 15 秒）：按数字人音色合成台词音频（mp3）→ 上传并取临时公网地址 → wan2.2-s2v 由形象图 + 音频生成 → 视频转存为平台文件。
+     *
+     * @return 转存后的平台文件访问地址
+     */
+    private String generateAliyunClip(
+            Command command, DigitalHuman digitalHuman, Scene scene, String aspectRatio) {
         log.info(
-                "调用阿里云视频生成（占位）- 数字人: {}, 场景: {}, 时长: {}s, 比例: {}",
+                "调用阿里云口型视频 - 数字人: {}, 场景: {}, 时长: {}s, 比例: {}（跟随形象图）",
                 digitalHuman.getId(),
                 scene.order(),
                 scene.duration(),
                 aspectRatio);
-        return "https://example.aliyun.com/videos/mock-" + System.currentTimeMillis() + ".mp4";
+        var model = configCacheManager.getAiModelByModelId(SpeechService.REALTIME_TTS_MODEL_ID);
+        if (model == null) {
+            throw exception(VIDEO_GENERATION_FAILED, "配音模型未配置");
+        }
+        var voice =
+                digitalHuman.getVoiceConfig() == null
+                        ? null
+                        : digitalHuman.getVoiceConfig().getVoiceName();
+        var speech =
+                aiServiceRegistry
+                        .get(SpeechService.class, model)
+                        .synthesize(model, scene.content(), voice);
+        if (speech.audio() == null || speech.audio().length == 0) {
+            throw exception(VIDEO_GENERATION_FAILED, "台词配音结果为空");
+        }
+        var clipKey = UUID.randomUUID();
+        var audio =
+                fileStorage.uploadFromBytes(
+                        speech.audio(),
+                        "digital-human/video/%s.mp3".formatted(clipKey),
+                        "audio/mpeg",
+                        command.userId());
+        var audioUrl =
+                DigitalHumanVideoApiService.requirePublic(
+                        fileStorage.prepareExternalAccessByKey(
+                                audio.key(), DigitalHumanVideoApiService.EXTERNAL_URL_EXPIRY));
+        var imageUrl = videoApiService.publicImageUrl(digitalHuman.getAvatarImageUrl());
+        var clip = wanS2vClient.generate(imageUrl, audioUrl, null);
+        var video =
+                fileStorage.uploadFromUrl(
+                        clip.videoUrl(),
+                        "digital-human/video/%s.mp4".formatted(clip.taskId()),
+                        "video/mp4",
+                        command.userId());
+        return video.url();
     }
 
     /** 调用 Hyperframes 把各场景片段按顺序合成为完整视频。 */

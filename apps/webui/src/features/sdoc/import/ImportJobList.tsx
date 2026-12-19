@@ -1,6 +1,6 @@
 /**
- * 导入窗口下段：本人最近的导入任务（useSdocJobs，事件更新见 useSdocJobEvents）。
- * 每行显示标题或文件名、状态、进度条与步骤；失败或已取消可「重试」，排队或处理中可「取消」，成功可「打开」。
+ * 导入窗口下段：本人最近的异步任务（导入、讲稿、配音、数字人，useSdocJobs，事件更新见 useSdocJobEvents）。
+ * 每行显示标题或文件名、种类、状态、进度条与步骤；失败或已取消可「重试」，排队或处理中可「取消」，成功可「打开」。
  *
  * @author AaronZZH & Kiro
  */
@@ -14,7 +14,15 @@ import { Empty, EmptyDescription } from "@/components/ui/empty"
 import { Progress } from "@/components/ui/progress"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { isJobFinished, useCancelSdocJob, useRetrySdocJob, useSdocJobs } from "../data/queries"
-import type { SdocJob, SdocJobStatus } from "../runtime/resolvers"
+import type { SdocJob, SdocJobKind, SdocJobStatus } from "../runtime/resolvers"
+
+/** 任务种类的中文 */
+export const JOB_KIND_LABELS: Record<SdocJobKind, string> = {
+  IMPORT: "导入",
+  TRANSCRIPT: "讲稿",
+  NARRATION: "配音",
+  AVATAR: "数字人"
+}
 
 const STATUS_LABELS: Record<SdocJobStatus, string> = {
   PENDING: "排队中",
@@ -45,7 +53,7 @@ function jobLabel(job: SdocJob): string {
   const files = Array.isArray(job.input.files) ? job.input.files.filter(isRecord) : []
   const first = files[0]?.name
   if (typeof first === "string") return files.length > 1 ? `${first} 等 ${files.length} 个` : first
-  return "导入"
+  return JOB_KIND_LABELS[job.kind]
 }
 
 /** 追加任务的提示 */
@@ -68,19 +76,19 @@ export function ImportJobList({
   enabled: boolean
   onOpenDoc: (uid: string) => void
 }) {
-  const { data: jobs, isPending, isError } = useSdocJobs({ kinds: ["IMPORT"], enabled })
+  const { data: jobs, isPending, isError } = useSdocJobs({ enabled })
   const retry = useRetrySdocJob()
   const cancel = useCancelSdocJob()
 
   const fail = (action: string) => (error: Error) =>
     toast.error(`${action}失败`, { description: error.message })
 
-  if (isPending) return <p className="text-muted-foreground text-xs">读取导入任务…</p>
-  if (isError) return <p className="text-destructive text-xs">导入任务读取失败</p>
+  if (isPending) return <p className="text-muted-foreground text-xs">读取任务…</p>
+  if (isError) return <p className="text-destructive text-xs">任务读取失败</p>
   if (!jobs || jobs.length === 0) {
     return (
       <Empty className="border py-4">
-        <EmptyDescription>还没有导入任务</EmptyDescription>
+        <EmptyDescription>还没有任务</EmptyDescription>
       </Empty>
     )
   }
@@ -98,6 +106,7 @@ export function ImportJobList({
                 <span className="min-w-0 flex-1 truncate text-sm" title={jobLabel(job)}>
                   {jobLabel(job)}
                 </span>
+                <Badge variant="outline">{JOB_KIND_LABELS[job.kind]}</Badge>
                 {mode && <Badge variant="outline">{mode}</Badge>}
                 <Badge variant={STATUS_VARIANTS[job.status]}>{STATUS_LABELS[job.status]}</Badge>
               </div>

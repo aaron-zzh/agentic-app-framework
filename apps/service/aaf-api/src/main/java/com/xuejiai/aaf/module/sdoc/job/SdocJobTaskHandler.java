@@ -21,6 +21,8 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>失败不交给队列重试（入队时重试次数为 0），而是记为 FAILED，由用户在任务列表中重试；业务异常的 message 原样作为失败说明，其他异常只给通用说明并记日志。 执行中被取消时保持
  * CANCELLED。已结束或已被领取的任务直接跳过（队列重复投递时幂等）。
+ *
+ * <p>成功后若输入带 {@code next}，以同一所有者身份交给 {@link SdocJobSuccessor} 提交下一种任务（AAF-144 #14406）；提交失败只记日志。
  */
 @Slf4j
 @Component
@@ -32,13 +34,16 @@ public class SdocJobTaskHandler implements TaskHandler {
     private final SdocJobService jobService;
     private final PermissionExecutionService permissionExecutionService;
     private final Map<String, SdocJobRunner> runners;
+    private final List<SdocJobSuccessor> successors;
 
     public SdocJobTaskHandler(
             SdocJobService jobService,
             PermissionExecutionService permissionExecutionService,
-            List<SdocJobRunner> runners) {
+            List<SdocJobRunner> runners,
+            List<SdocJobSuccessor> successors) {
         this.jobService = jobService;
         this.permissionExecutionService = permissionExecutionService;
+        this.successors = successors;
         this.runners =
                 runners.stream()
                         .collect(
@@ -89,6 +94,7 @@ public class SdocJobTaskHandler implements TaskHandler {
                                             job,
                                             () -> runner.run(new SdocJobContext(job, jobService))));
             jobService.succeed(job, outcome);
+            submitNext(job, outcome);
             return "succeeded";
         } catch (SdocJobCancelledException cancelled) {
             return "cancelled";
@@ -99,6 +105,27 @@ public class SdocJobTaskHandler implements TaskHandler {
             log.error("任务执行失败 uid={} kind={}", job.uid(), job.kind(), failure);
             jobService.fail(job, "INTERNAL", "处理失败，请稍后重试");
             return "failed";
+        }
+    }
+
+    /** 串联下一种任务：在所有者身份与其组织、工作区上下文中提交；失败不影响本任务。 */
+    private void submitNext(SdocJobRow job, SdocJobOutcome outcome) {
+        if (!(job.input() != null && job.input().get("next") instanceof List<?> next) || next.isEmpty()) {
+            return;
+        }
+        try {
+            permissionExecutionService.runAsOwner(
+                    job.ownerId(),
+                    "sdoc-job-next",
+                    () ->
+                            inOrgContext(
+                                    job,
+                                    () -> {
+                                        successors.forEach(successor -> successor.submitNext(job, outcome));
+                                        return null;
+                                    }));
+        } catch (RuntimeException failure) {
+            log.warn("串联下一任务失败 uid={} kind={}: {}", job.uid(), job.kind(), failure.getMessage(), failure);
         }
     }
 

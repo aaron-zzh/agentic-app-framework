@@ -25,12 +25,30 @@ export const paragraphSchema = z.object({
   level: z.number().int().min(0).optional().describe("列表层级，缺省为普通段落")
 })
 
+/** 平台文件 id：后端以数字写入，兼容字符串 */
+const fileIdSchema = z.union([z.number(), z.string()])
+
+/** 字级时间：位置为本句文本内的字符下标，时间相对本页开始（AAF-144） */
+export const captionWordSchema = z.object({
+  text: z.string(),
+  beginIndex: z.number().int().nonnegative(),
+  endIndex: z.number().int().nonnegative(),
+  startMs: z.number().nonnegative(),
+  endMs: z.number().nonnegative()
+})
+
 /** 字幕句：id 全文档唯一，时间相对本页开始 */
 export const captionCueSchema = z.object({
   id: z.string(),
   text: z.string(),
   startMs: z.number().nonnegative(),
-  endMs: z.number().nonnegative()
+  endMs: z.number().nonnegative(),
+  words: z.array(captionWordSchema).optional().describe("字级时间；音色不支持时省略"),
+  audio: z
+    .object({ fileId: fileIdSchema, hash: z.string(), durationMs: z.number().nonnegative() })
+    .optional()
+    .describe("句子音频，hash = 文本 + 音色 + 语速 + 模型"),
+  pauseMs: z.number().nonnegative().optional().describe("本句之后的停顿")
 })
 
 export const sectionDataSchema = z.object({ title: z.string().optional() })
@@ -60,7 +78,35 @@ export const narrationDataSchema = z.object({
   cues: z.array(captionCueSchema),
   timing: z
     .enum(["estimated", "audio"])
-    .describe("句子时间的来源：estimated 按字数估算，audio 来自配音合成")
+    .describe("句子时间的来源：estimated 按字数估算，audio 来自配音合成"),
+  transcriptMeta: z
+    .object({
+      source: z.enum(["ai", "manual"]),
+      inputHash: z.string().optional(),
+      promptVersion: z.string().optional()
+    })
+    .optional()
+    .describe("讲稿来源：ai 为起草任务生成，manual 为用户手改（不被自动覆盖）"),
+  audioHash: z.string().optional().describe("整页音频的哈希"),
+  voice: z
+    .object({ voice: z.string(), rate: z.number(), model: z.string() })
+    .optional()
+    .describe("配音所用的音色、语速与模型"),
+  avatar: z
+    .object({
+      digitalHumanId: fileIdSchema,
+      audioHash: z.string(),
+      stale: z.boolean(),
+      segments: z.array(
+        z.object({
+          fileId: fileIdSchema,
+          startMs: z.number().nonnegative(),
+          endMs: z.number().nonnegative()
+        })
+      )
+    })
+    .optional()
+    .describe("数字人口型视频：按生成时的整页音频分段；配音变了即过期")
 })
 
 /** 语义类型 → data 的 zod；未登记的语义不校验 data */

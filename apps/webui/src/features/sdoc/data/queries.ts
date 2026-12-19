@@ -50,7 +50,8 @@ import {
   type SdocImportRequest,
   type SdocJob,
   type SdocJobKind,
-  type SdocJobStatus
+  type SdocJobStatus,
+  type SdocMediaRequest
 } from "../runtime/resolvers"
 import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
 import type { SdocListSection } from "../runtime/structure"
@@ -682,6 +683,16 @@ export function useSubmitSdocImport() {
   const written = useJobWritten()
   return useMutation({
     mutationFn: (request: SdocImportRequest) => docs.submitImport(request),
+    onSuccess: written
+  })
+}
+
+/** 提交演示的讲稿、配音或数字人任务（AAF-144）；幂等键由调用方每次提交新生成，成功后的失效由 useSdocJobEvents 处理 */
+export function useSubmitSdocMedia() {
+  const { docs } = useSdocRuntime()
+  const written = useJobWritten()
+  return useMutation({
+    mutationFn: (request: SdocMediaRequest) => docs.submitMedia(request),
     onSuccess: written
   })
 }

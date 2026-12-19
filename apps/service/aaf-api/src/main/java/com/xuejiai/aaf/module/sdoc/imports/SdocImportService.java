@@ -19,6 +19,7 @@ import com.xuejiai.aaf.module.sdoc.doc.vo.SdocTypeVO;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobKind;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobRow;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobService;
+import com.xuejiai.aaf.module.sdoc.media.SdocMediaService;
 import com.xuejiai.aaf.module.system.file.api.FileRecordApi;
 
 import lombok.RequiredArgsConstructor;
@@ -102,6 +103,14 @@ public class SdocImportService {
         }
         job.put("ratio", ratio);
         job.put("files", files);
+        // 导入后自动串联讲稿、配音、数字人（AAF-144 #14406）
+        var chain =
+                SdocMediaService.chainOptions(
+                        input.next(), input.voice(), input.rate(), input.digitalHumanId(), input.idempotencyKey());
+        if (!chain.isEmpty() && !SdocMediaService.isPresentation(type)) {
+            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "只有演示可以在导入后自动生成讲稿、配音与数字人");
+        }
+        job.putAll(chain);
         job.values().removeIf(value -> value == null);
         return jobService.submit(SdocJobKind.IMPORT, targetDocId, job, input.idempotencyKey());
     }

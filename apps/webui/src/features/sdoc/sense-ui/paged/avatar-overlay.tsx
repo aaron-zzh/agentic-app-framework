@@ -3,7 +3,8 @@
  * - 初始位置取节点的 frame（设计尺寸坐标），按舞台缩放换算；拖动时限制在舞台内；
  * - 折叠后收成舞台底边的小标签，点一下展开；
  * - 位置与折叠都是画板运行状态，不改文档（见 docs/design/sdoc/presentation.md「配音与数字人」）；
- * - 手势控制开启时圆形里显示自己的摄像头画面（sense.camera-view），关闭后恢复数字人形象。
+ * - 手势控制开启时圆形里显示自己的摄像头画面（sense.camera-view），关闭后恢复数字人形象；
+ * - 编辑模式下本页已配音、数字人视频过期或未生成时，圆形下方显示「重新生成」（提交本页数字人任务，AAF-144）。
  * 逐帧渲染（录制）不画数字人，由后端叠加数字人视频，因此这里不受「只按时间求值」约束。
  *
  * @author AaronZZH & Kiro
@@ -11,7 +12,7 @@
 
 "use client"
 
-import { ChevronDown, ChevronUp } from "lucide-react"
+import { ChevronDown, ChevronUp, RefreshCw } from "lucide-react"
 import { useRef, useState } from "react"
 import type { PageNode } from "../core/model/paged-view.schema"
 import { CameraView } from "../gesture/camera-view"
@@ -39,6 +40,12 @@ export function AvatarOverlay({ node, ctx, scale, offsetX, offsetY, design }: Av
   const drag = useRef<{ pointerX: number; pointerY: number; x: number; y: number } | null>(null)
   const name = ctx.presenter?.name ?? "数字人"
   const size = { w: node.frame.w * scale, h: node.frame.h * scale }
+  // 编辑模式：已配音且视频过期或未生成时可提交本页数字人任务
+  const playback = ctx.avatar
+  const regenerate =
+    playback?.onRegenerate && playback.voiced && (!playback.data || playback.data.stale)
+      ? playback.onRegenerate
+      : undefined
 
   const clamp = (x: number, y: number) => ({
     x: Math.min(Math.max(x, 0), design.width - node.frame.w),
@@ -111,6 +118,17 @@ export function AvatarOverlay({ node, ctx, scale, offsetX, offsetY, design }: Av
       >
         <ChevronDown className="size-3.5" />
       </button>
+      {regenerate && (
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={regenerate}
+          className="absolute -bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-background/90 px-2 py-0.5 text-xs shadow"
+        >
+          <RefreshCw className="size-3" />
+          {ctx.avatar?.data ? "重新生成" : "生成"}
+        </button>
+      )}
     </div>
   )
 }

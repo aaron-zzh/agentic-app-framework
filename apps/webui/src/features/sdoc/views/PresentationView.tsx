@@ -4,7 +4,7 @@
  * PDF 页按本页比例显示（播放器负责，不改文档）；
  * 执行视图指令 paged.next / paged.prev / paged.toggle-play（手势控制经视图定义 v-paged 的 gestures 转来）；
  * 播放器旁可开合同步讲稿（sense.synced-transcript，与播放器共用时钟）：画板宽时在右侧，窄时在下方；
- * 编辑模式下在播放器下方显示剪辑插件的时间线面板（垃圾箱中的文档不显示）。
+ * 编辑模式下在播放器下方显示剪辑插件的时间线面板（垃圾箱中的文档不显示），数字人过期时可「重新生成」本页（AAF-144）。
  * 依赖 react-pdf（需要浏览器），由 builtin-views 以 next/dynamic 关闭服务端渲染后加载。
  *
  * @author AaronZZH & Kiro
@@ -14,7 +14,9 @@
 
 import { ScrollText } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
+import { toast } from "sonner"
 import { cn } from "@/lib/utils/index"
+import { useSubmitSdocMedia } from "../data/queries"
 import { useCurrentPageStore } from "../presentation/current-page-store"
 import { TimelinePanel } from "../presentation/TimelinePanel"
 import { usePresenter } from "../presentation/use-presenter"
@@ -34,8 +36,32 @@ export default function PresentationView({ doc, layout, mode, lastCommand }: Vie
     [content, view]
   )
   const clock = useRealtimeClock(timeline?.durationMs ?? 0)
-  const { presenter } = usePresenter()
+  const { presenter, digitalHuman } = usePresenter()
+  const submitMedia = useSubmitSdocMedia()
   const [transcriptOpen, setTranscriptOpen] = useState(true)
+  const editable = mode === "edit" && !doc.trashed
+
+  // 编辑模式下数字人过期或未生成时「重新生成」：提交本页数字人任务，用当前演讲者的数字人
+  const regenerateAvatar = (pageIndex: number) => {
+    if (!digitalHuman) {
+      toast.error("还没有可用的数字人")
+      return
+    }
+    submitMedia.mutate(
+      {
+        kind: "AVATAR",
+        target: doc.uid,
+        pages: [pageIndex],
+        digitalHumanId: String(digitalHuman.id),
+        idempotencyKey: crypto.randomUUID()
+      },
+      {
+        onSuccess: () =>
+          toast.success("已加入任务", { description: `数字人 · 第 ${pageIndex + 1} 页` }),
+        onError: (error) => toast.error("提交失败", { description: error.message })
+      }
+    )
+  }
 
   // 记下当前页，导入追加时插在它之后（只在页序变化时写入）
   const pageIndex = timeline ? locatePaged(timeline, clock.t).index : 0
@@ -88,6 +114,7 @@ export default function PresentationView({ doc, layout, mode, lastCommand }: Vie
             timeline={timeline}
             clock={clock}
             presenter={presenter}
+            onRegenerateAvatar={editable ? regenerateAvatar : undefined}
             className="min-h-0 min-w-0 flex-1"
             toolbar={
               <button
@@ -111,7 +138,7 @@ export default function PresentationView({ doc, layout, mode, lastCommand }: Vie
         </div>
       </div>
       {/* 垃圾箱中的文档只读：不显示时间线面板（讲稿与配音会保存内容层） */}
-      {mode === "edit" && !doc.trashed && (
+      {editable && (
         <TimelinePanel doc={doc} content={content.data} timeline={timeline} clock={clock} />
       )}
     </div>

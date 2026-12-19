@@ -5,7 +5,8 @@
  *   否则新建（默认类型：全是 Markdown → 文档，否则 → 演示；可在窗口里切换）。本人所有由后端校验，不满足时提交失败并说明；
  * - 上段选文件（拖入、点击、粘贴，sense.file-upload，可多选、可混合格式），选中即逐个上传为平台文件（每行进度，失败可重试）；
  *   合并顺序默认按文件名自然排序，可上下移动；新建时可改标题、选舞台比例；全部上传完点「导入」提交（每次新幂等键）；
- * - 下段列出本人最近的导入任务（ImportJobList）；关闭窗口不影响任务，再打开恢复列表。
+ * - 下段列出本人最近的任务（ImportJobList，含讲稿、配音、数字人任务）；关闭窗口不影响任务，再打开恢复列表。
+ * - 演示可勾选「导入后：起草讲稿 → 配音 → 生成数字人」（AAF-144，后一个依赖前一个），提交时带 next；勾数字人须选数字人，按秒计费。
  * 任务事件 sdoc.job.* 在本模块常驻订阅（useSdocJobEvents），成功时失效目标文档，追加的画板自动刷新。
  * 上限：一次至多 20 个文件；PDF ≤ 50 MB、图片 ≤ 10 MB、Markdown ≤ 1 MB。
  *
@@ -18,6 +19,7 @@ import { ArrowDown, ArrowUp } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
@@ -40,9 +42,10 @@ import {
   useSubmitSdocImport
 } from "../data/queries"
 import { useCurrentPageStore } from "../presentation/current-page-store"
+import { DigitalHumanSelect, useDigitalHumanChoice } from "../presentation/DigitalHumanSelect"
 import { pluginContentSchema } from "../runtime/content-schemas"
 import { isOfType, SDOC_TYPE_CODES } from "../runtime/doc-types"
-import type { SdocImportRatio } from "../runtime/resolvers"
+import type { SdocImportRatio, SdocImportRequest, SdocMediaKind } from "../runtime/resolvers"
 import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
 import { type FileError, FileUpload } from "../sense-ui/widgets/file-upload"
 import { useFocusedDoc } from "../workspace/use-focused-doc"
@@ -76,6 +79,13 @@ const RATIO_OPTIONS: { value: SdocImportRatio; label: string; hint: string }[] =
     hint: "16:9 或 9:16，录成标准视频；PDF 浏览时按原页比例，录制时留深色边"
   },
   { value: "pdf", label: "跟随原文件", hint: "录出的视频与 PDF 第一页或第一张图同比例" }
+]
+
+/** 导入后可串联的任务，依次执行（AAF-144）；后一个依赖前一个 */
+const CHAIN_STEPS: { kind: SdocMediaKind; label: string }[] = [
+  { kind: "TRANSCRIPT", label: "起草讲稿" },
+  { kind: "NARRATION", label: "配音" },
+  { kind: "AVATAR", label: "生成数字人" }
 ]
 
 /** 导入模式：追加到已有文档，或新建（reason 为不能追加的原因） */
@@ -148,6 +158,9 @@ export function ImportDialog() {
   const [ratio, setRatio] = useState<SdocImportRatio>("standard")
   /** 用户在窗口里选的新建类型；未选时按文件格式定 */
   const [pickedType, setPickedType] = useState<NewType | null>(null)
+  /** 导入后串联的步数（0～3，按 CHAIN_STEPS 顺序取前几个）；只对演示生效 */
+  const [chainDepth, setChainDepth] = useState(0)
+  const digitalHuman = useDigitalHumanChoice()
   /** 已上传的平台文件 ID */
   const uploaded = useRef(new Map<File, string>())
   const latestFocused = useRef(focusedUid)
@@ -167,6 +180,7 @@ export function ImportDialog() {
     setPending(0)
     setTitle("")
     setPickedType(null)
+    setChainDepth(0)
     setSession((n) => n + 1)
   }, [])
 
@@ -193,6 +207,12 @@ export function ImportDialog() {
     newType === "演示" &&
     formatsOf(order).some((format) => format === "pdf" || format === "image")
   const defaultTitle = order[0] ? baseNameOf(order[0].name) : "导入"
+  // 串联只对演示可用（追加到演示或新建演示）
+  const chainAvailable =
+    (mode.kind === "append" && mode.typeCode === SDOC_TYPE_CODES.presentation) ||
+    (mode.kind === "new" && newType === "演示")
+  const chainNext = CHAIN_STEPS.slice(0, chainDepth).map((step) => step.kind)
+  const needsDigitalHuman = chainAvailable && chainNext.includes("AVATAR")
 
   const validateFile = (file: File): FileError | null => {
     const message = importFileError(file, formats)
@@ -245,7 +265,15 @@ export function ImportDialog() {
   const startImport = () => {
     const fileIds = order.flatMap((file) => uploaded.current.get(file) ?? [])
     if (fileIds.length === 0 || mode.kind === "pending") return
-    const request =
+    const chain = chainAvailable ? chainNext : []
+    const chainFields: Pick<SdocImportRequest, "next" | "digitalHumanId"> =
+      chain.length > 0
+        ? {
+            next: chain,
+            digitalHumanId: chain.includes("AVATAR") ? (digitalHuman.id ?? undefined) : undefined
+          }
+        : {}
+    const request: SdocImportRequest =
       mode.kind === "append"
         ? {
             target: mode.doc.uid,
@@ -255,6 +283,7 @@ export function ImportDialog() {
               mode.typeCode === "t-presentation" && currentPage !== undefined
                 ? currentPage + 1
                 : undefined,
+            ...chainFields,
             idempotencyKey: crypto.randomUUID()
           }
         : {
@@ -262,6 +291,7 @@ export function ImportDialog() {
             fileIds,
             title: title.trim() || undefined,
             ratio: ratioMatters ? ratio : undefined,
+            ...chainFields,
             idempotencyKey: crypto.randomUUID()
           }
     submit.mutate(request, {
@@ -273,7 +303,12 @@ export function ImportDialog() {
     })
   }
 
-  const ready = order.length > 0 && pending === 0 && mode.kind !== "pending" && !submit.isPending
+  const ready =
+    order.length > 0 &&
+    pending === 0 &&
+    mode.kind !== "pending" &&
+    !submit.isPending &&
+    (!needsDigitalHuman || digitalHuman.id !== null)
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -336,6 +371,39 @@ export function ImportDialog() {
                 <p className="text-muted-foreground text-xs">
                   {RATIO_OPTIONS.find((option) => option.value === ratio)?.hint}
                 </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {chainAvailable && (
+          <div className="space-y-1.5">
+            <span className="text-muted-foreground text-xs">导入后</span>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              {CHAIN_STEPS.map((step, index) => {
+                const id = `sdoc-import-chain-${session}-${step.kind}`
+                return (
+                  <div key={step.kind} className="flex items-center gap-1.5">
+                    <Checkbox
+                      id={id}
+                      checked={chainDepth > index}
+                      // 后一步依赖前一步：前一步未勾时不可勾
+                      disabled={chainDepth < index}
+                      onCheckedChange={(checked) => setChainDepth(checked ? index + 1 : index)}
+                    />
+                    <Label htmlFor={id} className="font-normal text-sm">
+                      {step.label}
+                    </Label>
+                  </div>
+                )
+              })}
+            </div>
+            {needsDigitalHuman && (
+              <div className="flex flex-wrap items-center gap-2">
+                <DigitalHumanSelect choice={digitalHuman} />
+                <span className="text-muted-foreground text-xs">
+                  数字人按生成时长计费（按秒），积分以实际生成时长为准
+                </span>
               </div>
             )}
           </div>
@@ -406,7 +474,7 @@ export function ImportDialog() {
         <Separator />
 
         <div className="space-y-1.5">
-          <p className="text-muted-foreground text-xs">导入任务</p>
+          <p className="text-muted-foreground text-xs">任务</p>
           <ImportJobList
             enabled={open}
             onOpenDoc={(uid) => {

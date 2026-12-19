@@ -229,6 +229,11 @@ extend type Mutation {
   retrySdocJob(uid: ID!): SdocJob!
   "取消排队或处理中的任务（处理中的在下一步之间结束）"
   cancelSdocJob(uid: ID!): SdocJob!
+  """
+  提交演示的讲稿（TRANSCRIPT）、配音（NARRATION）或数字人口型视频（AVATAR）任务（AAF-144）：后端异步处理，结果保存为新版本（来源 AI），只改配音单元。
+  同一 idempotencyKey 重复提交返回同一任务
+  """
+  submitSdocMedia(input: SdocMediaInput!): SdocJob!
 }
 
 "提交导入"
@@ -245,6 +250,36 @@ input SdocImportInput {
   position: Int
   "舞台比例：standard（默认，16:9 或 9:16）/ pdf（跟随 PDF 页面）"
   ratio: String
+  "导入成功后依次自动提交的任务，如 [TRANSCRIPT, NARRATION, AVATAR]；仅演示可用"
+  next: [SdocJobKind!]
+  "串联配音的音色；为空时用默认音色"
+  voice: String
+  "串联配音的语速 0.5～2.0"
+  rate: Float
+  "串联数字人一步所用的数字人 id；next 含 AVATAR 时必填"
+  digitalHumanId: ID
+  "幂等键，不超过 100 个字符"
+  idempotencyKey: String!
+}
+
+"提交演示的讲稿、配音或数字人任务（AAF-144）"
+input SdocMediaInput {
+  "TRANSCRIPT / NARRATION / AVATAR"
+  kind: SdocJobKind!
+  "演示的 uid 或短码；须为本人未进垃圾箱的非内置演示"
+  target: String!
+  "页序（从 0 起，按分页视图）；为空时全部页"
+  pages: [Int!]
+  "忽略哈希强制重做（讲稿含手动改过的页）"
+  force: Boolean
+  "配音音色；为空时用默认音色"
+  voice: String
+  "配音语速 0.5～2.0；为空时 1.0"
+  rate: Float
+  "数字人 id（AVATAR 必填）"
+  digitalHumanId: ID
+  "成功后依次自动提交的任务"
+  next: [SdocJobKind!]
   "幂等键，不超过 100 个字符"
   idempotencyKey: String!
 }

@@ -53,6 +53,39 @@ author: AaronZZH & Kiro
 | 语速（0.5～2.0）、音色、改字 | 只重合成受影响的句子；对应页的数字人视频过期 |
 | 定时动作位置 | 否；锚到句或字的动作随时间点自动移动 |
 
+## 数据
+
+不新增表：句子音频与数字人视频是平台文件，复用所需的哈希记在配音单元的 `data` 里（同一文档内复用，跨文档不复用）。配音单元（`semantic: "narration"`）的 `data`：
+
+```jsonc
+{
+  "transcript": "讲稿全文",
+  "transcriptMeta": { "source": "ai", "inputHash": "…", "promptVersion": "1" },  // source: ai / manual；用户手改后为 manual
+  "cues": [
+    {
+      "id": "…", "text": "第一句。", "startMs": 0, "endMs": 1830,
+      "words": [{ "text": "第", "beginIndex": 0, "endIndex": 1, "startMs": 0, "endMs": 120 }],  // 相对整页；音色不支持时省略
+      "audio": { "fileId": 123, "hash": "…", "durationMs": 1830 },                            // 句子音频，hash = 文本 + 音色 + 语速 + 模型
+      "pauseMs": 300                                                                         // 本句之后的停顿
+    }
+  ],
+  "timing": "audio",                                                                         // estimated / audio
+  "audio": { "source": "sys.file", "id": "456", "hint": { "mediaType": "audio" } },          // 整页音频（拼接结果）
+  "audioHash": "…",                                                                          // 整页音频的哈希
+  "voice": { "voice": "longxiaochun", "rate": 1.0, "model": "cosyvoice-v3-flash" },
+  "avatar": {
+    "digitalHumanId": 7,
+    "audioHash": "…",                                                                        // 生成时依据的整页音频
+    "stale": false,                                                                          // 配音变了即为 true
+    "segments": [{ "fileId": 789, "startMs": 0, "endMs": 18200 }]                             // 超 20 秒按句边界切段，不拼接
+  }
+}
+```
+
+- 页的配音单元是页 `section` 单元的子单元；页序以分页视图 `layouts.paged.pages` 为准。
+- 数字人：阿里云 `wan2.2-s2v`（先 `wan2.2-s2v-detect` 检测形象图，再异步生成、轮询），音频 < 20 秒、< 15 MB，图片与音频须公网地址（平台文件取临时预签名地址），结果地址 24 小时有效需立即转存，按秒计费（[文档](https://help.aliyun.com/en/model-studio/wan-s2v-overview)）。
+- TTS：DashScope Java SDK 2.22.9 的 `SpeechSynthesisParam.enableWordTimestamp(true)`，回调 `SpeechSynthesisResult.getTimestamp()` 给出句与字的起止毫秒。
+
 ## 待细化
 
 - 讲稿、配音、数字人各自的版本来源值与提示词模板。

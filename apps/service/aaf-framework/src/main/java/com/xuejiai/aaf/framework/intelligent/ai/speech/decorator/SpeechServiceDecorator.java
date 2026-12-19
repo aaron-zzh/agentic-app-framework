@@ -4,6 +4,7 @@ import com.xuejiai.aaf.framework.engine.credit.AiCreditGuard;
 import com.xuejiai.aaf.framework.intelligent.ai.speech.AsrResult;
 import com.xuejiai.aaf.framework.intelligent.ai.speech.SpeechService;
 import com.xuejiai.aaf.framework.intelligent.ai.speech.SynthesisResult;
+import com.xuejiai.aaf.framework.intelligent.ai.speech.TimedSynthesisResult;
 import com.xuejiai.aaf.framework.intelligent.ai.speech.realtime.AsrListener;
 import com.xuejiai.aaf.framework.intelligent.ai.speech.realtime.AsrTask;
 import com.xuejiai.aaf.framework.intelligent.ai.speech.realtime.TtsListener;
@@ -34,6 +35,14 @@ public class SpeechServiceDecorator extends AbstractAiServiceDecorator<SpeechSer
     public SynthesisResult synthesize(AiModel model, String text, String voice) {
         // precheck=false：预检已在 AigcTaskService 完成，此处只结算
         return creditCall(model, false, () -> delegate.synthesize(model, text, voice));
+    }
+
+    @Override
+    public TimedSynthesisResult synthesizeWithTimestamps(
+            AiModel model, String text, String voice, double rate) {
+        // 配音任务逐句调用：每句预检余额并结算
+        return creditCall(
+                model, true, text, () -> delegate.synthesizeWithTimestamps(model, text, voice, rate));
     }
 
     @Override

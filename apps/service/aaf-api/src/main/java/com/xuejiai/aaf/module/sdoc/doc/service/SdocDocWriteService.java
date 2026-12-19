@@ -52,6 +52,7 @@ public class SdocDocWriteService {
     private static final String AUTHOR_USER = "USER";
     private static final String SOURCE_COPY = "COPY";
     private static final String SOURCE_IMPORT = "IMPORT";
+    private static final String SOURCE_AI = "AI";
     private static final String COPY_SUFFIX = "（副本）";
 
     /** 用户可新建的种类；类型、组件、插件属于定义，只由内置文档提供。 */
@@ -348,10 +349,34 @@ public class SdocDocWriteService {
     @Transactional
     public ImportWritten appendFromImport(
             String ref, String idempotencyKey, Function<Map<String, Object>, ImportDraft> merge) {
+        return mergeLatest(ref, SOURCE_IMPORT, idempotencyKey, merge, "垃圾箱中的文档不能追加导入，请先恢复");
+    }
+
+    /**
+     * 服务端任务改写已有文档（AAF-144 讲稿、配音、数字人）：与 {@link #appendFromImport} 相同的锁头、读最新快照、合并、校验与写版本，来源 AI。
+     *
+     * <p>以保存时的最新版本为基线，merge 只改本任务处理的部分；已有带同一幂等键的版本时直接返回该版本。
+     *
+     * @param ref 目标文档 uid 或短码
+     * @param idempotencyKey 版本幂等键（如 {@code media:{任务 uid}}）
+     * @param merge 最新快照 → 修改后的整份文档；在锁内调用
+     */
+    @Transactional
+    public ImportWritten mergeFromJob(
+            String ref, String idempotencyKey, Function<Map<String, Object>, ImportDraft> merge) {
+        return mergeLatest(ref, SOURCE_AI, idempotencyKey, merge, "垃圾箱中的文档不能修改，请先恢复");
+    }
+
+    private ImportWritten mergeLatest(
+            String ref,
+            String source,
+            String idempotencyKey,
+            Function<Map<String, Object>, ImportDraft> merge,
+            String trashedMessage) {
         var userId = requireUser();
         var head = owned(List.of(ref)).getFirst();
         if (!STATUS_ACTIVE.equals(head.status())) {
-            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "垃圾箱中的文档不能追加导入，请先恢复");
+            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, trashedMessage);
         }
         var lock =
                 docStore.lockHead(head.uid())
@@ -389,7 +414,7 @@ public class SdocDocWriteService {
                                 meta,
                                 draft.content(),
                                 layouts,
-                                SOURCE_IMPORT,
+                                source,
                                 AUTHOR_USER,
                                 userId,
                                 null,
