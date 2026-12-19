@@ -32,7 +32,10 @@ class NarrationTextTest {
 
         // 断言
         assertThat(cues).hasSize(2);
-        assertThat(cues.get(0)).containsEntry("id", "n1-c1").containsEntry("startMs", 0L).containsEntry("endMs", 1500L);
+        assertThat(cues.get(0))
+                .containsEntry("id", "n1-c1")
+                .containsEntry("startMs", 0L)
+                .containsEntry("endMs", 1500L);
         assertThat(cues.get(1))
                 .containsEntry("id", "n1-c2")
                 .containsEntry("startMs", 1500L)

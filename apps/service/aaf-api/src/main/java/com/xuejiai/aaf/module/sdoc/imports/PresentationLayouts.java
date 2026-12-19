@@ -41,9 +41,7 @@ final class PresentationLayouts {
         }
     }
 
-    /**
-     * 按第一页尺寸取设计尺寸：横页宽 1920、竖页宽 1080；跟随 PDF 时高按页面比例算，取偶数（视频编码要求），限 320～3840。
-     */
+    /** 按第一页尺寸取设计尺寸：横页宽 1920、竖页宽 1080；跟随 PDF 时高按页面比例算，取偶数（视频编码要求），限 320～3840。 */
     static Design designFor(Deck.Size pageSize, String ratio) {
         var tall = pageSize.height() > pageSize.width();
         if (!SdocImportContext.RATIO_PDF.equals(ratio)) {
@@ -77,50 +75,63 @@ final class PresentationLayouts {
         var tall = design.portrait();
         var background =
                 obj(
-                        "id", id + "-l0",
-                        "name", "背景",
+                        "id",
+                        id + "-l0",
+                        "name",
+                        "背景",
                         "nodes",
-                                List.of(
-                                        obj(
-                                                "id", id + "-rain",
-                                                "widget", "rain-glass",
-                                                "frame", frame(0, 0, design.width(), design.height()),
-                                                "props",
-                                                        obj(
-                                                                "src", COVER_SCENE,
-                                                                "rain", 0.6,
-                                                                "fog", "#14181b"))));
+                        List.of(
+                                obj(
+                                        "id",
+                                        id + "-rain",
+                                        "widget",
+                                        "rain-glass",
+                                        "frame",
+                                        frame(0, 0, design.width(), design.height()),
+                                        "props",
+                                        obj("src", COVER_SCENE, "rain", 0.6, "fog", "#14181b"))));
         var titleNode =
                 obj(
-                        "id", id + "-title",
-                        "widget", "text",
-                        "bind", title,
-                        "frame", tall ? frame(80, 720, 920, 260) : frame(160, 380, 1600, 180),
+                        "id",
+                        id + "-title",
+                        "widget",
+                        "text",
+                        "bind",
+                        title,
+                        "frame",
+                        tall ? frame(80, 720, 920, 260) : frame(160, 380, 1600, 180),
                         "style",
-                                obj(
-                                        "font", "heading",
-                                        "size", tall ? 96 : 104,
-                                        "color", "#ffffff",
-                                        "align", "center"),
+                        obj(
+                                "font", "heading",
+                                "size", tall ? 96 : 104,
+                                "color", "#ffffff",
+                                "align", "center"),
                         "motion",
+                        obj(
+                                "enter",
                                 obj(
-                                        "enter",
-                                        obj(
-                                                "preset", "fly-in",
-                                                "start", 0,
-                                                "durationMs", 700,
-                                                "params", obj("direction", "up"))));
+                                        "preset",
+                                        "fly-in",
+                                        "start",
+                                        0,
+                                        "durationMs",
+                                        700,
+                                        "params",
+                                        obj("direction", "up"))));
         var subtitleNode =
                 obj(
-                        "id", id + "-subtitle",
-                        "widget", "text",
-                        "bind", subtitle,
-                        "frame", tall ? frame(80, 1000, 920, 200) : frame(260, 600, 1400, 140),
-                        "style", obj("size", tall ? 44 : 48, "color", "#cbd5e1", "align", "center"),
+                        "id",
+                        id + "-subtitle",
+                        "widget",
+                        "text",
+                        "bind",
+                        subtitle,
+                        "frame",
+                        tall ? frame(80, 1000, 920, 200) : frame(260, 600, 1400, 140),
+                        "style",
+                        obj("size", tall ? 44 : 48, "color", "#cbd5e1", "align", "center"),
                         "motion",
-                                obj(
-                                        "enter",
-                                        obj("preset", "fade-in", "start", 400, "durationMs", 600)));
+                        obj("enter", obj("preset", "fade-in", "start", 400, "durationMs", 600)));
         return obj(
                 "id", id,
                 "background", obj("kind", "color", "color", "#0f172a"),
@@ -130,22 +141,32 @@ final class PresentationLayouts {
                         List.of(
                                 background,
                                 obj(
-                                        "id", id + "-l1",
-                                        "name", "标题",
-                                        "nodes", List.of(titleNode, subtitleNode))));
+                                        "id",
+                                        id + "-l1",
+                                        "name",
+                                        "标题",
+                                        "nodes",
+                                        List.of(titleNode, subtitleNode))));
     }
 
-    private static Map<String, Object> captionLayer(String pageId, String narration, Design design) {
+    private static Map<String, Object> captionLayer(
+            String pageId, String narration, Design design) {
         return obj(
-                "id", pageId + "-caption",
-                "name", "字幕",
+                "id",
+                pageId + "-caption",
+                "name",
+                "字幕",
                 "nodes",
-                        List.of(
-                                obj(
-                                        "id", pageId + "-cap",
-                                        "widget", "caption",
-                                        "bind", narration,
-                                        "frame", captionFrame(design))));
+                List.of(
+                        obj(
+                                "id",
+                                pageId + "-cap",
+                                "widget",
+                                "caption",
+                                "bind",
+                                narration,
+                                "frame",
+                                captionFrame(design))));
     }
 
     /** 版式「PDF 页」加字幕层：背景是 PDF 的第 page 页；按讲稿时长。 */
@@ -188,36 +209,51 @@ final class PresentationLayouts {
         var nodes = new ArrayList<Object>();
         nodes.add(
                 obj(
-                        "id", id + "-title",
-                        "widget", "text",
-                        "bind", title,
-                        "frame", tall ? frame(80, 120, w - 160, 200) : frame(120, 80, w - 240, 140),
-                        "style", obj("font", "heading", "size", tall ? 64 : 72, "color", "#0f172a"),
+                        "id",
+                        id + "-title",
+                        "widget",
+                        "text",
+                        "bind",
+                        title,
+                        "frame",
+                        tall ? frame(80, 120, w - 160, 200) : frame(120, 80, w - 240, 140),
+                        "style",
+                        obj("font", "heading", "size", tall ? 64 : 72, "color", "#0f172a"),
                         "motion",
+                        obj(
+                                "enter",
                                 obj(
-                                        "enter",
-                                        obj(
-                                                "preset", "fly-in",
-                                                "start", 0,
-                                                "durationMs", 600,
-                                                "params", obj("direction", "up")))));
+                                        "preset",
+                                        "fly-in",
+                                        "start",
+                                        0,
+                                        "durationMs",
+                                        600,
+                                        "params",
+                                        obj("direction", "up")))));
         if (image != null) {
             nodes.add(
                     obj(
-                            "id", id + "-image",
-                            "widget", "image",
-                            "bind", image,
-                            "frame", tall ? frame(80, 360, w - 160, 620) : frame(120, 260, 760, 560),
-                            "style", obj("radius", 24),
+                            "id",
+                            id + "-image",
+                            "widget",
+                            "image",
+                            "bind",
+                            image,
+                            "frame",
+                            tall ? frame(80, 360, w - 160, 620) : frame(120, 260, 760, 560),
+                            "style",
+                            obj("radius", 24),
                             "motion",
-                                    obj(
-                                            "enter",
-                                            obj("preset", "zoom-in", "start", 200, "durationMs", 600))));
+                            obj(
+                                    "enter",
+                                    obj("preset", "zoom-in", "start", 200, "durationMs", 600))));
         }
         if (text != null) {
             Map<String, Object> textFrame;
             if (tall) {
-                textFrame = frame(80, image != null ? 1020 : 360, w - 160, image != null ? 560 : 1220);
+                textFrame =
+                        frame(80, image != null ? 1020 : 360, w - 160, image != null ? 560 : 1220);
             } else if (image != null) {
                 textFrame = frame(940, 260, w - 1060, 600);
             } else {
@@ -225,15 +261,20 @@ final class PresentationLayouts {
             }
             nodes.add(
                     obj(
-                            "id", id + "-text",
-                            "widget", "text",
-                            "bind", text,
-                            "frame", textFrame,
-                            "style", obj("size", 40, "color", "#1e293b"),
+                            "id",
+                            id + "-text",
+                            "widget",
+                            "text",
+                            "bind",
+                            text,
+                            "frame",
+                            textFrame,
+                            "style",
+                            obj("size", 40, "color", "#1e293b"),
                             "motion",
-                                    obj(
-                                            "enter",
-                                            obj("preset", "fade-in", "start", 300, "durationMs", 600))));
+                            obj(
+                                    "enter",
+                                    obj("preset", "fade-in", "start", 300, "durationMs", 600))));
         }
         return obj(
                 "id", id,
@@ -256,10 +297,14 @@ final class PresentationLayouts {
                 "nodes",
                         List.of(
                                 obj(
-                                        "id", "avatar",
-                                        "widget", "avatar",
-                                        "props", obj("shape", "circle"),
-                                        "frame", avatarFrame(design))));
+                                        "id",
+                                        "avatar",
+                                        "widget",
+                                        "avatar",
+                                        "props",
+                                        obj("shape", "circle"),
+                                        "frame",
+                                        avatarFrame(design))));
     }
 
     private static Map<String, Object> frame(int x, int y, int w, int h) {

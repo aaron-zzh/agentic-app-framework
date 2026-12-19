@@ -92,12 +92,13 @@ export function ImportJobList({
   const fail = (action: string) => (error: Error) =>
     toast.error(`${action}失败`, { description: error.message })
 
-  /** 导出任务：新标签页打开结果视频（直接地址优先，否则按平台文件解析） */
+  /** 导出任务：新标签页打开结果视频（平台文件优先，需鉴权取 blob；没有文件时用直接地址） */
   const openVideo = async (job: SdocJob) => {
     const result = exportResultOf(job)
     const url =
+      (result?.fileId ? await assets.load({ source: "sys.file", id: result.fileId }) : null) ??
       result?.url ??
-      (result?.fileId ? await assets.load({ source: "sys.file", id: result.fileId }) : null)
+      null
     if (!url) {
       toast.info("已完成，在文件管理中查看")
       return

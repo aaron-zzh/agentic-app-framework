@@ -6,6 +6,7 @@
  */
 
 import { buildApiUrl } from "@/lib/api/config"
+import { backendClient } from "@/lib/api/rest/backend-client"
 import type { SdocApp, SdocDocSummary, SdocMyStats } from "../data/fixtures"
 import { localAssets } from "../data/local-assets"
 import { sdocMedia } from "../media"
@@ -174,13 +175,18 @@ export interface SdocMediaRequest {
   voice?: string
   /** 配音语速 0.5～2.0 */
   rate?: number
-  /** 数字人 ID（AVATAR 必填） */
+  /** 数字人 ID（AVATAR 必填；TRANSCRIPT 可选，用其关联的助理写讲稿，为空时用本人默认助理） */
   digitalHumanId?: string
+  /** 讲稿的附加要求（TRANSCRIPT，最多 500 字） */
+  instruction?: string
   /** 成功后依次自动提交的任务 */
   next?: SdocMediaKind[]
   /** 幂等键：每次提交新生成 */
   idempotencyKey: string
 }
+
+/** 讲稿附加要求的最大字数（与后端 SdocMediaInput.instruction 一致） */
+export const TRANSCRIPT_INSTRUCTION_MAX = 500
 
 /** 列出任务的筛选 */
 export interface ListJobsOptions {
@@ -296,6 +302,7 @@ export interface DocResolver {
 /**
  * 素材解析：CDN、签名地址等同步解析；按素材引用（AssetRef）异步取地址：
  * static 为站点静态文件，local 为浏览器本地素材，sys.file 为平台文件（受控访问地址 /system/files/{id}/content）。
+ * 平台文件要鉴权，pdf.js、img、video 直接请求不带令牌会 401，因此经认证客户端取 blob 后给 objectURL（按文件 ID 缓存）。
  * 后端素材存储接入后，load 改为按平台文件 ID 取签名地址，save 与 remove 改为平台文件，只替换实现。
  */
 export interface AssetResolver {
@@ -307,6 +314,26 @@ export interface AssetResolver {
   remove(ids: readonly string[]): Promise<void>
 }
 
+/** 平台文件 objectURL 缓存：同一文件在播放器、缩略图、导出结果间共用，失败的不缓存 */
+const platformFileUrls = new Map<string, Promise<string | null>>()
+
+function platformFileUrl(id: string): Promise<string | null> {
+  const cached = platformFileUrls.get(id)
+  if (cached) return cached
+  const pending = backendClient
+    .get<Blob>(buildApiUrl(`/system/files/${encodeURIComponent(id)}/content`), {
+      responseType: "blob",
+      showError: false
+    })
+    .then((response) => URL.createObjectURL(response.data))
+    .catch(() => {
+      platformFileUrls.delete(id)
+      return null
+    })
+  platformFileUrls.set(id, pending)
+  return pending
+}
+
 export const localAssetResolver: AssetResolver = {
   resolve: sdocMedia,
   async load(ref) {
@@ -316,7 +343,7 @@ export const localAssetResolver: AssetResolver = {
       case "local":
         return localAssets.url(ref.id)
       case "sys.file":
-        return buildApiUrl(`/system/files/${encodeURIComponent(ref.id)}/content`)
+        return platformFileUrl(ref.id)
       case "url":
         return ref.id
       default:

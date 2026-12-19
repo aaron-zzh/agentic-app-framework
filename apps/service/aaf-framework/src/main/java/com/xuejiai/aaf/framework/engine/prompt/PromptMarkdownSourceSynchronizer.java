@@ -87,12 +87,13 @@ public class PromptMarkdownSourceSynchronizer implements ApplicationRunner {
         }
     }
 
-    enum SynchronizationMode {
+    /** Markdown 源同步模式；技能同步（aaf-api）复用同一开关取值，故公开。 */
+    public enum SynchronizationMode {
         DISABLED,
         DEV_PUBLISH,
         PROD_DRAFT;
 
-        static SynchronizationMode parse(String value) {
+        public static SynchronizationMode parse(String value) {
             try {
                 return value == null
                         ? DISABLED

@@ -4,9 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * 处理器拿到的导入上下文：任务、所有者、已读取的文件（按合并顺序）、追加位置、新建标题与舞台比例，以及进度、取消检查与报告收集。
- */
+/** 处理器拿到的导入上下文：任务、所有者、已读取的文件（按合并顺序）、追加位置、新建标题与舞台比例，以及进度、取消检查与报告收集。 */
 public final class SdocImportContext {
 
     /** 舞台比例：标准（16:9 或 9:16）。 */

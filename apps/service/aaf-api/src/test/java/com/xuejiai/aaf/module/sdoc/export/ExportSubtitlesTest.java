@@ -31,8 +31,7 @@ class ExportSubtitlesTest {
     @Test
     @DisplayName("Given 含反斜杠、花括号与换行的文本 When 转义 Then 控制符换全角且换行为 \\N")
     void should_escape_ass_text() {
-        assertThat(ExportSubtitles.escapeAss(" a\\b{\\i1}c\r\nd "))
-                .isEqualTo("a＼b｛＼i1｝c\\Nd");
+        assertThat(ExportSubtitles.escapeAss(" a\\b{\\i1}c\r\nd ")).isEqualTo("a＼b｛＼i1｝c\\Nd");
         assertThat(ExportSubtitles.escapeAss(null)).isEmpty();
     }
 
@@ -48,11 +47,14 @@ class ExportSubtitlesTest {
     @DisplayName("Given 字幕区域与句子 When 生成 ASS Then 边距取自区域且跳过空句与无效时间")
     void should_build_ass_with_margins() {
         // 准备参数：1920×1080，区域 x=160 y=900 w=1600 h=150
-        var style = new ExportSubtitles.Style(new Size(1920, 1080), new Frame(160, 900, 1600, 150), 44, "#ffffff");
-        var cues = List.of(
-                new ExportSubtitles.Cue(0, 1_830, "第一句。"),
-                new ExportSubtitles.Cue(2_000, 2_000, "无效"),
-                new ExportSubtitles.Cue(2_000, 3_000, "  "));
+        var style =
+                new ExportSubtitles.Style(
+                        new Size(1920, 1080), new Frame(160, 900, 1600, 150), 44, "#ffffff");
+        var cues =
+                List.of(
+                        new ExportSubtitles.Cue(0, 1_830, "第一句。"),
+                        new ExportSubtitles.Cue(2_000, 2_000, "无效"),
+                        new ExportSubtitles.Cue(2_000, 3_000, "  "));
 
         // 调用
         var ass = ExportSubtitles.ass(cues, style);
@@ -68,9 +70,14 @@ class ExportSubtitlesTest {
     @Test
     @DisplayName("Given 多句 When 生成 SRT Then 按序编号并带时间")
     void should_build_srt() {
-        var srt = ExportSubtitles.srt(List.of(
-                new ExportSubtitles.Cue(0, 1_000, "甲"), new ExportSubtitles.Cue(61_000, 62_500, "乙")));
+        var srt =
+                ExportSubtitles.srt(
+                        List.of(
+                                new ExportSubtitles.Cue(0, 1_000, "甲"),
+                                new ExportSubtitles.Cue(61_000, 62_500, "乙")));
 
-        assertThat(srt).isEqualTo("1\n00:00:00,000 --> 00:00:01,000\n甲\n\n2\n00:01:01,000 --> 00:01:02,500\n乙\n\n");
+        assertThat(srt)
+                .isEqualTo(
+                        "1\n00:00:00,000 --> 00:00:01,000\n甲\n\n2\n00:01:01,000 --> 00:01:02,500\n乙\n\n");
     }
 }

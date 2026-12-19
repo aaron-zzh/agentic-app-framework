@@ -1,74 +1,102 @@
 package com.xuejiai.aaf.module.sdoc.media;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.UnaryOperator;
 
-import org.springframework.ai.chat.messages.Message;
-import org.springframework.ai.chat.messages.SystemMessage;
-import org.springframework.ai.chat.messages.UserMessage;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.xuejiai.aaf.common.exception.BusinessException;
 import com.xuejiai.aaf.common.exception.GlobalErrorCode;
 import com.xuejiai.aaf.common.util.JsonUtils;
-import com.xuejiai.aaf.framework.intelligent.ai.chat.ResilientChatService;
+import com.xuejiai.aaf.framework.intelligent.agent.port.SkillCatalogPort;
+import com.xuejiai.aaf.framework.intelligent.assistant.application.AssistantCommand;
+import com.xuejiai.aaf.framework.intelligent.assistant.application.AssistantInvocation;
+import com.xuejiai.aaf.framework.intelligent.assistant.application.InputAttachment;
+import com.xuejiai.aaf.framework.intelligent.assistant.application.InvocationProfile;
+import com.xuejiai.aaf.framework.intelligent.assistant.model.AssistantDefinition;
+import com.xuejiai.aaf.framework.intelligent.assistant.model.CompletionCriteria;
+import com.xuejiai.aaf.framework.intelligent.assistant.model.ExecutionIntent;
+import com.xuejiai.aaf.framework.intelligent.assistant.model.InvocationPolicy;
+import com.xuejiai.aaf.framework.intelligent.assistant.model.TaskModelSelection;
+import com.xuejiai.aaf.framework.intelligent.assistant.port.AssistantCommandPort;
+import com.xuejiai.aaf.framework.intelligent.assistant.port.AssistantDefinitionPort;
+import com.xuejiai.aaf.framework.intelligent.cognition.model.MemoryRecord.MemorySubject;
+import com.xuejiai.aaf.framework.intelligent.cognition.model.MemoryRecord.SubjectKind;
+import com.xuejiai.aaf.framework.intelligent.shared.event.ExecutionEvent.ControlMode;
+import com.xuejiai.aaf.framework.intelligent.shared.event.ExecutionEvent.ExecutionEventStatus;
+import com.xuejiai.aaf.framework.intelligent.shared.event.ExecutionEventReducer;
+import com.xuejiai.aaf.framework.intelligent.shared.id.StableId.AssistantId;
+import com.xuejiai.aaf.framework.intelligent.shared.id.StableId.ConversationId;
+import com.xuejiai.aaf.framework.intelligent.shared.id.StableId.CorrelationId;
+import com.xuejiai.aaf.framework.intelligent.shared.id.StableId.ExecutionId;
+import com.xuejiai.aaf.framework.intelligent.shared.id.StableId.IdempotencyKey;
+import com.xuejiai.aaf.framework.intelligent.shared.id.StableId.RunId;
+import com.xuejiai.aaf.framework.intelligent.shared.id.StableId.SessionId;
+import com.xuejiai.aaf.framework.intelligent.shared.id.StableId.TenantId;
+import com.xuejiai.aaf.framework.intelligent.shared.id.StableId.UserId;
+import com.xuejiai.aaf.module.digitalhuman.api.DigitalHumanVideoApi;
+import com.xuejiai.aaf.module.sdoc.export.SlideImages;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobContext;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobKind;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobOutcome;
+import com.xuejiai.aaf.module.sdoc.job.SdocJobRow;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobRunner;
+import com.xuejiai.aaf.module.system.file.api.FileStoragePort;
 
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * 起草讲稿执行器（{@link SdocJobKind#TRANSCRIPT}，AAF-144 #14402）。
+ * 起草讲稿执行器（{@link SdocJobKind#TRANSCRIPT}，AAF-144 #14402 / #14410）。
  *
- * <p>按页分批（{@value #BATCH_SIZE} 页一批）调对话模型：每页只送本页提取的文字，另附演示标题、章节大纲（各页标题）与上一页讲稿摘要；模型按页序输出 JSON。
- * 每页记 {@code transcriptMeta.inputHash = hash(页标题 + 页文字 + 提示词版本 + 模型)}，未变的页跳过；{@code source = manual}
- * 的页（用户手改过）除非 force 不覆盖。写入讲稿后按字数估算句子时间（{@code timing = estimated}），句子文本未变的 cue 保留 id、停顿与句子音频，变了的去掉旧音频；整页音频作废，数字人标过期。
+ * <p>讲稿由助理生成：按页分批（{@value #BATCH_SIZE} 页一批）调用助理，固定激活内置技能 {@value #SKILL_KEY}、不读写记忆、不开工具；附件为各页页面图（长边
+ * {@value #IMAGE_LONG_SIDE} 的
+ * PNG，存为平台文件后给短时访问地址），文本为演示标题、章节大纲、各页标题与文字、上一页讲稿摘要与附加要求。助理优先用任务所选数字人关联的助理（须为本人维护）， 否则用本人默认助理。
  *
- * <p>模型默认走系统默认对话模型，可用 {@code aaf.sdoc.transcript.model} 单独指定（ai_model 的 model_id）。
+ * <p>每页记 {@code transcriptMeta.inputHash = hash(页标题 + 页文字 + 页面图 + 技能版本 + 助理与修订 +
+ * 附加要求)}，未变的页跳过；{@code source = manual} 的页（用户手改过）除非 force 不覆盖。写入讲稿后按字数估算句子时间（{@code timing =
+ * estimated}），句子文本未变的 cue 保留 id、停顿与句子音频，变了的去掉旧音频；整页音频作废，数字人标过期。
  */
 @Slf4j
 @Component
+@RequiredArgsConstructor
 public class TranscriptRunner implements SdocJobRunner {
 
-    static final int BATCH_SIZE = 5;
-    static final String PROMPT_VERSION = "1";
+    static final int BATCH_SIZE = 3;
+    static final String SKILL_KEY = "builtin-sdoc-transcript";
     static final String SOURCE_AI = "ai";
     static final String SOURCE_MANUAL = "manual";
+    static final int IMAGE_LONG_SIDE = 1024;
+    private static final String IMAGE_MIME = "image/png";
+    private static final Duration IMAGE_URL_EXPIRY = Duration.ofHours(1);
+    private static final Duration BATCH_TIMEOUT = Duration.ofMinutes(5);
     private static final int MAX_PAGE_TEXT = 2000;
     private static final int MAX_SUMMARY = 120;
     private static final int MAX_OUTLINE = 60;
 
-    /** 提示词（版本 {@value #PROMPT_VERSION}）；改动内容时须同时改版本号，使已生成的页按新提示词重做。 */
-    static final String SYSTEM_PROMPT =
-            """
-            你是课件讲解稿撰写助手。用户会给出一份演示的标题、章节大纲，以及若干页的页序、页标题、页上提取的文字和上一页讲稿摘要。
-            请为每一页写一段讲解稿：
-            - 面向听众口语化讲述，自然衔接上一页，不要逐字朗读页面文字，不要编造页面之外的事实；
-            - 每页 2～6 句，每句以句号、问号或叹号结尾，不用列表、不用 Markdown；
-            - 页面几乎没有文字时，根据页标题和上下文写一两句过渡。
-            只输出一个 JSON 对象：键为页序（字符串），值为该页讲稿文本。不要输出任何解释或代码块标记。
-            """;
-
-    private final ResilientChatService chatService;
     private final SdocMediaWriter writer;
-    private final String modelId;
+    private final SlideImages slideImages;
+    private final FileStoragePort fileStorage;
+    private final AssistantCommandPort assistants;
+    private final AssistantDefinitionPort assistantDefinitions;
+    private final SkillCatalogPort skills;
+    private final DigitalHumanVideoApi digitalHumans;
 
-    public TranscriptRunner(
-            ResilientChatService chatService,
-            SdocMediaWriter writer,
-            @Value("${aaf.sdoc.transcript.model:}") String modelId) {
-        this.chatService = chatService;
-        this.writer = writer;
-        this.modelId = modelId == null || modelId.isBlank() ? null : modelId.trim();
-    }
+    /** 讲稿元数据：生成所用技能与助理。 */
+    record DraftMeta(String skill, int skillVersion, String assistantId, long assistantRevision) {}
+
+    /** 待起草的页与其页面图。 */
+    private record Todo(PresentationPages.Page page, byte[] image, String inputHash) {}
 
     @Override
     public String kind() {
@@ -84,63 +112,112 @@ public class TranscriptRunner implements SdocJobRunner {
         }
         var input = context.input();
         var force = Boolean.TRUE.equals(input.get("force"));
+        var instruction = stringOf(input.get("instruction")).strip();
+        var docRef = String.valueOf(input.get("target"));
         var warnings = new ArrayList<String>();
         var snapshot = writer.snapshot(context);
         var all = PresentationPages.read(snapshot);
         var selected = SdocMediaWriter.selectedPages(all, input, warnings);
-        var modelToken = modelId == null ? "default" : modelId;
+        var assistant = resolveAssistant(job, input);
+        var skillVersion =
+                skills.findByCode(SKILL_KEY)
+                        .map(skill -> skill.version().version())
+                        .orElseThrow(
+                                () ->
+                                        new BusinessException(
+                                                GlobalErrorCode.INTERNAL_SERVER_ERROR,
+                                                "内置技能「课件讲稿」未安装"));
+        var meta =
+                new DraftMeta(
+                        SKILL_KEY,
+                        skillVersion,
+                        assistant.assistantId().value(),
+                        assistant.version().value());
 
-        // 挑出需要起草的页
-        var todo = new ArrayList<PresentationPages.Page>();
-        var hashes = new HashMap<String, String>();
-        for (var page : selected) {
-            var meta = mapOf(page.narration().get("transcriptMeta"));
-            if (!force && SOURCE_MANUAL.equals(meta.get("source"))) {
-                warnings.add(SdocMediaWriter.label(page) + "的讲稿是手动编写的，未覆盖");
-                continue;
+        // 挑出需要起草的页（页面图参与哈希，须先渲染）
+        var todo = new ArrayList<Todo>();
+        context.progress(0, selected.size() + 1, "渲染页面图");
+        try (var images = slideImages.open(snapshot, Set.of(job.ownerId()), IMAGE_LONG_SIDE)) {
+            for (var page : selected) {
+                var transcriptMeta = mapOf(page.narration().get("transcriptMeta"));
+                if (!force && SOURCE_MANUAL.equals(transcriptMeta.get("source"))) {
+                    warnings.add(SdocMediaWriter.label(page) + "的讲稿是手动编写的，未覆盖");
+                    continue;
+                }
+                var image = images.png(page.index(), new ArrayList<>());
+                var inputHash =
+                        NarrationText.hash(
+                                page.title(),
+                                page.text(),
+                                NarrationText.hashBytes(image),
+                                meta.skill(),
+                                meta.skillVersion(),
+                                meta.assistantId(),
+                                meta.assistantRevision(),
+                                instruction);
+                if (!force
+                        && inputHash.equals(transcriptMeta.get("inputHash"))
+                        && !isBlank(stringOf(page.narration().get("transcript")))) {
+                    continue;
+                }
+                todo.add(new Todo(page, image, inputHash));
             }
-            if (isBlank(page.title()) && isBlank(page.text())) {
-                warnings.add(SdocMediaWriter.label(page) + "没有可提取的文字，已跳过");
-                continue;
-            }
-            var inputHash = NarrationText.hash(page.title(), page.text(), PROMPT_VERSION, modelToken);
-            if (!force
-                    && inputHash.equals(meta.get("inputHash"))
-                    && !isBlank(stringOf(page.narration().get("transcript")))) {
-                continue;
-            }
-            hashes.put(page.narrationId(), inputHash);
-            todo.add(page);
         }
 
         // 分批起草
         var outline = outlineOf(all);
         var docTitle = stringOf(snapshot.get("title"));
         var generated = new LinkedHashMap<Integer, String>();
+        String lastFailure = null;
         for (var start = 0; start < todo.size(); start += BATCH_SIZE) {
+            context.checkCancelled();
             var batch = todo.subList(start, Math.min(todo.size(), start + BATCH_SIZE));
-            context.progress(start, todo.size(), "起草讲稿 第 %d/%d 页".formatted(start + 1, todo.size()));
-            var drafts = draft(job.ownerId(), docTitle, outline, batch, all, generated);
-            for (var page : batch) {
-                var transcript = drafts.get(page.index());
+            context.progress(
+                    start, todo.size() + 1, "起草讲稿 第 %d/%d 页".formatted(start + 1, todo.size()));
+            Map<Integer, String> drafts;
+            try {
+                drafts =
+                        draft(
+                                job,
+                                assistant,
+                                docRef,
+                                docTitle,
+                                outline,
+                                instruction,
+                                batch,
+                                all,
+                                generated,
+                                start);
+            } catch (BusinessException failure) {
+                lastFailure = failure.getMessage();
+                log.warn("起草讲稿一批失败 job={} 起始={}: {}", job.uid(), start, lastFailure);
+                drafts = Map.of();
+            }
+            for (var item : batch) {
+                var transcript = drafts.get(item.page().index());
                 if (isBlank(transcript)) {
-                    warnings.add(SdocMediaWriter.label(page) + "的讲稿生成失败，已跳过");
+                    warnings.add(SdocMediaWriter.label(item.page()) + "的讲稿生成失败，已跳过");
                 } else {
-                    generated.put(page.index(), transcript.strip());
+                    generated.put(item.page().index(), transcript.strip());
                 }
             }
+        }
+        if (!todo.isEmpty() && generated.isEmpty()) {
+            throw new BusinessException(
+                    GlobalErrorCode.INTERNAL_SERVER_ERROR,
+                    "起草讲稿失败" + (lastFailure == null ? "：助理没有返回可用的讲稿" : "：" + lastFailure));
         }
         context.progress(todo.size(), todo.size() + 1, "保存");
 
         // 写入
         var updates = new LinkedHashMap<String, UnaryOperator<Map<String, Object>>>();
         var labels = new LinkedHashMap<String, String>();
-        for (var page : todo) {
+        for (var item : todo) {
+            var page = item.page();
             var transcript = generated.get(page.index());
             if (transcript == null) {
                 continue;
             }
-            var inputHash = hashes.get(page.narrationId());
             labels.put(page.narrationId(), SdocMediaWriter.label(page));
             updates.put(
                     page.narrationId(),
@@ -150,17 +227,183 @@ public class TranscriptRunner implements SdocJobRunner {
                             warnings.add(SdocMediaWriter.label(page) + "的讲稿在生成期间被手动修改，未覆盖");
                             return data;
                         }
-                        return applyTranscript(data, transcript, inputHash, modelToken, page.narrationId());
+                        return applyTranscript(
+                                data, transcript, item.inputHash(), meta, page.narrationId());
                     });
         }
-        var written = writer.save(context, String.valueOf(input.get("target")), updates, labels, warnings);
+        var written = writer.save(context, docRef, updates, labels, warnings);
         var result = new LinkedHashMap<String, Object>(context.result());
         result.put("pages", generated.size());
+        result.put("assistantId", meta.assistantId());
+        result.put("assistantRevision", meta.assistantRevision());
         if (written.versionNo() != null) {
             result.put("versionNo", written.versionNo());
         }
-        log.info("起草讲稿完成 job={} 页数={} 版本={}", job.uid(), generated.size(), written.versionNo());
+        log.info(
+                "起草讲稿完成 job={} 助理={}@{} 页数={} 版本={}",
+                job.uid(),
+                meta.assistantId(),
+                meta.assistantRevision(),
+                generated.size(),
+                written.versionNo());
         return new SdocJobOutcome(written.docId(), result, Map.of("warnings", warnings));
+    }
+
+    /**
+     * 写讲稿助理：任务所选数字人关联的助理（已发布、由本人维护），否则本人默认助理。
+     *
+     * @throws BusinessException 都不可用
+     */
+    private AssistantDefinition resolveAssistant(SdocJobRow job, Map<String, Object> input) {
+        if (job.orgId() == null) {
+            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "任务缺少组织，无法调用助理");
+        }
+        var tenantId = new TenantId(job.orgId().toString());
+        var owner = Long.toString(job.ownerId());
+        var digitalHumanId =
+                SdocMediaService.digitalHumanIdOf(stringOf(input.get("digitalHumanId")));
+        if (digitalHumanId != null) {
+            var linked =
+                    digitalHumans
+                            .linkedAssistantCode(digitalHumanId)
+                            .flatMap(
+                                    code ->
+                                            assistantDefinitions.findById(
+                                                    tenantId, new AssistantId(code)));
+            if (linked.isPresent() && linkedUsable(linked.get(), owner)) {
+                return linked.get();
+            }
+            log.info("数字人 {} 没有本人可用的关联助理，改用本人默认助理 job={}", digitalHumanId, job.uid());
+        }
+        return assistantDefinitions
+                .findDefaultForUser(tenantId, new UserId(owner))
+                .filter(
+                        definition ->
+                                definition.lifecycle() == AssistantDefinition.Lifecycle.PUBLISHED)
+                .orElseThrow(
+                        () -> new BusinessException(GlobalErrorCode.BAD_REQUEST, "没有可用的助理来起草讲稿"));
+    }
+
+    /** 关联助理可用：已发布、非系统模板、由任务所有者维护（与助理执行入口的显式指定规则一致）。 */
+    static boolean linkedUsable(AssistantDefinition definition, String ownerId) {
+        return definition.lifecycle() == AssistantDefinition.Lifecycle.PUBLISHED
+                && definition.ownership() != AssistantDefinition.TemplateOwnership.SYSTEM_MANAGED
+                && ownerId.equals(definition.maintainer());
+    }
+
+    /** 调助理起草一批页；助理未完成时抛业务异常，输出解析失败时返回空 Map（各页记入报告）。 */
+    private Map<Integer, String> draft(
+            SdocJobRow job,
+            AssistantDefinition assistant,
+            String docRef,
+            String docTitle,
+            List<String> outline,
+            String instruction,
+            List<Todo> batch,
+            List<PresentationPages.Page> all,
+            Map<Integer, String> generated,
+            int batchStart) {
+        var pages = new ArrayList<Map<String, Object>>();
+        var attachments = new ArrayList<InputAttachment>();
+        for (var item : batch) {
+            var page = item.page();
+            var entry = new LinkedHashMap<String, Object>();
+            entry.put("index", page.index());
+            entry.put("title", page.title() == null ? "" : page.title());
+            entry.put("text", truncate(page.text(), MAX_PAGE_TEXT));
+            var summary = previousSummary(page.index(), all, generated);
+            if (summary != null) {
+                entry.put("previousSummary", summary);
+            }
+            pages.add(entry);
+            attachments.add(
+                    new InputAttachment(
+                            IMAGE_MIME, imageUrl(job, docRef, item), SdocMediaWriter.label(page)));
+        }
+        var request = new LinkedHashMap<String, Object>();
+        request.put("title", docTitle == null ? "" : docTitle);
+        request.put("outline", outline);
+        if (!instruction.isEmpty()) {
+            request.put("instruction", instruction);
+        }
+        request.put("pages", pages);
+        var text = "请按「课件讲稿」技能为下列页面写讲稿。附件依次是 pages 中各页的页面图。\n" + JsonUtils.toJsonString(request);
+        var key = "%s:%d:%d".formatted(job.uid(), job.attempt(), batchStart);
+        var command =
+                command(job, assistant, text, InputAttachment.toAgentAttachments(attachments), key);
+        var events = assistants.execute(command).collectList().block(BATCH_TIMEOUT);
+        if (events == null || events.isEmpty()) {
+            throw new BusinessException(GlobalErrorCode.INTERNAL_SERVER_ERROR, "助理没有响应");
+        }
+        var state = ExecutionEventReducer.reduce(events);
+        if (!state.terminal() || state.status() != ExecutionEventStatus.COMPLETED) {
+            throw new BusinessException(
+                    GlobalErrorCode.INTERNAL_SERVER_ERROR, "助理未完成（" + state.status() + "）");
+        }
+        return parseDrafts(state.resultText());
+    }
+
+    /** 页面图存为平台文件并给短时访问地址（云存储为签名地址，本地存储为 data URL）。 */
+    private String imageUrl(SdocJobRow job, String docRef, Todo item) {
+        var stored =
+                fileStorage.uploadFromBytes(
+                        item.image(),
+                        "sdoc/transcript/%s/%s.png"
+                                .formatted(docRef, NarrationText.hashBytes(item.image())),
+                        IMAGE_MIME,
+                        job.ownerId());
+        return fileStorage.prepareExternalAccessByKey(stored.key(), IMAGE_URL_EXPIRY);
+    }
+
+    /** 无 Task 的直答命令：只读、固定技能、不读写记忆、不开工具。 */
+    private static AssistantCommand command(
+            SdocJobRow job,
+            AssistantDefinition assistant,
+            String text,
+            List<com.xuejiai.aaf.framework.intelligent.agent.model.AgentMessage.Attachment>
+                    attachments,
+            String key) {
+        var tenantId = new TenantId(job.orgId().toString());
+        var userId = new UserId(Long.toString(job.ownerId()));
+        var profile =
+                new InvocationProfile(
+                        SKILL_KEY,
+                        AssistantInvocation.MemoryMode.DISABLED,
+                        InvocationPolicy.COORDINATOR,
+                        attachments,
+                        ExecutionIntent.conversationalAuto(job.workspaceId(), null),
+                        InvocationProfile.ContextPlan.empty(),
+                        InvocationProfile.AgentKind.COORDINATOR,
+                        "coordinator",
+                        assistant.version().value(),
+                        true,
+                        Set.of());
+        var conversation = stable("sdoc-transcript-conversation", job.uid().toString());
+        return new AssistantCommand(
+                AssistantCommand.Operation.START,
+                tenantId,
+                userId,
+                new MemorySubject(tenantId, SubjectKind.USER, userId.value()),
+                assistant.assistantId(),
+                new ConversationId(conversation),
+                new SessionId(stable("sdoc-transcript-session", key)),
+                null,
+                new ExecutionId(stable("sdoc-transcript-execution", key)),
+                new RunId(stable("sdoc-transcript-run", key)),
+                null,
+                new CorrelationId(conversation),
+                null,
+                new IdempotencyKey(stable("sdoc-transcript-idempotency", key)),
+                ControlMode.READ_ONLY,
+                null,
+                null,
+                0,
+                text,
+                CompletionCriteria.responseDelivered(),
+                List.of(),
+                TaskModelSelection.auto(),
+                profile,
+                Instant.now());
     }
 
     /**
@@ -169,15 +412,26 @@ public class TranscriptRunner implements SdocJobRunner {
      * <p>新句子与旧 cue 按文本对齐（各取第一个未用的同文本 cue）：对上的保留 id、停顿与句子音频；对不上的生成新 id，不带音频。
      */
     static Map<String, Object> applyTranscript(
-            Map<String, Object> data, String transcript, String inputHash, String model, String narrationId) {
+            Map<String, Object> data,
+            String transcript,
+            String inputHash,
+            DraftMeta meta,
+            String narrationId) {
         data.put("transcript", transcript);
-        var meta = new LinkedHashMap<String, Object>();
-        meta.put("source", SOURCE_AI);
-        meta.put("inputHash", inputHash);
-        meta.put("promptVersion", PROMPT_VERSION);
-        meta.put("model", model);
-        data.put("transcriptMeta", meta);
-        data.put("cues", mergeCues(listOf(data.get("cues")), NarrationText.estimateCues(transcript, narrationId), narrationId));
+        var transcriptMeta = new LinkedHashMap<String, Object>();
+        transcriptMeta.put("source", SOURCE_AI);
+        transcriptMeta.put("inputHash", inputHash);
+        transcriptMeta.put("skill", meta.skill());
+        transcriptMeta.put("skillVersion", meta.skillVersion());
+        transcriptMeta.put("assistantId", meta.assistantId());
+        transcriptMeta.put("assistantRevision", meta.assistantRevision());
+        data.put("transcriptMeta", transcriptMeta);
+        data.put(
+                "cues",
+                mergeCues(
+                        listOf(data.get("cues")),
+                        NarrationText.estimateCues(transcript, narrationId),
+                        narrationId));
         data.put("timing", "estimated");
         data.remove("audio");
         data.remove("audioHash");
@@ -191,7 +445,9 @@ public class TranscriptRunner implements SdocJobRunner {
 
     /** 新估算的 cue 与旧 cue 对齐，见 {@link #applyTranscript}。 */
     static List<Map<String, Object>> mergeCues(
-            List<Map<String, Object>> oldCues, List<Map<String, Object>> estimated, String narrationId) {
+            List<Map<String, Object>> oldCues,
+            List<Map<String, Object>> estimated,
+            String narrationId) {
         var used = new boolean[oldCues.size()];
         var ids = new HashSet<String>();
         oldCues.forEach(cue -> ids.add(stringOf(cue.get("id"))));
@@ -230,46 +486,7 @@ public class TranscriptRunner implements SdocJobRunner {
         return merged;
     }
 
-    /** 调模型起草一批页；解析失败时返回空 Map（各页记入报告）。 */
-    private Map<Integer, String> draft(
-            long ownerId,
-            String docTitle,
-            List<String> outline,
-            List<PresentationPages.Page> batch,
-            List<PresentationPages.Page> all,
-            Map<Integer, String> generated) {
-        var pages = new ArrayList<Map<String, Object>>();
-        for (var page : batch) {
-            var item = new LinkedHashMap<String, Object>();
-            item.put("index", page.index());
-            item.put("title", page.title() == null ? "" : page.title());
-            item.put("text", truncate(page.text(), MAX_PAGE_TEXT));
-            var summary = previousSummary(page.index(), all, generated);
-            if (summary != null) {
-                item.put("previousSummary", summary);
-            }
-            pages.add(item);
-        }
-        var request = new LinkedHashMap<String, Object>();
-        request.put("title", docTitle == null ? "" : docTitle);
-        request.put("outline", outline);
-        request.put("pages", pages);
-        var messages =
-                List.<Message>of(new SystemMessage(SYSTEM_PROMPT), new UserMessage(JsonUtils.toJsonString(request)));
-        String content;
-        try {
-            var response = chatService.call(messages, modelId, ownerId);
-            content = response.getResult().getOutput().getText();
-        } catch (BusinessException business) {
-            throw business;
-        } catch (RuntimeException failure) {
-            log.warn("起草讲稿调用模型失败: {}", failure.getMessage(), failure);
-            throw new BusinessException(GlobalErrorCode.INTERNAL_SERVER_ERROR, "起草讲稿失败：模型调用出错，请稍后重试");
-        }
-        return parseDrafts(content);
-    }
-
-    /** 解析模型输出：去掉代码块标记，取第一个 { 到最后一个 }；键为页序。 */
+    /** 解析技能输出 {@code {"pages":[{"index":n,"transcript":"…"}]}}：容忍代码块与前后文字，取第一个 { 到最后一个 }；键为页序。 */
     static Map<Integer, String> parseDrafts(String content) {
         var result = new HashMap<Integer, String>();
         if (content == null) {
@@ -283,19 +500,15 @@ public class TranscriptRunner implements SdocJobRunner {
         }
         try {
             var parsed = JsonUtils.parseObject(json.substring(start, end + 1), Map.class);
-            if (parsed != null) {
-                ((Map<?, ?>) parsed)
-                        .forEach(
-                                (key, value) -> {
-                                    try {
-                                        var index = Integer.parseInt(String.valueOf(key).trim());
-                                        if (value instanceof String text && !text.isBlank()) {
-                                            result.put(index, text);
-                                        }
-                                    } catch (NumberFormatException ignored) {
-                                        // 不是页序的键忽略
-                                    }
-                                });
+            if (parsed != null && ((Map<?, ?>) parsed).get("pages") instanceof List<?> pages) {
+                for (var item : pages) {
+                    if (item instanceof Map<?, ?> page
+                            && page.get("index") instanceof Number index
+                            && page.get("transcript") instanceof String text
+                            && !text.isBlank()) {
+                        result.put(index.intValue(), text);
+                    }
+                }
             }
         } catch (RuntimeException invalid) {
             log.warn("讲稿 JSON 解析失败: {}", invalid.getMessage());
@@ -316,7 +529,7 @@ public class TranscriptRunner implements SdocJobRunner {
         return isBlank(text) ? null : truncate(text, MAX_SUMMARY);
     }
 
-    /** 章节大纲：各页标题（无标题为「第 N 页」），过多时截断。 */
+    /** 章节大纲：各页标题（无标题为「（无标题）」），过多时截断。 */
     private static List<String> outlineOf(List<PresentationPages.Page> all) {
         var outline = new ArrayList<String>();
         for (var page : all) {
@@ -324,9 +537,18 @@ public class TranscriptRunner implements SdocJobRunner {
                 outline.add("……");
                 break;
             }
-            outline.add((page.index() + 1) + ". " + (isBlank(page.title()) ? "（无标题）" : page.title().strip()));
+            outline.add(
+                    (page.index() + 1)
+                            + ". "
+                            + (isBlank(page.title()) ? "（无标题）" : page.title().strip()));
         }
         return outline;
+    }
+
+    /** 稳定 UUID：同一任务、同一次执行、同一批得到同一组执行标识。 */
+    private static String stable(String namespace, String key) {
+        return UUID.nameUUIDFromBytes((namespace + ":" + key).getBytes(StandardCharsets.UTF_8))
+                .toString();
     }
 
     static List<Map<String, Object>> listOf(Object value) {

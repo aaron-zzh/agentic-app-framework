@@ -11,9 +11,7 @@ import com.xuejiai.aaf.module.sdoc.doc.vo.SdocTypeVO;
 
 import lombok.extern.slf4j.Slf4j;
 
-/**
- * 已登记的导入处理器：沿目标类型的继承链（{@link SdocTypeVO#lineage()}，自身到根）逐级查找，第一个「类型短码相同且能处理全部格式」的处理器即用。
- */
+/** 已登记的导入处理器：沿目标类型的继承链（{@link SdocTypeVO#lineage()}，自身到根）逐级查找，第一个「类型短码相同且能处理全部格式」的处理器即用。 */
 @Slf4j
 @Component
 public class SdocImportHandlers {
@@ -22,8 +20,7 @@ public class SdocImportHandlers {
 
     public SdocImportHandlers(List<SdocImportHandler> handlers) {
         this.handlers = List.copyOf(handlers);
-        handlers.forEach(
-                handler -> log.info("导入处理器 {} 格式 {}", handler.key(), handler.formats()));
+        handlers.forEach(handler -> log.info("导入处理器 {} 格式 {}", handler.key(), handler.formats()));
     }
 
     /** 能处理该类型下全部格式的处理器；没有时为空。 */

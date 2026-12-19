@@ -30,8 +30,8 @@ import lombok.RequiredArgsConstructor;
  * <p>校验：目标为本人所有、未进垃圾箱、非内置的演示（类型继承链含 {@value #PRESENTATION_TYPE}）；页序在范围内且不重复；语速 0.5～2.0；数字人一步须给数字人
  * id；串联的后续任务只能是这三种且不重复。
  *
- * <p>任务输入：{@code {target, targetTitle, pages, force, voice, rate, digitalHumanId, next, idempotencyKey}}，空值不写；
- * idempotencyKey 只在有 next 时记下，供串联生成后续任务的幂等键 {@code {原键}:{种类}}。
+ * <p>任务输入：{@code {target, targetTitle, pages, force, voice, rate, digitalHumanId, instruction,
+ * next, idempotencyKey}}，空值不写； idempotencyKey 只在有 next 时记下，供串联生成后续任务的幂等键 {@code {原键}:{种类}}。
  */
 @Service
 @RequiredArgsConstructor
@@ -43,6 +43,7 @@ public class SdocMediaService {
     static final double MIN_RATE = 0.5;
     static final double MAX_RATE = 2.0;
     private static final int MAX_VOICE_LENGTH = 100;
+    static final int MAX_INSTRUCTION_LENGTH = 500;
     private static final String NOT_FOUND = "演示不存在或无权修改";
 
     private final SdocDocService docService;
@@ -57,7 +58,8 @@ public class SdocMediaService {
         }
         var kind = input.kind();
         if (kind == null || !MEDIA_KINDS.contains(kind)) {
-            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "任务种类须为 TRANSCRIPT、NARRATION 或 AVATAR");
+            throw new BusinessException(
+                    GlobalErrorCode.BAD_REQUEST, "任务种类须为 TRANSCRIPT、NARRATION 或 AVATAR");
         }
         var head = presentation(input.target());
         var pageCount = pageCount(head);
@@ -69,7 +71,8 @@ public class SdocMediaService {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "后续任务不能包含本任务");
         }
         var digitalHumanId = digitalHumanIdOf(input.digitalHumanId());
-        if (digitalHumanId == null && (SdocJobKind.AVATAR.equals(kind) || next.contains(SdocJobKind.AVATAR))) {
+        if (digitalHumanId == null
+                && (SdocJobKind.AVATAR.equals(kind) || next.contains(SdocJobKind.AVATAR))) {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "生成数字人视频须选择数字人");
         }
 
@@ -81,6 +84,7 @@ public class SdocMediaService {
         job.put("voice", voice);
         job.put("rate", input.rate());
         job.put("digitalHumanId", digitalHumanId);
+        job.put("instruction", instructionOf(kind, input.instruction()));
         if (!next.isEmpty()) {
             job.put("next", next);
             job.put("idempotencyKey", input.idempotencyKey());
@@ -101,7 +105,8 @@ public class SdocMediaService {
         var kinds = new LinkedHashSet<String>();
         for (var kind : next) {
             if (kind == null || !MEDIA_KINDS.contains(kind)) {
-                throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "后续任务只能是 TRANSCRIPT、NARRATION、AVATAR");
+                throw new BusinessException(
+                        GlobalErrorCode.BAD_REQUEST, "后续任务只能是 TRANSCRIPT、NARRATION、AVATAR");
             }
             if (!kinds.add(kind)) {
                 throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "后续任务重复：" + kind);
@@ -116,7 +121,11 @@ public class SdocMediaService {
      * @param idempotencyKey 导入的幂等键，供串联生成后续任务的幂等键
      */
     public static Map<String, Object> chainOptions(
-            List<String> next, String voice, Double rate, String digitalHumanId, String idempotencyKey) {
+            List<String> next,
+            String voice,
+            Double rate,
+            String digitalHumanId,
+            String idempotencyKey) {
         var kinds = nextOf(next);
         if (kinds.isEmpty()) {
             return Map.of();
@@ -149,6 +158,21 @@ public class SdocMediaService {
         return voice;
     }
 
+    /** 讲稿附加要求：只用于讲稿，至多 {@value #MAX_INSTRUCTION_LENGTH} 字；为空时为空。 */
+    private static String instructionOf(String kind, String raw) {
+        var instruction = blankToNull(raw);
+        if (instruction == null) {
+            return null;
+        }
+        if (!SdocJobKind.TRANSCRIPT.equals(kind)) {
+            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "附加要求只用于起草讲稿");
+        }
+        if (instruction.codePointCount(0, instruction.length()) > MAX_INSTRUCTION_LENGTH) {
+            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "附加要求不能超过 500 字");
+        }
+        return instruction;
+    }
+
     private static void checkRate(Double rate) {
         if (rate != null && (rate < MIN_RATE || rate > MAX_RATE)) {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "语速须在 0.5～2.0 之间");
@@ -172,19 +196,23 @@ public class SdocMediaService {
         var userId =
                 operatorContext
                         .currentOwnerId()
-                        .orElseThrow(() -> new BusinessException(GlobalErrorCode.UNAUTHORIZED, "未登录"));
+                        .orElseThrow(
+                                () -> new BusinessException(GlobalErrorCode.UNAUTHORIZED, "未登录"));
         if (ref == null || ref.isBlank()) {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "缺少目标演示");
         }
         var doc =
                 docService
                         .find(ref.trim())
-                        .orElseThrow(() -> new BusinessException(GlobalErrorCode.NOT_FOUND, NOT_FOUND));
+                        .orElseThrow(
+                                () -> new BusinessException(GlobalErrorCode.NOT_FOUND, NOT_FOUND));
         var head =
                 docStore.findHead(doc.uid())
-                        .orElseThrow(() -> new BusinessException(GlobalErrorCode.NOT_FOUND, NOT_FOUND));
+                        .orElseThrow(
+                                () -> new BusinessException(GlobalErrorCode.NOT_FOUND, NOT_FOUND));
         if (head.builtin()) {
-            throw new BusinessException(GlobalErrorCode.FORBIDDEN, "内置文档只读：「" + head.title() + "」，可先创建副本");
+            throw new BusinessException(
+                    GlobalErrorCode.FORBIDDEN, "内置文档只读：「" + head.title() + "」，可先创建副本");
         }
         if (!userId.equals(head.ownerId())) {
             throw new BusinessException(GlobalErrorCode.NOT_FOUND, NOT_FOUND);
@@ -192,7 +220,8 @@ public class SdocMediaService {
         if (!"ACTIVE".equals(head.status())) {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "垃圾箱中的文档不能修改，请先恢复");
         }
-        var type = head.typeUid() == null ? null : docService.typeByUid(head.typeUid()).orElse(null);
+        var type =
+                head.typeUid() == null ? null : docService.typeByUid(head.typeUid()).orElse(null);
         if (!isPresentation(type)) {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "只有演示可以生成讲稿、配音与数字人");
         }
@@ -221,7 +250,8 @@ public class SdocMediaService {
         for (var page : pages) {
             if (page == null || page < 0 || page >= pageCount) {
                 throw new BusinessException(
-                        GlobalErrorCode.BAD_REQUEST, "页序须在 0～%d 之间：%s".formatted(pageCount - 1, page));
+                        GlobalErrorCode.BAD_REQUEST,
+                        "页序须在 0～%d 之间：%s".formatted(pageCount - 1, page));
             }
             if (seen.add(page)) {
                 result.add(page);

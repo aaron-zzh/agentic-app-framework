@@ -96,7 +96,7 @@ function JobEventsSubscriber() {
   return null
 }
 
-/** 结果视频的地址：直接地址优先，否则按平台文件 sys.file 解析；取不到时为 null */
+/** 结果视频的地址：平台文件 sys.file 优先（需鉴权，取 blob 地址），没有文件时用直接地址；取不到时为 null */
 function useVideoUrl(job: SdocJob | undefined): string | null {
   const { assets } = useSdocRuntime()
   const result = job ? exportResultOf(job) : null
@@ -106,7 +106,7 @@ function useVideoUrl(job: SdocJob | undefined): string | null {
 
   useEffect(() => {
     setResolved(null)
-    if (directUrl || !fileId) return
+    if (!fileId) return
     let cancelled = false
     void assets.load({ source: "sys.file", id: fileId }).then((url) => {
       if (!cancelled) setResolved(url)
@@ -114,9 +114,9 @@ function useVideoUrl(job: SdocJob | undefined): string | null {
     return () => {
       cancelled = true
     }
-  }, [assets, directUrl, fileId])
+  }, [assets, fileId])
 
-  return directUrl ?? resolved
+  return fileId ? resolved : (directUrl ?? null)
 }
 
 export function RecordDialog() {

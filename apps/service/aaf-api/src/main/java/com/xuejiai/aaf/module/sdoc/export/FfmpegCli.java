@@ -18,10 +18,11 @@ import com.xuejiai.aaf.common.exception.GlobalErrorCode;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * 调用系统 ffmpeg（AAF-144 #14407）：可执行文件取配置 {@code aaf.sdoc.export.ffmpeg}（默认 {@code ffmpeg}，即 PATH 中的命令）。
+ * 调用系统 ffmpeg（AAF-144 #14407）：可执行文件取配置 {@code aaf.sdoc.export.ffmpeg}（默认 {@code ffmpeg}，即 PATH
+ * 中的命令）。
  *
- * <p>用 {@link ProcessBuilder} 直接传参（不经 shell）；输出重定向到临时目录中的日志文件，失败时把最后 20 行写入服务日志，给用户的说明只用中文概述。等待期间每 2
- * 秒检查一次取消与截止时间，取消或超时即强制结束进程。启动时不检测，提交任务时调用 {@link #requireAvailable()}。
+ * <p>用 {@link ProcessBuilder} 直接传参（不经 shell）；输出重定向到临时目录中的日志文件，失败时把最后 20 行写入服务日志，给用户的说明只用中文概述。等待期间每
+ * 2 秒检查一次取消与截止时间，取消或超时即强制结束进程。启动时不检测，提交任务时调用 {@link #requireAvailable()}。
  */
 @Slf4j
 @Component
@@ -87,7 +88,12 @@ public class FfmpegCli {
      * @param what 步骤说明，如「第 3 页」，用于失败说明与日志
      * @throws BusinessException 无法启动、超时或非零退出
      */
-    void run(List<String> command, Path workDir, Instant deadline, Runnable checkCancelled, String what) {
+    void run(
+            List<String> command,
+            Path workDir,
+            Instant deadline,
+            Runnable checkCancelled,
+            String what) {
         var logFile = workDir.resolve("ffmpeg-%03d.log".formatted(sequence.incrementAndGet()));
         Process process;
         try {
@@ -105,7 +111,8 @@ public class FfmpegCli {
             while (!process.waitFor(POLL_SECONDS, TimeUnit.SECONDS)) {
                 if (Instant.now().isAfter(deadline)) {
                     process.destroyForcibly();
-                    throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "导出超时（超过 30 分钟），请减少页数或降低分辨率后重试");
+                    throw new BusinessException(
+                            GlobalErrorCode.BAD_REQUEST, "导出超时（超过 30 分钟），请减少页数或降低分辨率后重试");
                 }
                 checkCancelled.run();
             }
@@ -129,7 +136,8 @@ public class FfmpegCli {
     static String tail(Path logFile) {
         try {
             var lines = Files.readAllLines(logFile, StandardCharsets.UTF_8);
-            return String.join("\n", lines.subList(Math.max(0, lines.size() - TAIL_LINES), lines.size()));
+            return String.join(
+                    "\n", lines.subList(Math.max(0, lines.size() - TAIL_LINES), lines.size()));
         } catch (IOException | RuntimeException unreadable) {
             return "（无法读取 ffmpeg 输出）";
         }

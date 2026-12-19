@@ -1,7 +1,7 @@
 /**
  * 画板头部的保存状态：由该文档最近一次保存类修改（mutationKey 为 sdocQueryKeys.save()，变量带 uid）与网络状态推出，
  * 交给语义组件 sense.save-status 显示。服务端状态仍由 TanStack Query 管理，这里只读不存。
- * - 离线（浏览器 offline）优先显示离线；
+ * - 离线（浏览器离线或后端不可达）优先显示离线，期间的保存暂停排队，恢复后补发；
  * - 最近一次保存进行中为保存中，失败为保存失败（悬停看原因）；
  * - 否则为已保存，时间取最近一次成功保存，没有时取文档的更新时间。
  *
@@ -10,24 +10,16 @@
 
 "use client"
 
-import { type Mutation, useMutationState } from "@tanstack/react-query"
+import { type Mutation, onlineManager, useMutationState } from "@tanstack/react-query"
 import { useSyncExternalStore } from "react"
 import { sdocQueryKeys } from "../data/queries"
 import type { SaveStatusProps } from "../sense-ui/widgets/save-status"
 
-function subscribeOnline(onChange: () => void) {
-  window.addEventListener("online", onChange)
-  window.addEventListener("offline", onChange)
-  return () => {
-    window.removeEventListener("online", onChange)
-    window.removeEventListener("offline", onChange)
-  }
-}
-
+/** 网络状态取 TanStack Query 的 onlineManager：浏览器离线与后端不可达（全局事件流断开，见 event-stream-provider）都算离线 */
 function useOnline(): boolean {
   return useSyncExternalStore(
-    subscribeOnline,
-    () => navigator.onLine,
+    (onChange) => onlineManager.subscribe(onChange),
+    () => onlineManager.isOnline(),
     () => true
   )
 }

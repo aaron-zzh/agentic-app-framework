@@ -11,7 +11,8 @@ import java.util.List;
  * @param force 忽略哈希强制重做
  * @param voice 配音音色；为空时用默认音色
  * @param rate 配音语速 0.5～2.0；为空时 1.0
- * @param digitalHumanId 数字人 id（AVATAR 必填）
+ * @param digitalHumanId 数字人 id（AVATAR 必填；TRANSCRIPT 用其关联助理写讲稿）
+ * @param instruction 讲稿附加要求（TRANSCRIPT，至多 500 字）
  * @param next 成功后依次自动提交的任务
  * @param idempotencyKey 幂等键
  */
@@ -23,5 +24,6 @@ public record SdocMediaInput(
         String voice,
         Double rate,
         String digitalHumanId,
+        String instruction,
         List<String> next,
         String idempotencyKey) {}

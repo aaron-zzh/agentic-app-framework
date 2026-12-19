@@ -2,7 +2,7 @@
 level: Practice
 layer: Model
 purpose: 讲稿改由助理生成的方案：助理调用支持图片输入、内置技能以 Markdown 为源同步入库、讲稿任务以固定执行配置调用助理
-status: draft
+status: active
 version: 0.1.0
 date: 2026-12-14
 author: AaronZZH & Kiro
@@ -13,7 +13,7 @@ related:
 
 # 讲稿由助理生成：图片输入与 Markdown 技能
 
-待人类审核（🔴 改助理框架公共接口 `AssistantCommand`，影响所有助理调用方）。审核通过后约定并入助理与技能的设计文档。
+已于 12-15 经人类审核通过（🔴 改助理框架公共接口 `AssistantCommand`，影响所有助理调用方）。实现完成后并入助理与技能的设计文档。
 
 ## 决策（12-14 经人类确认）
 
@@ -78,3 +78,11 @@ related:
 2. 助理模型不支持图片时自动改选系统默认视觉模型（而不是失败）。
 3. 技能 Markdown 同步沿用提示词的同步开关；同版本号内容不同即启动失败。
 4. 现有 v12 内置技能本期不迁移到 Markdown。
+
+## 实现修订（12-15）
+
+实现时发现两处与现状描述不符，按「优先已有模式」调整：
+
+- 图片附件：框架已有 `InvocationProfile.userAttachments` 链路（随命令持久化，组装进首条用户消息，经 `AgentScopeMessageMapper` 发给模型），对话前端在用。因此不改 `AssistantCommand`，改为新增 `InputAttachment` 做校验与转换（`InputAttachment.toAgentAttachments`），调用方经 `InvocationProfile.coordinator(skillKey, DISABLED, attachments, intent)` 传入。视觉改选在 `AssistantApplicationService.resolveExecutionModel`，显式指定模型时不改选。
+- 技能 Markdown：`SkillMarkdownSourceParser` / `SkillMarkdownSourceSynchronizer` 已存在，41 个内置技能早已迁为 Markdown（`aaf-framework` 的 `aaf/skills/`）。改为扩展现有同步器：增 `model` 行、版本号放开为正整数、表非空时逐文件增量同步。可见性用 `INTERNAL`（库约束无 `SYSTEM`）。
+- 讲稿任务的附件用短时签名 URL，不用 data URL（data URL 会随调用画像整体落库）；走直答路径（`DECOMPOSE_NONE`），任务板协调者节点会清空附件。

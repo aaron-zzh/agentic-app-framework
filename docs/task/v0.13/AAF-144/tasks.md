@@ -30,7 +30,7 @@ related:
 ### #14402 起草讲稿 TRANSCRIPT
 
 - **优先级**：P0
-- **状态**：✅ 已完成（未编译、未运行）——TranscriptRunner，默认对话模型，可用 aaf.sdoc.transcript.model 指定
+- **状态**：✅ 已完成（未编译、未运行）——TranscriptRunner；#14410 起改由助理生成（见 assistant-media-design.md）
 - 按页分批（5 页一批）调用对话模型，只送本页文字 + 标题、章节大纲、上一页讲稿摘要；按 `inputHash` 跳过未变页；`source = manual` 的页除非 `force` 否则不覆盖；写入后句子时间按字数估算（`timing = estimated`）。
 
 ### #14403 配音 NARRATION
@@ -66,7 +66,7 @@ related:
 ### #14408～#14411 讲稿改由助理生成
 
 - **优先级**：P1
-- **状态**：📝 方案待审核
+- **状态**：🚧 开发中（方案 12-15 人类审核通过）
 - 见 [assistant-media-design.md](assistant-media-design.md)。
 
 ### #14412 课程设定、大纲先审与审核台

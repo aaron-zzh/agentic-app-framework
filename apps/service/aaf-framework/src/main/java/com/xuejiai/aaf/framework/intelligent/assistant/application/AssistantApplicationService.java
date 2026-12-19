@@ -74,6 +74,7 @@ import com.xuejiai.aaf.framework.intelligent.cognition.model.MemoryRecord.Subjec
 import com.xuejiai.aaf.framework.intelligent.cognition.port.ContextCompressionPort;
 import com.xuejiai.aaf.framework.intelligent.cognition.port.L1ContextPort;
 import com.xuejiai.aaf.framework.intelligent.cognition.port.SessionMemoryPort;
+import com.xuejiai.aaf.framework.intelligent.core.model.AiModel;
 import com.xuejiai.aaf.framework.intelligent.core.model.CapabilityRouter;
 import com.xuejiai.aaf.framework.intelligent.core.model.CapabilityRoutingContext;
 import com.xuejiai.aaf.framework.intelligent.core.model.ModelSpec;
@@ -2504,7 +2505,7 @@ public final class AssistantApplicationService implements AssistantCommandPort {
                         selection, activatedSkills, effectiveTools);
         var modelRequirement = runtimeModelRequirement(activatedSkills);
         var selectedModel =
-                models.resolve(routingContext(command, invocation, definition, modelRequirement));
+                resolveExecutionModel(models, command, invocation, definition, modelRequirement);
         log.debug(
                 "[AssistantExecution] stage=model_resolved executionId={} taskId={} modelMode={} "
                         + "requestedModelId={} selectedModelId={}",
@@ -3247,6 +3248,51 @@ public final class AssistantApplicationService implements AssistantCommandPort {
 
     private static List<ToolRef> toolRefs(Set<String> toolKeys) {
         return toolKeys.stream().sorted().map(toolKey -> new ToolRef(toolKey, 1, toolKey)).toList();
+    }
+
+    /**
+     * 解析本次执行模型。带图片附件时，若按助理配置路由出的模型不支持 VISION，改按 VISION 能力路由（用户偏好 → 系统默认 → yaml 兜底）
+     * 选视觉模型并记录改选原因；没有可用视觉模型时报错，不静默丢图。显式指定模型时由路由层按 VISION 校验，不改选。
+     */
+    static AiModel resolveExecutionModel(
+            CapabilityRouter models,
+            AssistantCommand command,
+            AssistantInvocation invocation,
+            AssistantDefinition definition,
+            ModelSelectionRequirement requirement) {
+        var selected = models.resolve(routingContext(command, invocation, definition, requirement));
+        if (invocation.userAttachments().isEmpty()
+                || selected.hasCapability(CapabilityRoutingContext.CAP_VISION)) {
+            return selected;
+        }
+        AiModel visionModel;
+        try {
+            visionModel =
+                    models.resolve(
+                            CapabilityRoutingContext.ofCapability(
+                                    preferenceUserId(command.userId().value()),
+                                    CapabilityRoutingContext.CAP_VISION));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException(
+                    "本次调用带图片附件，但模型 %s 不支持图片且没有可用的视觉模型：%s"
+                            .formatted(selected.getModelId(), e.getMessage()),
+                    e);
+        }
+        if (visionModel == null
+                || !visionModel.hasCapability(CapabilityRoutingContext.CAP_VISION)) {
+            throw new IllegalStateException(
+                    "本次调用带图片附件，但模型 %s 不支持图片且没有可用的视觉模型".formatted(selected.getModelId()));
+        }
+        log.info(
+                "[AssistantExecution] stage=model_reselected executionId={} taskId={} "
+                        + "reason=附件含图片而所选模型不支持VISION fromModelId={} toModelId={} "
+                        + "attachmentCount={}",
+                command.executionId().value(),
+                taskKey(command),
+                selected.getModelId(),
+                visionModel.getModelId(),
+                invocation.userAttachments().size());
+        return visionModel;
     }
 
     private static CapabilityRoutingContext routingContext(

@@ -2,7 +2,8 @@
  * 时间线面板 sdoc.presentation-timeline（剪辑插件，编辑模式下显示在播放器下方）：
  * 按页排列时间条（宽度按页时长），条内标出句子与本页状态（手动讲稿、已配音、数字人）；点一页跳到该页并选中。
  * 选中页可改讲稿（离开输入框时保存：句子时间按字数估算，讲稿来源记为手动，数字人标为过期）。
- * 起草讲稿、配音、生成数字人提交为后端异步任务（AAF-144，submitSdocMedia），各有「本页 / 全部页」；
+ * 起草讲稿、配音、生成数字人提交为后端异步任务（AAF-144，submitSdocMedia）：配音与数字人各有「本页 / 全部页」；
+ * 起草讲稿经弹层选页并填写要求（#14410），用当前数字人关联的助理写；
  * 结果由后端保存为新版本，任务事件（useSdocJobEvents）失效本文档后画板自动刷新。
  * 顶部显示本文档进行中的任务数与最新步骤，「查看任务」打开导入窗口的任务列表。
  * 只改配音单元（内容层），分页视图不变。
@@ -38,6 +39,11 @@ import {
 } from "../sense-ui/core/timeline/paged-timeline"
 import type { RealtimeClock } from "../sense-ui/paged/use-realtime-clock"
 import { DigitalHumanSelect, useDigitalHumanChoice } from "./DigitalHumanSelect"
+import {
+  TranscriptDraftPopover,
+  type TranscriptPageOption,
+  type TranscriptScope
+} from "./TranscriptDraftPopover"
 
 interface TimelinePanelProps {
   doc: SdocDocSummary
@@ -46,7 +52,7 @@ interface TimelinePanelProps {
   clock: RealtimeClock
 }
 
-/** 提交范围：本页或全部页 */
+/** 配音、数字人的提交范围：本页或全部页 */
 type MediaScope = "page" | "all"
 
 const MEDIA_ACTIONS: { kind: SdocMediaKind; label: string }[] = [
@@ -132,7 +138,7 @@ export function TimelinePanel({ doc, content, timeline, clock }: TimelinePanelPr
     })
   }
 
-  /** 提交讲稿、配音或数字人任务 */
+  /** 提交配音或数字人任务 */
   const submitMedia = (kind: SdocMediaKind, scope: MediaScope) => {
     if (kind === "AVATAR" && !digitalHuman.id) {
       toast.error("请先选择数字人")
@@ -143,13 +149,6 @@ export function TimelinePanel({ doc, content, timeline, clock }: TimelinePanelPr
         kind,
         target: doc.uid,
         pages: scope === "page" ? [selected] : undefined,
-        // 本页起草讲稿是明确要求重写：手动改过的讲稿也覆盖（可在版本历史找回）
-        force:
-          kind === "TRANSCRIPT" &&
-          scope === "page" &&
-          narration?.transcriptMeta?.source === "manual"
-            ? true
-            : undefined,
         voice: kind === "NARRATION" && voice ? voice : undefined,
         digitalHumanId: kind === "AVATAR" ? (digitalHuman.id ?? undefined) : undefined,
         idempotencyKey: crypto.randomUUID()
@@ -163,6 +162,48 @@ export function TimelinePanel({ doc, content, timeline, clock }: TimelinePanelPr
       }
     )
   }
+
+  /** 提交起草讲稿任务：所选页 + 附加要求；用当前数字人关联的助理写（未选时后端用本人默认助理） */
+  const submitTranscript = ({
+    scope,
+    instruction
+  }: {
+    scope: TranscriptScope
+    instruction: string
+  }) => {
+    const range = scope.pages
+      ? scope.pages.length === 1
+        ? `第 ${(scope.pages[0] ?? 0) + 1} 页`
+        : `${scope.pages.length} 页`
+      : "全部页"
+    submit.mutate(
+      {
+        kind: "TRANSCRIPT",
+        target: doc.uid,
+        pages: scope.pages,
+        // 只选一页手动讲稿是明确要求重写：覆盖（可在版本历史找回）；多页时手动页由后端跳过
+        force: scope.force ? true : undefined,
+        instruction: instruction || undefined,
+        digitalHumanId: digitalHuman.id ?? undefined,
+        idempotencyKey: crypto.randomUUID()
+      },
+      {
+        onSuccess: () =>
+          toast.success("已加入任务", {
+            description: `${JOB_KIND_LABELS.TRANSCRIPT} · ${range}${scope.skippedManual > 0 ? ` · 跳过 ${scope.skippedManual} 页手动讲稿` : ""}`
+          }),
+        onError: (error) => toast.error("提交失败", { description: error.message })
+      }
+    )
+  }
+
+  /** 起草讲稿弹层的页列表 */
+  const transcriptPages: TranscriptPageOption[] = timeline.pages.map((item) => ({
+    index: item.index,
+    drafted: Boolean(item.narration),
+    manual:
+      unitData(content, item.narration, narrationDataSchema)?.transcriptMeta?.source === "manual"
+  }))
 
   /** 本页范围的按钮是否可用：配音要有讲稿，数字人要已配音 */
   const pageActionReady = (kind: SdocMediaKind) => {
@@ -279,29 +320,35 @@ export function TimelinePanel({ doc, content, timeline, clock }: TimelinePanelPr
           {MEDIA_ACTIONS.map((action) => (
             <div key={action.kind} className="flex items-center gap-1">
               <span className="w-16 text-muted-foreground text-xs">{action.label}</span>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-6 px-2 text-xs"
-                disabled={submit.isPending || !pageActionReady(action.kind)}
-                title={
-                  action.kind === "TRANSCRIPT" && narration?.transcriptMeta?.source === "manual"
-                    ? "将覆盖本页手动修改的讲稿"
-                    : undefined
-                }
-                onClick={() => submitMedia(action.kind, "page")}
-              >
-                本页
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-6 px-2 text-xs"
-                disabled={submit.isPending}
-                onClick={() => submitMedia(action.kind, "all")}
-              >
-                全部页
-              </Button>
+              {action.kind === "TRANSCRIPT" ? (
+                <TranscriptDraftPopover
+                  pages={transcriptPages}
+                  current={selected}
+                  disabled={submit.isPending}
+                  onConfirm={submitTranscript}
+                />
+              ) : (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-xs"
+                    disabled={submit.isPending || !pageActionReady(action.kind)}
+                    onClick={() => submitMedia(action.kind, "page")}
+                  >
+                    本页
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-xs"
+                    disabled={submit.isPending}
+                    onClick={() => submitMedia(action.kind, "all")}
+                  >
+                    全部页
+                  </Button>
+                </>
+              )}
             </div>
           ))}
           <div className="flex items-center gap-1">

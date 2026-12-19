@@ -21,14 +21,17 @@ class ExportGeometryTest {
         assertThat(ExportGeometry.shortSideOf("1080p")).isEqualTo(1080);
         assertThat(ExportGeometry.shortSideOf("720p")).isEqualTo(720);
         assertThat(ExportGeometry.shortSideOf(null)).isEqualTo(1080);
-        assertThatThrownBy(() -> ExportGeometry.shortSideOf("4k")).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> ExportGeometry.shortSideOf("4k"))
+                .isInstanceOf(BusinessException.class);
     }
 
     @Test
     @DisplayName("Given 横竖设计尺寸 When 按 720p 换算 Then 短边为 720 且宽高为偶数")
     void should_scale_output_size() {
-        assertThat(ExportGeometry.outputSize(new Size(1920, 1080), 720)).isEqualTo(new Size(1280, 720));
-        assertThat(ExportGeometry.outputSize(new Size(1080, 1920), 720)).isEqualTo(new Size(720, 1280));
+        assertThat(ExportGeometry.outputSize(new Size(1920, 1080), 720))
+                .isEqualTo(new Size(1280, 720));
+        assertThat(ExportGeometry.outputSize(new Size(1080, 1920), 720))
+                .isEqualTo(new Size(720, 1280));
         // PDF 比例 1920×1358：缩放后 1018.2 → 1018
         assertThat(ExportGeometry.outputSize(new Size(1920, 1358), 720).width()).isEven();
     }
@@ -37,7 +40,8 @@ class ExportGeometryTest {
     @DisplayName("Given 设计尺寸缺失 When 读取 Then 默认 1920×1080")
     void should_default_design() {
         assertThat(ExportGeometry.designOf(null)).isEqualTo(new Size(1920, 1080));
-        assertThat(ExportGeometry.designOf(Map.of("width", 1080, "height", 1920))).isEqualTo(new Size(1080, 1920));
+        assertThat(ExportGeometry.designOf(Map.of("width", 1080, "height", 1920)))
+                .isEqualTo(new Size(1080, 1920));
     }
 
     @Test
@@ -56,7 +60,9 @@ class ExportGeometryTest {
     @Test
     @DisplayName("Given 越出画面的 frame When 换算数字人区域 Then 限制在画面内")
     void should_clamp_avatar_inside_output() {
-        var square = ExportGeometry.avatarSquare(new Frame(1900, 1000, 300, 300), 1.0, new Size(1920, 1080));
+        var square =
+                ExportGeometry.avatarSquare(
+                        new Frame(1900, 1000, 300, 300), 1.0, new Size(1920, 1080));
 
         assertThat(square.x() + square.w()).isLessThanOrEqualTo(1920);
         assertThat(square.y() + square.h()).isLessThanOrEqualTo(1080);

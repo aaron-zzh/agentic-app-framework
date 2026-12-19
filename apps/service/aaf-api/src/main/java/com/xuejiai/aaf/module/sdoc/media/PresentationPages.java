@@ -7,8 +7,8 @@ import java.util.Map;
 
 /**
  * 从演示快照读出各页（AAF-144）：页序以分页视图 {@code layouts.paged.pages} 为准，每页的 {@code source} 指向页 section，{@code
- * narration} 指向配音单元（与 {@code PresentationImportHandler} 的组装一致）；页没有写 narration 时取 section 子单元中 {@code
- * semantic = narration} 的第一个。
+ * narration} 指向配音单元（与 {@code PresentationImportHandler} 的组装一致）；页没有写 narration 时取 section 子单元中
+ * {@code semantic = narration} 的第一个。
  */
 public final class PresentationPages {
 
@@ -116,7 +116,9 @@ public final class PresentationPages {
                 }
             }
         }
-        if (depth > 0 && "section".equals(map.get("semantic")) && data.get("title") instanceof String t) {
+        if (depth > 0
+                && "section".equals(map.get("semantic"))
+                && data.get("title") instanceof String t) {
             out.append(t.strip()).append('\n');
         }
         for (var child : childrenOf(unit)) {
@@ -129,7 +131,9 @@ public final class PresentationPages {
     }
 
     public static Map<?, ?> dataOf(Object unit) {
-        return unit instanceof Map<?, ?> map && map.get("data") instanceof Map<?, ?> data ? data : Map.of();
+        return unit instanceof Map<?, ?> map && map.get("data") instanceof Map<?, ?> data
+                ? data
+                : Map.of();
     }
 
     private static List<String> childrenOf(Object unit) {

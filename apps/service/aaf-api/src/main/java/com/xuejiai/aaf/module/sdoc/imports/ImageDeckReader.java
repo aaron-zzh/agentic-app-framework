@@ -92,8 +92,7 @@ public class ImageDeckReader implements DeckReader {
     }
 
     private static BusinessException invalid(ImportFile file) {
-        return new BusinessException(
-                GlobalErrorCode.BAD_REQUEST, file.name() + " 无法读取，可能不是有效的图片");
+        return new BusinessException(GlobalErrorCode.BAD_REQUEST, file.name() + " 无法读取，可能不是有效的图片");
     }
 
     /** 按魔数识别格式并取尺寸；不是支持的图片时返回空。 */
@@ -120,7 +119,10 @@ public class ImageDeckReader implements DeckReader {
     }
 
     private static boolean isJpeg(byte[] b) {
-        return b.length >= 3 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8 && (b[2] & 0xFF) == 0xFF;
+        return b.length >= 3
+                && (b[0] & 0xFF) == 0xFF
+                && (b[1] & 0xFF) == 0xD8
+                && (b[2] & 0xFF) == 0xFF;
     }
 
     private static boolean isWebp(byte[] b) {

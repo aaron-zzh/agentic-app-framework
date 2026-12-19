@@ -15,7 +15,8 @@ import com.xuejiai.aaf.common.util.UuidV7;
  *
  * <ul>
  *   <li>Markdown：封面为一个「# 标题 + 副标题」文本块，每页为一个「## 页标题 + 正文 + 配图」文本块（Markdown 写法）；
- *   <li>图片：一个文本块，内容为 Markdown 图片 {@code ![标题](/api/system/files/{id}/content)}（富文本视图只渲染 text / list / page 块）；
+ *   <li>图片：一个文本块，内容为 Markdown 图片 {@code ![标题](/api/system/files/{id}/content)}（富文本视图只渲染 text / list
+ *       / page 块）；
  *   <li>PDF：每页文字为一个文本块，没有文字的页跳过并记入报告。
  * </ul>
  *
@@ -90,7 +91,8 @@ public class DocumentImportHandler implements SdocImportHandler {
                 case PdfDeckReader.FORMAT -> pdfBlocks(entry, blocks, context);
                 default -> context.warn(entry.file().name() + "：普通文档不支持该格式，已跳过");
             }
-            context.progress(i + 1, entries.size(), "组装 第 %d/%d 个文件".formatted(i + 1, entries.size()));
+            context.progress(
+                    i + 1, entries.size(), "组装 第 %d/%d 个文件".formatted(i + 1, entries.size()));
         }
         return blocks;
     }
@@ -149,9 +151,7 @@ public class DocumentImportHandler implements SdocImportHandler {
             SdocImportContext context) {
         var deck = entry.deck();
         for (var page : deck.pages()) {
-            var text =
-                    String.join(
-                            "\n\n", page.texts().stream().map(Deck.Text::text).toList());
+            var text = String.join("\n\n", page.texts().stream().map(Deck.Text::text).toList());
             if (!text.isBlank()) {
                 blocks.add(textBlock(text));
             }

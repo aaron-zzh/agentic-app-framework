@@ -56,11 +56,18 @@ class SdocMediaChain implements SdocJobSuccessor {
                         new SdocMediaInput(
                                 kind,
                                 target,
-                                SdocJobKind.IMPORT.equals(job.kind()) ? null : pagesOf(input.get("pages")),
+                                SdocJobKind.IMPORT.equals(job.kind())
+                                        ? null
+                                        : pagesOf(input.get("pages")),
                                 Boolean.TRUE.equals(input.get("force")),
                                 stringOf(input.get("voice")),
-                                input.get("rate") instanceof Number rate ? rate.doubleValue() : null,
+                                input.get("rate") instanceof Number rate
+                                        ? rate.doubleValue()
+                                        : null,
                                 stringOf(input.get("digitalHumanId")),
+                                SdocJobKind.TRANSCRIPT.equals(kind)
+                                        ? stringOf(input.get("instruction"))
+                                        : null,
                                 rest,
                                 nextKey));
         log.info("已串联下一任务 from={} kind={} next={}", job.uid(), kind, submitted.uid());

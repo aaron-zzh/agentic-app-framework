@@ -28,7 +28,23 @@ public interface FileStoragePort {
 
     StoredFile uploadFromUrl(String url, String path, String contentType, Long uploaderId);
 
+    /**
+     * 按调用方指定的上传限制从 URL 转存；仍经 {@link UploadPolicy} 校验。
+     *
+     * <p>供系统生成的大媒体使用（如数字人视频），不放宽用户上传入口的默认限制。
+     */
+    StoredFile uploadFromUrl(
+            String url, String path, String contentType, Long uploaderId, UploadLimits limits);
+
     StoredFile uploadFromBytes(byte[] bytes, String path, String contentType, Long uploaderId);
+
+    /**
+     * 按调用方指定的上传限制上传字节；仍经 {@link UploadPolicy} 校验。
+     *
+     * <p>供系统生成的大媒体使用（如导出视频），不放宽用户上传入口的默认限制。
+     */
+    StoredFile uploadFromBytes(
+            byte[] bytes, String path, String contentType, Long uploaderId, UploadLimits limits);
 
     StoredFile uploadFromBase64(String base64, String path, Long uploaderId);
 

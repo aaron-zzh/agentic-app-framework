@@ -414,7 +414,7 @@ export function ImportDialog() {
           acceptedFileTypes={acceptOf(formats)}
           maxFileSize={Math.max(...formats.map((format) => IMPORT_FORMAT_RULES[format].maxBytes))}
           maxFiles={IMPORT_MAX_FILES}
-          hint={`一次至多 ${IMPORT_MAX_FILES} 个，可混合格式：PDF ≤ 50 MB；图片 ≤ 10 MB；Markdown ≤ 1 MB`}
+          hint={`一次至多 ${IMPORT_MAX_FILES} 个：PDF ≤ 50 MB；图片 ≤ 10 MB；Markdown ≤ 1 MB`}
           validateFile={validateFile}
           onUpload={onUpload}
           onComplete={onComplete}

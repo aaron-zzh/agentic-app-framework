@@ -29,7 +29,9 @@ public record TimedSynthesisResult(byte[] pcm, int charCount, List<Word> words) 
 
     /** 音频时长（毫秒），按 16 位单声道采样率换算。 */
     public long durationMs() {
-        return pcm == null ? 0 : (long) pcm.length * 1000 / (SpeechService.REALTIME_TTS_SAMPLE_RATE * 2L);
+        return pcm == null
+                ? 0
+                : (long) pcm.length * 1000 / (SpeechService.REALTIME_TTS_SAMPLE_RATE * 2L);
     }
 
     @Override

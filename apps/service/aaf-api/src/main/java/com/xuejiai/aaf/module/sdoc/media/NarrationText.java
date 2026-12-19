@@ -50,7 +50,8 @@ final class NarrationText {
         var sentences = splitSentences(transcript);
         for (var i = 0; i < sentences.size(); i++) {
             var text = sentences.get(i);
-            var duration = Math.max(MIN_CUE_MS, Math.round(text.length() * 1000.0 / CHARS_PER_SECOND));
+            var duration =
+                    Math.max(MIN_CUE_MS, Math.round(text.length() * 1000.0 / CHARS_PER_SECOND));
             var cue = new LinkedHashMap<String, Object>();
             cue.put("id", idPrefix + "-c" + (i + 1));
             cue.put("text", text);

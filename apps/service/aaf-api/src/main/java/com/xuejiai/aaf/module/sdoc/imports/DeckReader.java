@@ -1,8 +1,6 @@
 package com.xuejiai.aaf.module.sdoc.imports;
 
-/**
- * 导入读取器：一种格式一个实现，Spring Bean 自动登记；只读平台文件、输出 {@link Deck}，不保存（AAF-143 design.md「处理器扩展点」）。
- */
+/** 导入读取器：一种格式一个实现，Spring Bean 自动登记；只读平台文件、输出 {@link Deck}，不保存（AAF-143 design.md「处理器扩展点」）。 */
 public interface DeckReader {
 
     /** 格式：pdf / image / markdown。 */

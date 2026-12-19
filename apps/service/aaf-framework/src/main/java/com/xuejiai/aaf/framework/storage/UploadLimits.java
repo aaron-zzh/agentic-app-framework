@@ -14,6 +14,7 @@ public record UploadLimits(Set<String> allowedContentTypes, long maxSizeBytes) {
                         "image/webp",
                         "video/mp4",
                         "audio/mpeg",
+                        "audio/wav",
                         "application/pdf",
                         "application/msword",
                         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",

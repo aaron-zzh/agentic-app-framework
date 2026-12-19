@@ -80,7 +80,8 @@ public class PdfDeckReader implements DeckReader {
         if (bytes.length > MAX_BYTES) {
             throw fail(file, "文件超过 50 MB");
         }
-        if (bytes.length < 5 || !"%PDF-".equals(new String(bytes, 0, 5, StandardCharsets.ISO_8859_1))) {
+        if (bytes.length < 5
+                || !"%PDF-".equals(new String(bytes, 0, 5, StandardCharsets.ISO_8859_1))) {
             throw fail(file, "文件内容不是 PDF");
         }
         try (var document = open(file, bytes)) {
@@ -110,7 +111,8 @@ public class PdfDeckReader implements DeckReader {
                                 texts.stream().map(text -> new Deck.Text(text, null)).toList(),
                                 new Deck.PdfPageBackground(n),
                                 null));
-                progress.report(n, pageCount, "读取 %s 第 %d/%d 页".formatted(file.name(), n, pageCount));
+                progress.report(
+                        n, pageCount, "读取 %s 第 %d/%d 页".formatted(file.name(), n, pageCount));
             }
             var title = EXTENSION.matcher(file.name() == null ? "" : file.name()).replaceAll("");
             return new Deck(
@@ -172,7 +174,8 @@ public class PdfDeckReader implements DeckReader {
                     var title = item.getTitle() == null ? "" : item.getTitle().trim();
                     chapters.add(
                             new Deck.Chapter(
-                                    title.isEmpty() ? "第 %d 页".formatted(index + 1) : title, index + 1));
+                                    title.isEmpty() ? "第 %d 页".formatted(index + 1) : title,
+                                    index + 1));
                 } catch (IOException | RuntimeException e) {
                     // 指向外部链接或已失效的书签不转章节
                 }
@@ -213,9 +216,7 @@ public class PdfDeckReader implements DeckReader {
                 && !CJK.matcher(first).find();
     }
 
-    /**
-     * 按位置合并文字段落：PDFTextStripper 按内容流顺序逐词回调，同一段（垂直间距不超过行高 1.6 倍）的词接在一起。
-     */
+    /** 按位置合并文字段落：PDFTextStripper 按内容流顺序逐词回调，同一段（垂直间距不超过行高 1.6 倍）的词接在一起。 */
     private static final class ParagraphStripper extends PDFTextStripper {
         private final List<String> paragraphs = new ArrayList<>();
         private StringBuilder current;

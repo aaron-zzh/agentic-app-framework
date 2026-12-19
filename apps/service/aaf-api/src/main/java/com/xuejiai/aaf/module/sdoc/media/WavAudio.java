@@ -74,7 +74,8 @@ final class WavAudio {
                                 && buffer.getShort(body + 14) == BITS;
             } else if ("data".equals(id)) {
                 if (!formatOk) {
-                    throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "句子音频须为 16 kHz 单声道 16 位 WAV");
+                    throw new BusinessException(
+                            GlobalErrorCode.BAD_REQUEST, "句子音频须为 16 kHz 单声道 16 位 WAV");
                 }
                 var pcm = new byte[size];
                 System.arraycopy(wav, body, pcm, 0, size);

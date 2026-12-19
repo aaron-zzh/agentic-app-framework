@@ -59,10 +59,12 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
 
 const PDFJS_ASSETS = "https://cdn.jsdelivr.net/npm/pdfjs-dist"
 // 中文等 CID 字体要靠 cMap；public/ 中没有这些文件，按 pdfjs 版本取 CDN
+// disableFontFace：内嵌字体不交给浏览器 FontFace（Firefox 字体校验会拒绝部分子集字体，报 font load failed），由 pdf.js 按字形路径绘制
 const PDF_OPTIONS = {
   cMapUrl: `${PDFJS_ASSETS}@${pdfjs.version}/cmaps/`,
   cMapPacked: true,
-  standardFontDataUrl: `${PDFJS_ASSETS}@${pdfjs.version}/standard_fonts/`
+  standardFontDataUrl: `${PDFJS_ASSETS}@${pdfjs.version}/standard_fonts/`,
+  disableFontFace: true
 }
 const AUDIO_DRIFT_MS = 150
 
@@ -218,6 +220,7 @@ const PageRail = memo(function PageRail({
   timeline,
   index,
   pdfUrl,
+  pdfPending,
   onSelect
 }: {
   view: PagedView
@@ -225,6 +228,8 @@ const PageRail = memo(function PageRail({
   timeline: PagedTimeline
   index: number
   pdfUrl: string | null
+  /** PDF 地址尚在加载：先不画缩略图 */
+  pdfPending: boolean
   onSelect: (index: number) => void
 }) {
   const items: CarouselCard[] = view.pages.map((page, i) => ({
@@ -247,7 +252,7 @@ const PageRail = memo(function PageRail({
   // 缩略图中的 PDF 页须在 <Document> 之内；与舞台各自加载同一文件
   return (
     <div className="shrink-0 border-t bg-background">
-      {pdfUrl ? (
+      {pdfPending ? null : pdfUrl ? (
         <Document file={pdfUrl} options={PDF_OPTIONS} loading={null}>
           {rail}
         </Document>
@@ -445,6 +450,8 @@ export function PagedPlayer({
 
   const pdf = unitData(content, pdfUnitOf(view), pdfDataSchema)
   const pdfUrl = useAssetUrl(pdf?.asset)
+  // 平台文件 PDF 经鉴权异步取地址；取到前不渲染含 pdf-page 的舞台与缩略图（<Page> 必须在 <Document> 内）
+  const pdfPending = Boolean(pdf?.asset) && !pdfUrl
   const { index, page: compiled, local, cue } = locatePaged(timeline, clock.t)
   const sourcePage = view.pages[index]
   const sourcePrev = view.pages[index - 1]
@@ -585,6 +592,7 @@ export function PagedPlayer({
         className="group/stage relative min-h-0 flex-1 overflow-hidden bg-muted/40 outline-none"
       >
         {scale > 0 &&
+          !pdfPending &&
           (pdfUrl ? (
             <Document file={pdfUrl} options={PDF_OPTIONS} loading={null}>
               {scene}
@@ -613,6 +621,7 @@ export function PagedPlayer({
           timeline={timeline}
           index={index}
           pdfUrl={pdfUrl}
+          pdfPending={pdfPending}
           onSelect={selectPage}
         />
       )}

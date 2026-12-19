@@ -16,9 +16,10 @@ import com.xuejiai.aaf.framework.intelligent.assistant.model.SkillActivationMode
 /**
  * 解析内置技能的 Markdown 源文件。
  *
- * <p>文件名必须等于技能 code；frontmatter 每行一个 {@code key: value}，{@code category}、{@code tool}
- * 可重复，其余字段只能出现一次； 正文即技能执行内容。{@code tool} 格式为 {@code 工具名 | 排序}（可选第三段用途备注），{@code systemBinding} 格式为
- * {@code 激活方式 | 排序}。
+ * <p>文件名必须等于技能 code；frontmatter 每行一个 {@code key: value}，{@code category}、{@code tool}、{@code model}
+ * 可重复，其余字段只能出现一次； 正文即技能执行内容。{@code tool} 格式为 {@code 工具名 | 排序}（可选第三段用途备注），{@code model} 格式为 {@code
+ * 能力 | 是否必需(true/false) | 理由}，{@code systemBinding} 格式为 {@code 激活方式 | 排序}。 {@code version}
+ * 为正整数，内容变更时递增。
  */
 @Component
 public class SkillMarkdownSourceParser {
@@ -34,7 +35,7 @@ public class SkillMarkdownSourceParser {
                     "changeSummary",
                     "instancePrompt",
                     "systemBinding");
-    private static final Set<String> REPEATED_KEYS = Set.of("category", "tool");
+    private static final Set<String> REPEATED_KEYS = Set.of("category", "tool", "model");
     private static final Set<String> REQUIRED_KEYS =
             Set.of(
                     "code",
@@ -93,8 +94,8 @@ public class SkillMarkdownSourceParser {
                 throw new IllegalStateException("Skill 文件名必须等于 code: " + resource);
             }
             var version = Integer.parseInt(single.get("version"));
-            if (version != 1) {
-                throw new IllegalStateException("Skill 源文件当前只支持 version: 1: " + resource);
+            if (version < 1) {
+                throw new IllegalStateException("Skill version 必须为正整数: " + resource);
             }
             var visibility = single.get("visibility");
             if (!VISIBILITIES.contains(visibility)) {
@@ -124,6 +125,7 @@ public class SkillMarkdownSourceParser {
                     List.copyOf(repeated.getOrDefault("category", List.of())),
                     parseBinding(single.get("systemBinding"), resource),
                     parseTools(repeated.getOrDefault("tool", List.of()), resource),
+                    parseModels(repeated.getOrDefault("model", List.of()), resource),
                     content,
                     sha256(content),
                     resource.getDescription());
@@ -163,6 +165,25 @@ public class SkillMarkdownSourceParser {
         return List.copyOf(tools);
     }
 
+    /** {@code model} 格式为 {@code 能力 | 是否必需 | 理由}；能力用规范小写值（如 {@code vision}）。 */
+    private static List<ModelRequirement> parseModels(List<String> values, Resource resource) {
+        var models = new ArrayList<ModelRequirement>();
+        var capabilities = new java.util.HashSet<String>();
+        for (var value : values) {
+            var parts = split(value, 3, "model", resource);
+            requireLength(parts[0], 32, "model capability", resource);
+            requireLength(parts[2], 512, "model rationale", resource);
+            if (!"true".equals(parts[1]) && !"false".equals(parts[1])) {
+                throw new IllegalStateException("Skill model 是否必需仅允许 true、false: " + resource);
+            }
+            if (!capabilities.add(parts[0])) {
+                throw new IllegalStateException("Skill model 重复: " + parts[0] + " @ " + resource);
+            }
+            models.add(new ModelRequirement(parts[0], Boolean.parseBoolean(parts[1]), parts[2]));
+        }
+        return List.copyOf(models);
+    }
+
     private static String[] split(String value, int count, String key, Resource resource) {
         var parts = value.split("\\|", count);
         if (parts.length != count) {
@@ -197,6 +218,9 @@ public class SkillMarkdownSourceParser {
     /** 工具要求：工具名、排序与可选用途备注；初始版本一律为必需（required）。 */
     public record ToolRequirement(String toolName, int sortOrder, String usagePurpose) {}
 
+    /** 模型能力要求：能力、是否必需与理由。 */
+    public record ModelRequirement(String capability, boolean required, String rationale) {}
+
     /** 系统级默认绑定：激活方式与排序。 */
     public record SystemBinding(String activationMode, int sortOrder) {}
 
@@ -212,6 +236,7 @@ public class SkillMarkdownSourceParser {
             List<String> categories,
             SystemBinding systemBinding,
             List<ToolRequirement> tools,
+            List<ModelRequirement> models,
             String content,
             String contentHash,
             String source) {}

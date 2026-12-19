@@ -91,8 +91,7 @@ public class MarkdownDeckReader implements DeckReader {
         var fallback = EXTENSION.matcher(file.name() == null ? "" : file.name()).replaceAll("");
         var deck = parseMarkdown(text, fallback.isEmpty() ? "未命名演示" : fallback);
         if (deck.pages().isEmpty() && (deck.cover() == null || deck.cover().subtitle().isEmpty())) {
-            throw new BusinessException(
-                    GlobalErrorCode.BAD_REQUEST, file.name() + " 里没有可生成页面的内容");
+            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, file.name() + " 里没有可生成页面的内容");
         }
         progress.report(1, 1, "读取 " + file.name());
         return deck;
@@ -245,8 +244,7 @@ public class MarkdownDeckReader implements DeckReader {
             if (skippedImages > 0) {
                 warnings.add("跳过了 %d 张相对路径的图片（只支持网络图片地址）".formatted(skippedImages));
             }
-            var kept =
-                    nonEmpty.stream().limit(Deck.MAX_PAGES).map(PageBuilder::build).toList();
+            var kept = nonEmpty.stream().limit(Deck.MAX_PAGES).map(PageBuilder::build).toList();
             var cover =
                     coverTitle == null
                             ? new Deck.Cover(fallbackTitle, "")

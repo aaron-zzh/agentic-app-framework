@@ -264,7 +264,8 @@ public class SdocDocWriteService {
      * @param content 内容层
      * @param layouts 视图层；没有时为空
      */
-    public record ImportDraft(Map<String, Object> meta, Object content, Map<String, Object> layouts) {}
+    public record ImportDraft(
+            Map<String, Object> meta, Object content, Map<String, Object> layouts) {}
 
     /**
      * 导入写入结果。
@@ -294,13 +295,17 @@ public class SdocDocWriteService {
             return versionNoOf(docId, idempotencyKey)
                     .map(versionNo -> new ImportWritten(docId, uid, versionNo))
                     .orElseThrow(
-                            () -> new BusinessException(GlobalErrorCode.BAD_REQUEST, "文档 uid 已存在：" + uid));
+                            () ->
+                                    new BusinessException(
+                                            GlobalErrorCode.BAD_REQUEST, "文档 uid 已存在：" + uid));
         }
         var type =
                 sdocDocService
                         .typeByName(typeName)
                         .orElseThrow(
-                                () -> new BusinessException(GlobalErrorCode.BAD_REQUEST, "类型不存在：" + typeName));
+                                () ->
+                                        new BusinessException(
+                                                GlobalErrorCode.BAD_REQUEST, "类型不存在：" + typeName));
         var kind = type.baseKind();
         if (kind == null || !USER_KINDS.contains(kind)) {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "不能新建该种类的文档：" + kind);
@@ -309,7 +314,9 @@ public class SdocDocWriteService {
         var typeId =
                 docStore.findTypeDocId(typeName)
                         .orElseThrow(
-                                () -> new BusinessException(GlobalErrorCode.BAD_REQUEST, "类型不存在：" + typeName));
+                                () ->
+                                        new BusinessException(
+                                                GlobalErrorCode.BAD_REQUEST, "类型不存在：" + typeName));
         var layouts = layoutsOf(draft.layouts());
         validate(Optional.of(type), draft.content(), layouts);
         var result =
@@ -338,7 +345,8 @@ public class SdocDocWriteService {
     }
 
     /**
-     * 导入追加到已有文档（AAF-143）：锁文档头后读保存时的最新快照，交给 merge 合并，再写新版本（来源 IMPORT）。追加只增不改，总以最新版本为基线，不覆盖用户在导入期间的修改。
+     * 导入追加到已有文档（AAF-143）：锁文档头后读保存时的最新快照，交给 merge 合并，再写新版本（来源
+     * IMPORT）。追加只增不改，总以最新版本为基线，不覆盖用户在导入期间的修改。
      *
      * <p>权限与保存相同：只允许所有者追加未进垃圾箱的非内置文档。幂等：已有带同一幂等键的版本时直接返回该版本，不再合并。
      *
@@ -389,7 +397,12 @@ public class SdocDocWriteService {
         var snapshot = new LinkedHashMap<String, Object>();
         docStore.findSnapshotJson(lock.id())
                 .map(json -> JsonUtils.parseObject(json, Map.class))
-                .ifPresent(map -> ((Map<?, ?>) map).forEach((key, value) -> snapshot.put(String.valueOf(key), value)));
+                .ifPresent(
+                        map ->
+                                ((Map<?, ?>) map)
+                                        .forEach(
+                                                (key, value) ->
+                                                        snapshot.put(String.valueOf(key), value)));
         var draft = merge.apply(snapshot);
         var meta = metaOf(draft.meta());
         if (!(meta.get("title") instanceof String title) || title.isBlank()) {

@@ -68,11 +68,18 @@ public class FileUploadService implements FileStoragePort {
 
     @Override
     public StoredFile uploadFromUrl(String url, String path, String contentType, Long uploaderId) {
+        return uploadFromUrl(url, path, contentType, uploaderId, storageProperties.uploadLimits());
+    }
+
+    @Override
+    public StoredFile uploadFromUrl(
+            String url, String path, String contentType, Long uploaderId, UploadLimits limits) {
+        var policy = new UploadPolicy(limits);
         var target = currentUploadTarget();
         var connection = open(url);
         try (var input = connection.getInputStream()) {
-            var bytes = uploadPolicy().readWithLimit(input);
-            uploadPolicy().validate(path, contentType, bytes.length);
+            var bytes = policy.readWithLimit(input);
+            policy.validate(path, contentType, bytes.length);
             var physical = uploadBytes(target.client(), bytes, path, contentType);
             return registerOrCompensate(physical, uploaderId, target);
         } catch (IOException failure) {
@@ -86,7 +93,14 @@ public class FileUploadService implements FileStoragePort {
     @Override
     public StoredFile uploadFromBytes(
             byte[] bytes, String path, String contentType, Long uploaderId) {
-        uploadPolicy().validate(path, contentType, bytes == null ? 0 : bytes.length);
+        return uploadFromBytes(
+                bytes, path, contentType, uploaderId, storageProperties.uploadLimits());
+    }
+
+    @Override
+    public StoredFile uploadFromBytes(
+            byte[] bytes, String path, String contentType, Long uploaderId, UploadLimits limits) {
+        new UploadPolicy(limits).validate(path, contentType, bytes == null ? 0 : bytes.length);
         var target = currentUploadTarget();
         var physical = uploadBytes(target.client(), bytes, path, contentType);
         return registerOrCompensate(physical, uploaderId, target);
@@ -269,10 +283,6 @@ public class FileUploadService implements FileStoragePort {
             return "image/jpeg";
         }
         return "application/octet-stream";
-    }
-
-    private UploadPolicy uploadPolicy() {
-        return new UploadPolicy(storageProperties.uploadLimits());
     }
 
     private String sha256(byte[] bytes) {

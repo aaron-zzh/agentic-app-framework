@@ -42,7 +42,10 @@ public class SpeechServiceDecorator extends AbstractAiServiceDecorator<SpeechSer
             AiModel model, String text, String voice, double rate) {
         // 配音任务逐句调用：每句预检余额并结算
         return creditCall(
-                model, true, text, () -> delegate.synthesizeWithTimestamps(model, text, voice, rate));
+                model,
+                true,
+                text,
+                () -> delegate.synthesizeWithTimestamps(model, text, voice, rate));
     }
 
     @Override

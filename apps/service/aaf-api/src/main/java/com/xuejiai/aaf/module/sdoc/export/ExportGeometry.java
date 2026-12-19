@@ -32,7 +32,9 @@ final class ExportGeometry {
      * @throws BusinessException 不是 1080p / 720p
      */
     static int shortSideOf(String resolution) {
-        if (resolution == null || resolution.isBlank() || RESOLUTION_1080P.equals(resolution.trim())) {
+        if (resolution == null
+                || resolution.isBlank()
+                || RESOLUTION_1080P.equals(resolution.trim())) {
             return 1080;
         }
         if (RESOLUTION_720P.equals(resolution.trim())) {

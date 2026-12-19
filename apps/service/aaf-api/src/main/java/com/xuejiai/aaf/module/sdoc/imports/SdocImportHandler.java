@@ -6,8 +6,8 @@ import java.util.Set;
 /**
  * 导入处理器：一个目标类型下处理一组格式；Spring Bean 自动登记（AAF-143 design.md「处理器扩展点」）。
  *
- * <p>处理器只管组装：文件已由读取器读成 {@link Deck}，经 {@link SdocImportContext#entries()} 按合并顺序给出。须幂等：同样的输入得到同样的结构（单元
- * id 除外）。
+ * <p>处理器只管组装：文件已由读取器读成 {@link Deck}，经 {@link SdocImportContext#entries()}
+ * 按合并顺序给出。须幂等：同样的输入得到同样的结构（单元 id 除外）。
  */
 public interface SdocImportHandler {
 

@@ -19,7 +19,8 @@ import com.xuejiai.aaf.module.sdoc.imports.PresentationLayouts.Design;
  * 演示（{@code t-presentation}）的导入处理器：读取结果套演示模板版式组装为演示。
  *
  * <ul>
- *   <li>单元树：根 section → 每个文件的部分（pdf 单元、封面 section、页 section 与章节 section）；多个文件时每个文件包一层以文件标题命名的 section；
+ *   <li>单元树：根 section → 每个文件的部分（pdf 单元、封面 section、页 section 与章节 section）；多个文件时每个文件包一层以文件标题命名的
+ *       section；
  *   <li>页 section 下为该页的标题、正文、图片与空讲稿 narration；
  *   <li>分页视图：每页按背景套版式——PDF 原页、整页图片、标题加正文，有封面时为封面页；视图级轨道放数字人；
  *   <li>设计尺寸：有封面或标题页时固定为标准比例，只有 PDF 页或图片页时按第一个文件的首页尺寸与舞台比例取；追加时沿用目标文档的设计尺寸；
@@ -70,7 +71,8 @@ public class PresentationImportHandler implements SdocImportHandler {
                         "design", design.toMap(),
                         "pages", pages,
                         "tracks", List.of(PresentationLayouts.avatarTrack(design))));
-        return new SdocImportOutput(meta, contentOf(root, units, List.of()), layouts, context.warnings());
+        return new SdocImportOutput(
+                meta, contentOf(root, units, List.of()), layouts, context.warnings());
     }
 
     @Override
@@ -89,7 +91,8 @@ public class PresentationImportHandler implements SdocImportHandler {
             existingPages.addAll(list);
         }
         checkPageCount(existingPages.size(), context);
-        var design = paged.containsKey("design") ? Design.of(paged.get("design")) : designOf(context);
+        var design =
+                paged.containsKey("design") ? Design.of(paged.get("design")) : designOf(context);
 
         var units = new ArrayList<Map<String, Object>>();
         var newChildren = new ArrayList<String>();
@@ -106,7 +109,12 @@ public class PresentationImportHandler implements SdocImportHandler {
             root = newId();
             allUnits.put(
                     root,
-                    unit(root, "section", obj("title", String.valueOf(target.getOrDefault("title", "演示"))), new ArrayList<>(), null));
+                    unit(
+                            root,
+                            "section",
+                            obj("title", String.valueOf(target.getOrDefault("title", "演示"))),
+                            new ArrayList<>(),
+                            null));
         }
         var rootUnit = new LinkedHashMap<String, Object>();
         if (allUnits.get(root) instanceof Map<?, ?> existing) {
@@ -167,7 +175,8 @@ public class PresentationImportHandler implements SdocImportHandler {
                 units.add(unit(section, "section", obj("title", deck.title()), children, null));
                 rootChildren.add(section);
             }
-            context.progress(i + 1, entries.size(), "组装 第 %d/%d 个文件".formatted(i + 1, entries.size()));
+            context.progress(
+                    i + 1, entries.size(), "组装 第 %d/%d 个文件".formatted(i + 1, entries.size()));
         }
     }
 
@@ -190,7 +199,13 @@ public class PresentationImportHandler implements SdocImportHandler {
                                     "pageCount", deck.pdf().pageCount(),
                                     "pageSizes",
                                             deck.pdf().pageSizes().stream()
-                                                    .map(size -> obj("width", size.width(), "height", size.height()))
+                                                    .map(
+                                                            size ->
+                                                                    obj(
+                                                                            "width",
+                                                                            size.width(),
+                                                                            "height",
+                                                                            size.height()))
                                                     .toList()),
                             null,
                             "pdf"));
@@ -213,7 +228,9 @@ public class PresentationImportHandler implements SdocImportHandler {
                     unit(
                             subtitle,
                             "text",
-                            obj("paragraphs", List.of(obj("text", nullToEmpty(deck.cover().subtitle())))),
+                            obj(
+                                    "paragraphs",
+                                    List.of(obj("text", nullToEmpty(deck.cover().subtitle())))),
                             null,
                             "cover.subtitle"));
             rootChildren.add(section);
@@ -231,7 +248,13 @@ public class PresentationImportHandler implements SdocImportHandler {
             String imageUnit = null;
             if (page.title() != null && !page.title().isEmpty()) {
                 titleUnit = newId();
-                units.add(unit(titleUnit, "heading", obj("text", page.title(), "level", 2), null, null));
+                units.add(
+                        unit(
+                                titleUnit,
+                                "heading",
+                                obj("text", page.title(), "level", 2),
+                                null,
+                                null));
                 children.add(titleUnit);
             }
             if (!page.texts().isEmpty()) {
@@ -243,7 +266,13 @@ public class PresentationImportHandler implements SdocImportHandler {
                                 obj(
                                         "paragraphs",
                                         page.texts().stream()
-                                                .map(text -> obj("text", text.text(), "level", text.level()))
+                                                .map(
+                                                        text ->
+                                                                obj(
+                                                                        "text",
+                                                                        text.text(),
+                                                                        "level",
+                                                                        text.level()))
                                                 .toList()),
                                 null,
                                 null));
@@ -270,7 +299,10 @@ public class PresentationImportHandler implements SdocImportHandler {
                 children.add(imageUnit);
             }
             children.add(voice);
-            var sectionTitle = page.title() != null && !page.title().isEmpty() ? page.title() : "第 %d 页".formatted(i + 1);
+            var sectionTitle =
+                    page.title() != null && !page.title().isEmpty()
+                            ? page.title()
+                            : "第 %d 页".formatted(i + 1);
             units.add(unit(section, "section", obj("title", sectionTitle), children, null));
             units.add(
                     unit(
@@ -288,7 +320,8 @@ public class PresentationImportHandler implements SdocImportHandler {
                                 pageId, pdfUnit, voice, section, pdfPage.page(), design));
             } else if (page.background() instanceof Deck.ImageBackground && imageUnit != null) {
                 pages.add(
-                        PresentationLayouts.imagePageWithCaption(pageId, imageUnit, voice, section, design));
+                        PresentationLayouts.imagePageWithCaption(
+                                pageId, imageUnit, voice, section, design));
             } else {
                 // 标题页：没有标题时补一个「第 N 页」标题
                 var heading = titleUnit;
@@ -310,11 +343,15 @@ public class PresentationImportHandler implements SdocImportHandler {
 
         // 章节（PDF 书签）：每章包含从它的页到下一章之前的页；第一章之前的页直接挂在上层
         var chapters = deck.chapters();
-        var firstChapterPage = chapters.isEmpty() ? pageSections.size() + 1 : chapters.getFirst().page();
-        rootChildren.addAll(pageSections.subList(0, clamp(firstChapterPage - 1, pageSections.size())));
+        var firstChapterPage =
+                chapters.isEmpty() ? pageSections.size() + 1 : chapters.getFirst().page();
+        rootChildren.addAll(
+                pageSections.subList(0, clamp(firstChapterPage - 1, pageSections.size())));
         for (var i = 0; i < chapters.size(); i++) {
             var chapter = chapters.get(i);
-            var end = (i + 1 < chapters.size() ? chapters.get(i + 1).page() : pageSections.size() + 1) - 1;
+            var end =
+                    (i + 1 < chapters.size() ? chapters.get(i + 1).page() : pageSections.size() + 1)
+                            - 1;
             var from = clamp(chapter.page() - 1, pageSections.size());
             var to = Math.max(from, clamp(end, pageSections.size()));
             var id = newId();
@@ -339,8 +376,13 @@ public class PresentationImportHandler implements SdocImportHandler {
                         .anyMatch(
                                 deck ->
                                         deck.cover() != null
-                                                || deck.pages().stream().anyMatch(page -> page.background() == null));
-        var firstSize = context.entries().isEmpty() ? null : context.entries().getFirst().deck().firstSize();
+                                                || deck.pages().stream()
+                                                        .anyMatch(
+                                                                page -> page.background() == null));
+        var firstSize =
+                context.entries().isEmpty()
+                        ? null
+                        : context.entries().getFirst().deck().firstSize();
         return textual || firstSize == null
                 ? PresentationLayouts.DESIGN_16_9
                 : PresentationLayouts.designFor(firstSize, context.ratio());
@@ -378,12 +420,23 @@ public class PresentationImportHandler implements SdocImportHandler {
     }
 
     private static Map<String, Object> unit(
-            String id, String semantic, Map<String, Object> data, List<String> children, String slot) {
-        return obj("id", id, "semantic", semantic, "slot", slot, "data", data, "children", children);
+            String id,
+            String semantic,
+            Map<String, Object> data,
+            List<String> children,
+            String slot) {
+        return obj(
+                "id", id, "semantic", semantic, "slot", slot, "data", data, "children", children);
     }
 
     private static Map<String, Object> fileAsset(Long fileId, String mediaType) {
-        return obj("source", "sys.file", "id", String.valueOf(fileId), "hint", obj("mediaType", mediaType));
+        return obj(
+                "source",
+                "sys.file",
+                "id",
+                String.valueOf(fileId),
+                "hint",
+                obj("mediaType", mediaType));
     }
 
     /** 导入图片的素材引用：平台文件，带像素尺寸。 */
@@ -391,7 +444,14 @@ public class PresentationImportHandler implements SdocImportHandler {
         return obj(
                 "source", "sys.file",
                 "id", String.valueOf(image.fileId()),
-                "hint", obj("mediaType", "image", "width", image.width(), "height", image.height()));
+                "hint",
+                        obj(
+                                "mediaType",
+                                "image",
+                                "width",
+                                image.width(),
+                                "height",
+                                image.height()));
     }
 
     private static int clamp(int value, int max) {

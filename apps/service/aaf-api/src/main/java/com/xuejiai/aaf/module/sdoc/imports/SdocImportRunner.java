@@ -28,8 +28,8 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 导入任务执行器（{@link SdocJobKind#IMPORT}）：读文件 → 读取器 → 处理器 → 保存版本（AAF-143 design.md「保存与并发」）。
  *
- * <p>输入见 {@link SdocImportService}：{@code {mode, typeName, target, title, position, ratio, files[{fileId, name,
- * format}]}}。结果：{@code {mode, handlerKey, docUid, versionNo}}。
+ * <p>输入见 {@link SdocImportService}：{@code {mode, typeName, target, title, position, ratio,
+ * files[{fileId, name, format}]}}。结果：{@code {mode, handlerKey, docUid, versionNo}}。
  *
  * <p>幂等：结果里已有 versionNo 时说明版本已写过，直接返回；新建的文档 uid 首次生成后先记入结果，重试沿用同一 uid；版本幂等键为任务 uid，保存时已有该键的版本即不再写。
  */
@@ -76,14 +76,24 @@ public class SdocImportRunner implements SdocJobRunner {
             var doc =
                     docService
                             .find(targetRef)
-                            .orElseThrow(() -> new BusinessException(GlobalErrorCode.NOT_FOUND, "追加的目标文档不存在或无权修改"));
-            type = doc.typeUid() == null ? null : docService.typeByUid(UUID.fromString(doc.typeUid())).orElse(null);
+                            .orElseThrow(
+                                    () ->
+                                            new BusinessException(
+                                                    GlobalErrorCode.NOT_FOUND, "追加的目标文档不存在或无权修改"));
+            type =
+                    doc.typeUid() == null
+                            ? null
+                            : docService.typeByUid(UUID.fromString(doc.typeUid())).orElse(null);
         } else {
             type = docService.typeByName(stringOf(input.get("typeName"))).orElse(null);
         }
         var handler =
                 handlers.find(type, formats)
-                        .orElseThrow(() -> new BusinessException(GlobalErrorCode.BAD_REQUEST, "该类型不支持导入这些格式：" + formats));
+                        .orElseThrow(
+                                () ->
+                                        new BusinessException(
+                                                GlobalErrorCode.BAD_REQUEST,
+                                                "该类型不支持导入这些格式：" + formats));
 
         // 读取
         var total = files.size() * (READ_UNITS + 20);
@@ -91,15 +101,29 @@ public class SdocImportRunner implements SdocJobRunner {
         for (var i = 0; i < files.size(); i++) {
             var spec = files.get(i);
             var stored = fileStorage.get(spec.fileId());
-            var file = new ImportFile(stored.fileId(), spec.name(), stored.mimeType(), stored.size(), stored.key());
+            var file =
+                    new ImportFile(
+                            stored.fileId(),
+                            spec.name(),
+                            stored.mimeType(),
+                            stored.size(),
+                            stored.key());
             var reader =
                     readers.forFormat(spec.format())
-                            .orElseThrow(() -> new BusinessException(GlobalErrorCode.BAD_REQUEST, "不支持的格式：" + spec.format()));
+                            .orElseThrow(
+                                    () ->
+                                            new BusinessException(
+                                                    GlobalErrorCode.BAD_REQUEST,
+                                                    "不支持的格式：" + spec.format()));
             var base = i * READ_UNITS;
             DeckReader.Progress progress =
                     (done, count, step) ->
-                            context.progress(base + (count <= 0 ? 0 : done * READ_UNITS / count), total, step);
-            entries.add(new SdocImportContext.Entry(file, spec.format(), reader.read(file, progress)));
+                            context.progress(
+                                    base + (count <= 0 ? 0 : done * READ_UNITS / count),
+                                    total,
+                                    step);
+            entries.add(
+                    new SdocImportContext.Entry(file, spec.format(), reader.read(file, progress)));
         }
 
         // 组装与保存
@@ -113,7 +137,13 @@ public class SdocImportRunner implements SdocJobRunner {
                         stringOf(input.get("ratio")),
                         entries,
                         (done, count, step) ->
-                                context.progress(assembleBase + (count <= 0 ? 0 : done * files.size() * 10 / count), total, step),
+                                context.progress(
+                                        assembleBase
+                                                + (count <= 0
+                                                        ? 0
+                                                        : done * files.size() * 10 / count),
+                                        total,
+                                        step),
                         context::checkCancelled);
         var idempotencyKey = job.uid().toString();
         var result = new LinkedHashMap<String, Object>(previous);
@@ -131,9 +161,12 @@ public class SdocImportRunner implements SdocJobRunner {
                             snapshot -> {
                                 var output = handler.append(importContext, snapshot);
                                 reportHolder.add(output.report());
-                                return new ImportDraft(output.meta(), output.content(), output.layouts());
+                                return new ImportDraft(
+                                        output.meta(), output.content(), output.layouts());
                             });
-            report.put("warnings", reportHolder.isEmpty() ? importContext.warnings() : reportHolder.getFirst());
+            report.put(
+                    "warnings",
+                    reportHolder.isEmpty() ? importContext.warnings() : reportHolder.getFirst());
         } else {
             var docUid = previous.get("docUid") instanceof String uid ? UUID.fromString(uid) : null;
             if (docUid == null) {
@@ -155,7 +188,12 @@ public class SdocImportRunner implements SdocJobRunner {
         result.put("docUid", written.uid().toString());
         result.put("versionNo", written.versionNo());
         context.saveResult(written.docId(), result);
-        log.info("导入完成 job={} doc={} 版本={} 处理器={}", job.uid(), written.uid(), written.versionNo(), handler.key());
+        log.info(
+                "导入完成 job={} doc={} 版本={} 处理器={}",
+                job.uid(),
+                written.uid(),
+                written.versionNo(),
+                handler.key());
         return new SdocJobOutcome(written.docId(), result, report);
     }
 
@@ -183,7 +221,11 @@ public class SdocImportRunner implements SdocJobRunner {
         if (input.get("files") instanceof List<?> list) {
             for (var item : list) {
                 if (item instanceof Map<?, ?> map && map.get("fileId") instanceof Number id) {
-                    files.add(new FileSpec(id.longValue(), stringOf(map.get("name")), stringOf(map.get("format"))));
+                    files.add(
+                            new FileSpec(
+                                    id.longValue(),
+                                    stringOf(map.get("name")),
+                                    stringOf(map.get("format"))));
                 }
             }
         }

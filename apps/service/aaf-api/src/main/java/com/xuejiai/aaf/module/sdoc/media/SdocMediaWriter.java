@@ -24,7 +24,8 @@ import lombok.RequiredArgsConstructor;
  * 讲稿、配音、数字人执行器共用的写入（#14401）：锁文档头 → 读保存时的最新快照 → 按配音单元 id 回调修改其 data → 经 {@link
  * SdocDocWriteService#mergeFromJob} 校验并写新版本（来源 AI）。
  *
- * <p>执行器先做完耗时的外部调用（不持锁），最后才调用本组件；回调拿到的是最新的 data，只覆盖本任务处理的字段，其余（包括用户在任务期间的修改）保留。按配音单元 id 而不是页序定位，任务期间页被调序仍改对单元；单元已删除的页跳过并记入报告。
+ * <p>执行器先做完耗时的外部调用（不持锁），最后才调用本组件；回调拿到的是最新的 data，只覆盖本任务处理的字段，其余（包括用户在任务期间的修改）保留。按配音单元 id
+ * 而不是页序定位，任务期间页被调序仍改对单元；单元已删除的页跳过并记入报告。
  *
  * <p>幂等：版本幂等键为 {@code media:{任务 uid}}；结果里已有 versionNo 时直接返回。
  */
@@ -58,11 +59,12 @@ class SdocMediaWriter {
             List<PresentationPages.Page> pages, Map<String, Object> input, List<String> warnings) {
         var wanted = new HashSet<Integer>();
         if (input.get("pages") instanceof List<?> list) {
-            list.forEach(item -> {
-                if (item instanceof Number number) {
-                    wanted.add(number.intValue());
-                }
-            });
+            list.forEach(
+                    item -> {
+                        if (item instanceof Number number) {
+                            wanted.add(number.intValue());
+                        }
+                    });
         }
         var selected = new ArrayList<PresentationPages.Page>();
         for (var page : pages) {
@@ -120,7 +122,9 @@ class SdocMediaWriter {
                         snapshot -> {
                             var content =
                                     PresentationPages.copy(
-                                            snapshot.get("content") instanceof Map<?, ?> map ? map : Map.of());
+                                            snapshot.get("content") instanceof Map<?, ?> map
+                                                    ? map
+                                                    : Map.of());
                             var units = PresentationPages.copy(PresentationPages.unitsOf(snapshot));
                             updates.forEach(
                                     (unitId, update) -> {

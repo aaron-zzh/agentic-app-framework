@@ -62,7 +62,8 @@ public class WanS2vClient {
      * @param durationSeconds 计费时长（秒）；未成功时为 0
      * @param message 失败原因
      */
-    public record TaskState(String status, String videoUrl, double durationSeconds, String message) {
+    public record TaskState(
+            String status, String videoUrl, double durationSeconds, String message) {
 
         boolean finished() {
             return !"PENDING".equals(status) && !"RUNNING".equals(status);
@@ -125,7 +126,10 @@ public class WanS2vClient {
         if (!Boolean.TRUE.equals(output.get("check_pass"))) {
             var reason = stringOf(output.get("message"));
             if (reason == null) {
-                reason = Boolean.FALSE.equals(output.get("humanoid")) ? "未检测到人物" : "不满足生成要求（须单人、正脸清晰）";
+                reason =
+                        Boolean.FALSE.equals(output.get("humanoid"))
+                                ? "未检测到人物"
+                                : "不满足生成要求（须单人、正脸清晰）";
             }
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "形象图未通过检测：" + reason);
         }

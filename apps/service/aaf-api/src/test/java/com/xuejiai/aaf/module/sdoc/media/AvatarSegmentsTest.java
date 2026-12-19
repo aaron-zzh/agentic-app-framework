@@ -32,7 +32,8 @@ class AvatarSegmentsTest {
         // 断言
         assertThat(segments)
                 .containsExactly(
-                        new AvatarSegments.Segment(0, 16_000), new AvatarSegments.Segment(16_000, 30_000));
+                        new AvatarSegments.Segment(0, 16_000),
+                        new AvatarSegments.Segment(16_000, 30_000));
         assertThat(segments).allMatch(segment -> segment.durationMs() <= MAX);
     }
 
@@ -43,7 +44,9 @@ class AvatarSegmentsTest {
                 .isInstanceOf(AvatarSegments.SentenceTooLongException.class)
                 .satisfies(
                         error ->
-                                assertThat(((AvatarSegments.SentenceTooLongException) error).sentenceIndex())
+                                assertThat(
+                                                ((AvatarSegments.SentenceTooLongException) error)
+                                                        .sentenceIndex())
                                         .isEqualTo(1));
     }
 

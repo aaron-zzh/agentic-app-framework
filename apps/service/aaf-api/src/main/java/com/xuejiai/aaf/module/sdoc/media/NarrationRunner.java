@@ -28,9 +28,10 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 配音执行器（{@link SdocJobKind#NARRATION}，AAF-144 #14403）。
  *
- * <p>每页：讲稿分句 → 句子 hash（文本 + 音色 + 语速 + 模型）与旧 {@code cues[].audio.hash} 相同则复用已存的句子 WAV，否则带字级时间合成并存为平台文件 →
- * 句间插静音（{@code pauseMs}，默认 {@value #DEFAULT_PAUSE_MS}）拼接整页 WAV 并上传 → 写 cues（startMs/endMs 累计，words
- * 按句起点偏移为相对整页）、audio、audioHash、voice、{@code timing = audio}；数字人依据的 audioHash 与新的不同则标过期。
+ * <p>每页：讲稿分句 → 句子 hash（文本 + 音色 + 语速 + 模型）与旧 {@code cues[].audio.hash} 相同则复用已存的句子
+ * WAV，否则带字级时间合成并存为平台文件 → 句间插静音（{@code pauseMs}，默认 {@value #DEFAULT_PAUSE_MS}）拼接整页 WAV 并上传 → 写
+ * cues（startMs/endMs 累计，words 按句起点偏移为相对整页）、audio、audioHash、voice、{@code timing = audio}；数字人依据的
+ * audioHash 与新的不同则标过期。
  *
  * <p>音色优先取任务输入，其次本页已有的 voice，最后为系统默认音色；语速同理，默认 1.0。整页音频哈希由各句 hash 与停顿得出，配音未变的页不重写。
  */
@@ -66,7 +67,8 @@ public class NarrationRunner implements SdocJobRunner {
     }
 
     /** 一句的合成结果。 */
-    private record Sentence(Map<String, Object> cue, byte[] pcm, long pauseMs, List<Map<String, Object>> words) {}
+    private record Sentence(
+            Map<String, Object> cue, byte[] pcm, long pauseMs, List<Map<String, Object>> words) {}
 
     /** 一页的配音结果。 */
     private record PageAudio(
@@ -88,18 +90,23 @@ public class NarrationRunner implements SdocJobRunner {
         var docRef = String.valueOf(input.get("target"));
         var warnings = new ArrayList<String>();
         var snapshot = writer.snapshot(context);
-        var selected = SdocMediaWriter.selectedPages(PresentationPages.read(snapshot), input, warnings);
+        var selected =
+                SdocMediaWriter.selectedPages(PresentationPages.read(snapshot), input, warnings);
 
         var model = configCacheManager.getAiModelByModelId(SpeechService.REALTIME_TTS_MODEL_ID);
         if (model == null) {
-            throw new BusinessException(GlobalErrorCode.SERVICE_UNAVAILABLE, "配音模型未配置：" + SpeechService.REALTIME_TTS_MODEL_ID);
+            throw new BusinessException(
+                    GlobalErrorCode.SERVICE_UNAVAILABLE,
+                    "配音模型未配置：" + SpeechService.REALTIME_TTS_MODEL_ID);
         }
         var speech = aiServiceRegistry.get(SpeechService.class, model);
 
         // 统计句数用于进度
         var total = 0;
         for (var page : selected) {
-            total += NarrationText.splitSentences(stringOf(page.narration().get("transcript"))).size();
+            total +=
+                    NarrationText.splitSentences(stringOf(page.narration().get("transcript")))
+                            .size();
         }
         var done = new int[] {0};
         var totalSentences = Math.max(1, total);
@@ -114,13 +121,31 @@ public class NarrationRunner implements SdocJobRunner {
                 continue;
             }
             var oldVoice = TranscriptRunner.mapOf(data.get("voice"));
-            var voice = firstNonBlank(stringOf(input.get("voice")), stringOf(oldVoice.get("voice")), defaultVoice);
+            var voice =
+                    firstNonBlank(
+                            stringOf(input.get("voice")),
+                            stringOf(oldVoice.get("voice")),
+                            defaultVoice);
             var rate =
                     input.get("rate") instanceof Number inputRate
                             ? inputRate.doubleValue()
-                            : oldVoice.get("rate") instanceof Number oldRate ? oldRate.doubleValue() : 1.0;
+                            : oldVoice.get("rate") instanceof Number oldRate
+                                    ? oldRate.doubleValue()
+                                    : 1.0;
             var audio =
-                    narrate(context, docRef, page, data, transcript, voice, rate, model, speech, force, done, totalSentences);
+                    narrate(
+                            context,
+                            docRef,
+                            page,
+                            data,
+                            transcript,
+                            voice,
+                            rate,
+                            model,
+                            speech,
+                            force,
+                            done,
+                            totalSentences);
             if (audio == null) {
                 continue;
             }
@@ -135,8 +160,10 @@ public class NarrationRunner implements SdocJobRunner {
                         updates.put(
                                 narrationId,
                                 data -> {
-                                    if (!audio.transcript().equals(stringOf(data.get("transcript")))) {
-                                        warnings.add(labels.get(narrationId) + "的讲稿在配音期间被修改，未写入，请重新配音");
+                                    if (!audio.transcript()
+                                            .equals(stringOf(data.get("transcript")))) {
+                                        warnings.add(
+                                                labels.get(narrationId) + "的讲稿在配音期间被修改，未写入，请重新配音");
                                         return data;
                                     }
                                     return applyAudio(data, audio);
@@ -179,16 +206,27 @@ public class NarrationRunner implements SdocJobRunner {
         var counter = 0;
         for (var i = 0; i < texts.size(); i++) {
             var text = texts.get(i);
-            context.progress(done[0], total, "配音 %s 第 %d/%d 句".formatted(SdocMediaWriter.label(page), i + 1, texts.size()));
+            context.progress(
+                    done[0],
+                    total,
+                    "配音 %s 第 %d/%d 句".formatted(SdocMediaWriter.label(page), i + 1, texts.size()));
             var old = matchCue(oldCues, used, text);
             var cue = new LinkedHashMap<String, Object>();
             String id = old == null ? null : stringOf(old.get("id"));
             if (id == null || id.isBlank()) {
-                id = page.narrationId() + "-n" + (++counter) + "-" + NarrationText.hash(text, i).substring(0, 6);
+                id =
+                        page.narrationId()
+                                + "-n"
+                                + (++counter)
+                                + "-"
+                                + NarrationText.hash(text, i).substring(0, 6);
             }
             cue.put("id", id);
             cue.put("text", text);
-            var pauseMs = old != null && old.get("pauseMs") instanceof Number number ? number.longValue() : DEFAULT_PAUSE_MS;
+            var pauseMs =
+                    old != null && old.get("pauseMs") instanceof Number number
+                            ? number.longValue()
+                            : DEFAULT_PAUSE_MS;
             if (old != null && old.get("pauseMs") != null) {
                 cue.put("pauseMs", pauseMs);
             }
@@ -208,7 +246,11 @@ public class NarrationRunner implements SdocJobRunner {
                     log.warn("配音合成失败 doc={} 页={} 句={}", docRef, page.index(), i, failure);
                     throw new BusinessException(
                             GlobalErrorCode.INTERNAL_SERVER_ERROR,
-                            "%s第 %d 句配音失败：%s".formatted(SdocMediaWriter.label(page), i + 1, failure.getMessage()));
+                            "%s第 %d 句配音失败：%s"
+                                    .formatted(
+                                            SdocMediaWriter.label(page),
+                                            i + 1,
+                                            failure.getMessage()));
                 }
                 var pcm = synthesized.pcm() == null ? new byte[0] : synthesized.pcm();
                 if (pcm.length == 0) {
@@ -218,7 +260,10 @@ public class NarrationRunner implements SdocJobRunner {
                 }
                 var stored =
                         fileStorage.uploadFromBytes(
-                                WavAudio.wrap(pcm), "sdoc/narration/%s/%s.wav".formatted(docRef, hash), AUDIO_MIME, ownerId);
+                                WavAudio.wrap(pcm),
+                                "sdoc/narration/%s/%s.wav".formatted(docRef, hash),
+                                AUDIO_MIME,
+                                ownerId);
                 var audio = new LinkedHashMap<String, Object>();
                 audio.put("fileId", stored.fileId());
                 audio.put("hash", hash);
@@ -226,7 +271,13 @@ public class NarrationRunner implements SdocJobRunner {
                 cue.put("audio", audio);
                 var words = new ArrayList<Map<String, Object>>();
                 for (var word : synthesized.words()) {
-                    words.add(word(word.text(), word.beginIndex(), word.endIndex(), word.startMs(), word.endMs()));
+                    words.add(
+                            word(
+                                    word.text(),
+                                    word.beginIndex(),
+                                    word.endIndex(),
+                                    word.startMs(),
+                                    word.endMs()));
                 }
                 sentence = new Sentence(cue, pcm, pauseMs, words);
             }
@@ -278,13 +329,18 @@ public class NarrationRunner implements SdocJobRunner {
                 && audioHash.equals(data.get("audioHash"))
                 && oldAudio.get("id") != null
                 && "audio".equals(data.get("timing"))) {
-            return new PageAudio(transcript, cues, stringOf(oldAudio.get("id")), audioHash, voiceData);
+            return new PageAudio(
+                    transcript, cues, stringOf(oldAudio.get("id")), audioHash, voiceData);
         }
         var pageWav = WavAudio.wrap(WavAudio.concat(pieces));
         var stored =
                 fileStorage.uploadFromBytes(
-                        pageWav, "sdoc/narration/%s/page-%s.wav".formatted(docRef, audioHash), AUDIO_MIME, ownerId);
-        return new PageAudio(transcript, cues, String.valueOf(stored.fileId()), audioHash, voiceData);
+                        pageWav,
+                        "sdoc/narration/%s/page-%s.wav".formatted(docRef, audioHash),
+                        AUDIO_MIME,
+                        ownerId);
+        return new PageAudio(
+                transcript, cues, String.valueOf(stored.fileId()), audioHash, voiceData);
     }
 
     /** 写配音结果；数字人依据的整页音频变了则标过期。 */
@@ -298,7 +354,8 @@ public class NarrationRunner implements SdocJobRunner {
         data.put("audioHash", audio.audioHash());
         data.put("voice", audio.voice());
         data.put("timing", "audio");
-        if (data.get("avatar") instanceof Map<?, ?> avatar && !audio.audioHash().equals(avatar.get("audioHash"))) {
+        if (data.get("avatar") instanceof Map<?, ?> avatar
+                && !audio.audioHash().equals(avatar.get("audioHash"))) {
             var copy = PresentationPages.copy(avatar);
             copy.put("stale", Boolean.TRUE);
             data.put("avatar", copy);
@@ -315,7 +372,9 @@ public class NarrationRunner implements SdocJobRunner {
      * @return 复用结果；不可复用（无音频、hash 不同、文件读取失败）时为空
      */
     private Reused reuse(Map<String, Object> old, String hash, Map<String, Object> data) {
-        if (old == null || !(old.get("audio") instanceof Map<?, ?> audio) || !hash.equals(audio.get("hash"))) {
+        if (old == null
+                || !(old.get("audio") instanceof Map<?, ?> audio)
+                || !hash.equals(audio.get("hash"))) {
             return null;
         }
         if (!(audio.get("fileId") instanceof Number fileId)) {
@@ -350,7 +409,8 @@ public class NarrationRunner implements SdocJobRunner {
     }
 
     /** 第一个未用的同文本旧 cue；没有时为空。 */
-    private static Map<String, Object> matchCue(List<Map<String, Object>> oldCues, boolean[] used, String text) {
+    private static Map<String, Object> matchCue(
+            List<Map<String, Object>> oldCues, boolean[] used, String text) {
         for (var i = 0; i < oldCues.size(); i++) {
             if (!used[i] && text.equals(stringOf(oldCues.get(i).get("text")))) {
                 used[i] = true;
@@ -360,7 +420,8 @@ public class NarrationRunner implements SdocJobRunner {
         return null;
     }
 
-    private static Map<String, Object> word(String text, int beginIndex, int endIndex, long startMs, long endMs) {
+    private static Map<String, Object> word(
+            String text, int beginIndex, int endIndex, long startMs, long endMs) {
         var word = new LinkedHashMap<String, Object>();
         word.put("text", text);
         word.put("beginIndex", beginIndex);

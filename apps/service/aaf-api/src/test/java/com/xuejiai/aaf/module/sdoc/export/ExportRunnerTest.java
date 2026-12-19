@@ -22,15 +22,22 @@ class ExportRunnerTest {
 
         // 调用 + 断言
         assertThat(ExportRunner.wavDurationMs(header, 44 + 64_000)).isEqualTo(2_000);
-        assertThat(ExportRunner.wavDurationMs("not a wav".getBytes(StandardCharsets.US_ASCII), 9)).isZero();
+        assertThat(ExportRunner.wavDurationMs("not a wav".getBytes(StandardCharsets.US_ASCII), 9))
+                .isZero();
     }
 
     @Test
     @DisplayName("Given 无配音页 When 估算时长 Then 手动时长优先，否则按句子终点与字数取大，至少 3 秒")
     void should_estimate_silent_duration() {
-        assertThat(ExportRunner.silentDurationMs(Map.of("duration", Map.of("mode", "manual", "ms", 4_000)), Map.of(), 0))
+        assertThat(
+                        ExportRunner.silentDurationMs(
+                                Map.of("duration", Map.of("mode", "manual", "ms", 4_000)),
+                                Map.of(),
+                                0))
                 .isEqualTo(4_000);
-        assertThat(ExportRunner.silentDurationMs(Map.of(), Map.of("transcript", "一二三四五六七八九十一二三四五六七八九十"), 2_000))
+        assertThat(
+                        ExportRunner.silentDurationMs(
+                                Map.of(), Map.of("transcript", "一二三四五六七八九十一二三四五六七八九十"), 2_000))
                 .isEqualTo(5_000);
         assertThat(ExportRunner.silentDurationMs(Map.of(), Map.of(), 0)).isEqualTo(3_000);
     }
@@ -41,25 +48,53 @@ class ExportRunnerTest {
         var segments = List.of(Map.of("fileId", 1, "startMs", 0, "endMs", 1_000));
         assertThat(ExportRunner.avatarMissingReason(Map.of(), false)).isEqualTo("没有配音");
         assertThat(ExportRunner.avatarMissingReason(Map.of(), true)).isEqualTo("未生成数字人视频");
-        assertThat(ExportRunner.avatarMissingReason(
-                        Map.of("avatar", Map.of("stale", true, "segments", segments)), true))
+        assertThat(
+                        ExportRunner.avatarMissingReason(
+                                Map.of("avatar", Map.of("stale", true, "segments", segments)),
+                                true))
                 .isEqualTo("数字人视频已过期");
-        assertThat(ExportRunner.avatarMissingReason(
-                        Map.of("audioHash", "b", "avatar", Map.of("audioHash", "a", "segments", segments)), true))
+        assertThat(
+                        ExportRunner.avatarMissingReason(
+                                Map.of(
+                                        "audioHash",
+                                        "b",
+                                        "avatar",
+                                        Map.of("audioHash", "a", "segments", segments)),
+                                true))
                 .isEqualTo("数字人视频已过期");
-        assertThat(ExportRunner.avatarMissingReason(
-                        Map.of("audioHash", "a", "avatar", Map.of("audioHash", "a", "stale", false, "segments", segments)),
-                        true))
+        assertThat(
+                        ExportRunner.avatarMissingReason(
+                                Map.of(
+                                        "audioHash",
+                                        "a",
+                                        "avatar",
+                                        Map.of(
+                                                "audioHash",
+                                                "a",
+                                                "stale",
+                                                false,
+                                                "segments",
+                                                segments)),
+                                true))
                 .isNull();
     }
 
     @Test
     @DisplayName("Given 分页视图 tracks When 取数字人 frame Then 取第一个 avatar 节点")
     void should_read_avatar_frame() {
-        var tracks = List.of(Map.of(
-                "nodes", List.of(Map.of("widget", "avatar", "frame", Map.of("x", 1, "y", 2, "w", 3, "h", 4)))));
+        var tracks =
+                List.of(
+                        Map.of(
+                                "nodes",
+                                List.of(
+                                        Map.of(
+                                                "widget",
+                                                "avatar",
+                                                "frame",
+                                                Map.of("x", 1, "y", 2, "w", 3, "h", 4)))));
 
-        assertThat(ExportRunner.avatarFrameOf(tracks)).isEqualTo(new ExportGeometry.Frame(1, 2, 3, 4));
+        assertThat(ExportRunner.avatarFrameOf(tracks))
+                .isEqualTo(new ExportGeometry.Frame(1, 2, 3, 4));
         assertThat(ExportRunner.avatarFrameOf(null)).isNull();
     }
 

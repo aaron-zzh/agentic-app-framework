@@ -15,8 +15,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import com.alibaba.dashscope.audio.asr.recognition.Recognition;
-import com.alibaba.dashscope.audio.tts.timestamp.Sentence;
 import com.alibaba.dashscope.audio.asr.recognition.RecognitionParam;
+import com.alibaba.dashscope.audio.tts.timestamp.Sentence;
 import com.alibaba.dashscope.audio.ttsv2.SpeechSynthesisAudioFormat;
 import com.alibaba.dashscope.audio.ttsv2.SpeechSynthesisParam;
 import com.alibaba.dashscope.audio.ttsv2.SpeechSynthesizer;
@@ -272,8 +272,7 @@ public class DashScopeSpeechService implements SpeechService {
                         .build();
         var synthesizer = new SpeechSynthesizer(param, null);
         var audio = new ByteArrayOutputStream();
-        var sentences =
-                new TreeMap<Integer, Sentence>();
+        var sentences = new TreeMap<Integer, Sentence>();
         try {
             synthesizer
                     .callAsFlowable(cleaned)

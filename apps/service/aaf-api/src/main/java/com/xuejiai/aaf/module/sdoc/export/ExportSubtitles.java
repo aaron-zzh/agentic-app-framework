@@ -10,8 +10,8 @@ import com.xuejiai.aaf.module.sdoc.export.ExportGeometry.Size;
 /**
  * 字幕文件生成（AAF-144 #14407）：烧录用 ASS（每页一个，时间相对本页），不烧录时输出整片 SRT（时间加上页的起点）。
  *
- * <p>一句一条（有 {@code words} 时也按整句显示，不做逐字特效）。ASS 样式：底部居中，左右与下边距取分页视图字幕节点的 frame，字号取字幕节点
- * {@code style.size}，均按设计尺寸换算到输出尺寸；白字黑边。
+ * <p>一句一条（有 {@code words} 时也按整句显示，不做逐字特效）。ASS 样式：底部居中，左右与下边距取分页视图字幕节点的 frame，字号取字幕节点 {@code
+ * style.size}，均按设计尺寸换算到输出尺寸；白字黑边。
  *
  * <p>转义：ASS 中 {@code \}、<code>{</code>、<code>}</code> 会被当作控制符，替换为全角 {@code ＼ ｛ ｝}；换行写为 {@code \N}。
  */
@@ -52,7 +52,11 @@ final class ExportSubtitles {
         var frame =
                 style.frame() != null
                         ? style.frame()
-                        : new Frame(output.width() / 12, output.height() * 5 / 6, output.width() * 5 / 6, output.height() / 7);
+                        : new Frame(
+                                output.width() / 12,
+                                output.height() * 5 / 6,
+                                output.width() * 5 / 6,
+                                output.height() / 7);
         var marginL = Math.max(0, frame.x());
         var marginR = Math.max(0, output.width() - frame.x() - frame.w());
         var marginV = Math.max(0, output.height() - frame.y() - frame.h());
@@ -61,8 +65,12 @@ final class ExportSubtitles {
         var out = new StringBuilder();
         out.append("[Script Info]\n")
                 .append("ScriptType: v4.00+\n")
-                .append("PlayResX: ").append(output.width()).append('\n')
-                .append("PlayResY: ").append(output.height()).append('\n')
+                .append("PlayResX: ")
+                .append(output.width())
+                .append('\n')
+                .append("PlayResY: ")
+                .append(output.height())
+                .append('\n')
                 .append("WrapStyle: 0\n")
                 .append("ScaledBorderAndShadow: yes\n")
                 .append('\n')
@@ -72,24 +80,34 @@ final class ExportSubtitles {
                                 + " Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle,"
                                 + " Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
                 .append("Style: Caption,")
-                .append(FONT_NAME).append(',')
-                .append(fontSize).append(',')
-                .append(assColor(style.color())).append(',')
+                .append(FONT_NAME)
+                .append(',')
+                .append(fontSize)
+                .append(',')
+                .append(assColor(style.color()))
+                .append(',')
                 .append("&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,")
-                .append(outline).append(",0,2,")
-                .append(marginL).append(',')
-                .append(marginR).append(',')
-                .append(marginV).append(",1\n")
+                .append(outline)
+                .append(",0,2,")
+                .append(marginL)
+                .append(',')
+                .append(marginR)
+                .append(',')
+                .append(marginV)
+                .append(",1\n")
                 .append('\n')
                 .append("[Events]\n")
-                .append("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n");
+                .append(
+                        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n");
         for (var cue : cues) {
             if (!valid(cue)) {
                 continue;
             }
             out.append("Dialogue: 0,")
-                    .append(assTime(cue.startMs())).append(',')
-                    .append(assTime(cue.endMs())).append(",Caption,,0,0,0,,")
+                    .append(assTime(cue.startMs()))
+                    .append(',')
+                    .append(assTime(cue.endMs()))
+                    .append(",Caption,,0,0,0,,")
                     .append(escapeAss(cue.text()))
                     .append('\n');
         }
@@ -104,9 +122,14 @@ final class ExportSubtitles {
             if (!valid(cue)) {
                 continue;
             }
-            out.append(++n).append('\n')
-                    .append(srtTime(cue.startMs())).append(" --> ").append(srtTime(cue.endMs())).append('\n')
-                    .append(cue.text().strip().replace("\r", "")).append("\n\n");
+            out.append(++n)
+                    .append('\n')
+                    .append(srtTime(cue.startMs()))
+                    .append(" --> ")
+                    .append(srtTime(cue.endMs()))
+                    .append('\n')
+                    .append(cue.text().strip().replace("\r", ""))
+                    .append("\n\n");
         }
         return out.toString();
     }
@@ -157,6 +180,9 @@ final class ExportSubtitles {
     }
 
     private static boolean valid(Cue cue) {
-        return cue != null && cue.text() != null && !cue.text().isBlank() && cue.endMs() > cue.startMs();
+        return cue != null
+                && cue.text() != null
+                && !cue.text().isBlank()
+                && cue.endMs() > cue.startMs();
     }
 }

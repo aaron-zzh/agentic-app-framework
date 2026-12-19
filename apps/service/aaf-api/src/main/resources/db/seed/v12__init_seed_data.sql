@@ -1166,10 +1166,10 @@ VALUES
 -- 语音识别（ASR）
 ('qwen:fun-asr-realtime',          '通义 ASR Flash',      'qwen', 'DASHSCOPE',    'fun-asr-realtime',               'https://llm-svefpty6kh16cfqc.cn-beijing.maas.aliyuncs.com', 'SPEECH_ASR', null, 310, true,  null,  null, 0.00033, 2, null, null),
 -- 语音合成（TTS）：v3 系列提供系统音色；v3.5 系列只支持复刻/设计音色，无系统音色
-('qwen:cosyvoice-v3-flash',          'CosyVoice 3 Flash',   'qwen', 'DASHSCOPE',    'cosyvoice-v3-flash',               'https://llm-svefpty6kh16cfqc.cn-beijing.maas.aliyuncs.com', 'SPEECH_TTS', null, 320, true,  0.1,   null, null, 0, null, null),
-('qwen:cosyvoice-v3-plus',           'CosyVoice 3 Plus',    'qwen', 'DASHSCOPE',    'cosyvoice-v3-plus',                'https://llm-svefpty6kh16cfqc.cn-beijing.maas.aliyuncs.com', 'SPEECH_TTS', null, 321, true,  0.2,   null, null, 0, null, null),
-('qwen:cosyvoice-v3.5-flash',        'CosyVoice 3.5 Flash', 'qwen', 'DASHSCOPE',    'cosyvoice-v3.5-flash',             'https://llm-svefpty6kh16cfqc.cn-beijing.maas.aliyuncs.com', 'SPEECH_TTS', null, 322, true,  0.1,   null, null, 0, null, null),
-('qwen:cosyvoice-v3.5-plus',         'CosyVoice 3.5 Plus',  'qwen', 'DASHSCOPE',    'cosyvoice-v3.5-plus',              'https://llm-svefpty6kh16cfqc.cn-beijing.maas.aliyuncs.com', 'SPEECH_TTS', null, 323, true,  0.2,   null, null, 0, null, null),
+('qwen:cosyvoice-v3-flash',          'CosyVoice 3 Flash',   'qwen', 'DASHSCOPE',    'cosyvoice-v3-flash',               'https://llm-svefpty6kh16cfqc.cn-beijing.maas.aliyuncs.com', 'SPEECH_TTS', null, 320, true,  0.1,   0,    null, 0, null, null),
+('qwen:cosyvoice-v3-plus',           'CosyVoice 3 Plus',    'qwen', 'DASHSCOPE',    'cosyvoice-v3-plus',                'https://llm-svefpty6kh16cfqc.cn-beijing.maas.aliyuncs.com', 'SPEECH_TTS', null, 321, true,  0.2,   0,    null, 0, null, null),
+('qwen:cosyvoice-v3.5-flash',        'CosyVoice 3.5 Flash', 'qwen', 'DASHSCOPE',    'cosyvoice-v3.5-flash',             'https://llm-svefpty6kh16cfqc.cn-beijing.maas.aliyuncs.com', 'SPEECH_TTS', null, 322, true,  0.1,   0,    null, 0, null, null),
+('qwen:cosyvoice-v3.5-plus',         'CosyVoice 3.5 Plus',  'qwen', 'DASHSCOPE',    'cosyvoice-v3.5-plus',              'https://llm-svefpty6kh16cfqc.cn-beijing.maas.aliyuncs.com', 'SPEECH_TTS', null, 323, true,  0.2,   0,    null, 0, null, null),
 -- 音乐生成
 ('qwen:fun-music-v1',              '文生音乐 v1',          'qwen', 'DASHSCOPE',    'fun-music-v1',                   'https://llm-svefpty6kh16cfqc.cn-beijing.maas.aliyuncs.com', 'MUSIC_GEN',  null, 330, true,  null,  null, 0.002, 2, null, null),
 -- 全模态实时
@@ -2264,38 +2264,6 @@ WHERE admin_copy.code = 'user.assistant.default.' || admin_user.id
   AND admin_copy.is_default = TRUE
   AND admin_copy.deleted = FALSE
 ON CONFLICT (assistant_id, role_id) DO NOTHING;
-
--- admin 默认 Assistant 关联的讲解数字人：在线演示与视频课程（AAF-144）默认用它的形象图生成口型视频、用它关联的助理写讲稿。
--- 形象图为 CDN 公网地址，数字人视频生成可直接使用；与助理双向绑定（digital_human.assistant_id）。
-INSERT INTO digital_human (
-    org_id, name, description, tags, avatar_image_url, appearance, voice_config,
-    assistant_id, status, owner_id, create_by, create_by_type, create_time, update_time, deleted
-)
-SELECT
-    (SELECT o.id FROM sys_organization o WHERE o.type = 'personal' AND o.owner_id = admin_user.id AND o.deleted = FALSE LIMIT 1),
-    '讲解老师',
-    '在线演示与视频课程的默认讲解数字人',
-    '["讲解","教学"]',
-    'https://cdn.aaronzzh.cn/video/dh-1.jpg',
-    '{"style":"讲解"}',
-    '{"provider":"aliyun","presetVoiceId":"xiaoyun","voiceName":"小云","speechRate":0,"pitchRate":0,"volume":50}',
-    admin_copy.id,
-    'active',
-    admin_user.id,
-    admin_user.id,
-    'USER',
-    CURRENT_TIMESTAMP,
-    CURRENT_TIMESTAMP,
-    FALSE
-FROM ai_assistant admin_copy
-JOIN sys_user admin_user ON admin_user.id = admin_copy.user_id AND admin_user.username = 'admin'
-WHERE admin_copy.code = 'user.assistant.default.' || admin_user.id
-  AND admin_copy.is_default = TRUE
-  AND admin_copy.deleted = FALSE
-  AND NOT EXISTS (
-      SELECT 1 FROM digital_human dh
-      WHERE dh.assistant_id = admin_copy.id AND dh.deleted = FALSE
-  );
 
 -- 企业运营助理角色挂载：挂到系统默认模板供后续用户复制，同时补齐已经存在的默认用户副本（含上方 admin 副本）。
 -- 必须位于 admin 副本创建与模板绑定复制之后，全新库按文件顺序执行也能挂到 admin。

@@ -296,8 +296,10 @@ input SdocMediaInput {
   voice: String
   "配音语速 0.5～2.0；为空时 1.0"
   rate: Float
-  "数字人 id（AVATAR 必填）"
+  "数字人 id（AVATAR 必填；TRANSCRIPT 时用其关联助理写讲稿，不传用本人默认助理）"
   digitalHumanId: ID
+  "讲稿附加要求（仅 TRANSCRIPT，至多 500 字），如受众、时长、语气"
+  instruction: String
   "成功后依次自动提交的任务"
   next: [SdocJobKind!]
   "幂等键，不超过 100 个字符"

@@ -12,11 +12,14 @@
  * - 403 及其余 4xx：本次 effect 停止重连并 console.warn 一次状态码；ownerId 或 scope 变化时 effect 重新建立连接。
  * - 退避等待期间收到 `online` 或页面重新可见（visibilitychange → visible）时跳过剩余等待，立即重连。
  * - 重连中断超过 3s 才显示“正在重连”提示；停止重连后不显示该提示。
+ * - 显示提示期间（后端不可达，如重启）把 TanStack Query 置为离线：查询与修改暂停排队，不再发注定失败的请求；
+ *   连上后恢复在线，暂停的请求补发，refetchOnReconnect 的查询重取。浏览器本身离线时同样保持离线。
  * @author AaronZZH & Kiro
  */
 
 "use client"
 
+import { onlineManager } from "@tanstack/react-query"
 import { WifiOff } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -184,6 +187,13 @@ export function EventStreamProvider({ children }: { children: React.ReactNode })
     const timer = setTimeout(() => setNoticeVisible(true), DISCONNECT_NOTICE_DELAY_MS)
     return () => clearTimeout(timer)
   }, [reconnecting])
+
+  // 后端不可达期间暂停 TanStack Query 的请求；卸载或登出时交还浏览器网络状态
+  const backendUnreachable = ownerId !== null && noticeVisible
+  useEffect(() => {
+    onlineManager.setOnline(!backendUnreachable && navigator.onLine)
+    return () => onlineManager.setOnline(navigator.onLine)
+  }, [backendUnreachable])
 
   return (
     <>

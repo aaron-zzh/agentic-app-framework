@@ -40,3 +40,35 @@ JOIN sys_permission_code permission
     )
 WHERE role.code IN ('member', 'org_admin', 'admin', 'super_admin')
 ON CONFLICT DO NOTHING;
+
+-- admin 默认 Assistant 关联的讲解数字人（放在 v701：digital_human 表由 v19 建立，admin 默认助理副本由 v12 建立）：在线演示与视频课程（AAF-144）默认用它的形象图生成口型视频、用它关联的助理写讲稿。
+-- 形象图为 CDN 公网地址，数字人视频生成可直接使用；与助理双向绑定（digital_human.assistant_id）。
+INSERT INTO digital_human (
+    org_id, name, description, tags, avatar_image_url, appearance, voice_config,
+    assistant_id, status, owner_id, create_by, create_by_type, create_time, update_time, deleted
+)
+SELECT
+    (SELECT o.id FROM sys_organization o WHERE o.type = 'personal' AND o.owner_id = admin_user.id AND o.deleted = FALSE LIMIT 1),
+    '讲解老师',
+    '在线演示与视频课程的默认讲解数字人',
+    '["讲解","教学"]',
+    'https://cdn.aaronzzh.cn/video/dh-2.jpg',
+    '{"style":"讲解"}',
+    '{"provider":"aliyun","speechRate":0,"pitchRate":0,"volume":50}',
+    admin_copy.id,
+    'active',
+    admin_user.id,
+    admin_user.id,
+    'USER',
+    CURRENT_TIMESTAMP,
+    CURRENT_TIMESTAMP,
+    FALSE
+FROM ai_assistant admin_copy
+JOIN sys_user admin_user ON admin_user.id = admin_copy.user_id AND admin_user.username = 'admin'
+WHERE admin_copy.code = 'user.assistant.default.' || admin_user.id
+  AND admin_copy.is_default = TRUE
+  AND admin_copy.deleted = FALSE
+  AND NOT EXISTS (
+      SELECT 1 FROM digital_human dh
+      WHERE dh.assistant_id = admin_copy.id AND dh.deleted = FALSE
+  );

@@ -901,6 +901,7 @@ export const graphqlDocResolver: DocResolver = {
         voice: request.voice ?? null,
         rate: request.rate ?? null,
         digitalHumanId: request.digitalHumanId ?? null,
+        instruction: request.instruction?.trim() || null,
         next: request.next?.length ? request.next : null,
         idempotencyKey: request.idempotencyKey
       }

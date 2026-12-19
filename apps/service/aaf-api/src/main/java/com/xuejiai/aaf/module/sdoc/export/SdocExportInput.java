@@ -10,4 +10,8 @@ package com.xuejiai.aaf.module.sdoc.export;
  * @param idempotencyKey 幂等键
  */
 public record SdocExportInput(
-        String target, Boolean burnSubtitles, Boolean avatar, String resolution, String idempotencyKey) {}
+        String target,
+        Boolean burnSubtitles,
+        Boolean avatar,
+        String resolution,
+        String idempotencyKey) {}

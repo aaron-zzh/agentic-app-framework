@@ -33,15 +33,15 @@ import lombok.extern.slf4j.Slf4j;
  * 把分页视图的一页画成输出尺寸的静图（AAF-144 #14407）：在设计坐标中绘制，整体按输出比例缩放。
  *
  * <ul>
- *   <li>背景：{@code color} 纯色；{@code image} 平台文件图片（{@code contain} / {@code cover}）；{@code pdf-page} 用 PDFBox 渲染 PDF
- *       单元的第 page 页（从 1 起），等比居中，四周黑边。
- *   <li>图层节点：{@code text} 画标题或正文（字号、颜色、对齐取 style，按字换行，超出 frame 截断）；{@code image} 等比放入 frame；{@code caption} 与
- *       {@code avatar} 由字幕与数字人叠加处理，不画；其他组件（如雨窗、动效组件）跳过并记入报告。
+ *   <li>背景：{@code color} 纯色；{@code image} 平台文件图片（{@code contain} / {@code cover}）；{@code pdf-page}
+ *       用 PDFBox 渲染 PDF 单元的第 page 页（从 1 起），等比居中，四周黑边。
+ *   <li>图层节点：{@code text} 画标题或正文（字号、颜色、对齐取 style，按字换行，超出 frame 截断）；{@code image} 等比放入 frame；{@code
+ *       caption} 与 {@code avatar} 由字幕与数字人叠加处理，不画；其他组件（如雨窗、动效组件）跳过并记入报告。
  *   <li>动效（飞入、淡入、转场）不做，元素按最终状态静态呈现。
  * </ul>
  *
- * <p>素材只认平台文件（{@code source = sys.file}），由 {@link FileSource} 按权限读取；外部地址不下载，跳过并记入报告。PDF 文档按文件缓存，任务结束 {@link
- * #close()} 释放。
+ * <p>素材只认平台文件（{@code source = sys.file}），由 {@link FileSource} 按权限读取；外部地址不下载，跳过并记入报告。PDF
+ * 文档按文件缓存，任务结束 {@link #close()} 释放。
  */
 @Slf4j
 final class SlideRenderer implements AutoCloseable {
@@ -83,13 +83,16 @@ final class SlideRenderer implements AutoCloseable {
         var g = canvas.createGraphics();
         try {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            g.setRenderingHint(
+                    RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.setRenderingHint(
+                    RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
             g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
             g.setColor(LETTERBOX);
             g.fillRect(0, 0, output.width(), output.height());
             g.scale(scale, scale);
-            drawBackground(g, page.get("background") instanceof Map<?, ?> bg ? bg : Map.of(), skipped);
+            drawBackground(
+                    g, page.get("background") instanceof Map<?, ?> bg ? bg : Map.of(), skipped);
             if (page.get("layers") instanceof List<?> layers) {
                 for (var layer : layers) {
                     if (layer instanceof Map<?, ?> l && l.get("nodes") instanceof List<?> nodes) {
@@ -152,7 +155,9 @@ final class SlideRenderer implements AutoCloseable {
         // 按输出像素渲染，避免放大发虚
         var fit = Math.min(design.width() / pw, design.height() / ph);
         try {
-            var image = new PDFRenderer(document).renderImage(pageNo - 1, (float) (fit * scale), ImageType.RGB);
+            var image =
+                    new PDFRenderer(document)
+                            .renderImage(pageNo - 1, (float) (fit * scale), ImageType.RGB);
             var w = pw * fit;
             var h = ph * fit;
             g.drawImage(
@@ -198,7 +203,10 @@ final class SlideRenderer implements AutoCloseable {
     }
 
     private void drawText(Graphics2D g, String text, Frame frame, Map<?, ?> style) {
-        var size = style.get("size") instanceof Number n && n.floatValue() > 0 ? n.floatValue() : DEFAULT_TEXT_SIZE;
+        var size =
+                style.get("size") instanceof Number n && n.floatValue() > 0
+                        ? n.floatValue()
+                        : DEFAULT_TEXT_SIZE;
         var bold = "heading".equals(style.get("font"));
         var font = new Font(Font.SANS_SERIF, bold ? Font.BOLD : Font.PLAIN, 1).deriveFont(size);
         var align = stringOf(style.get("align"));
@@ -219,7 +227,10 @@ final class SlideRenderer implements AutoCloseable {
                 var measurer = new LineBreakMeasurer(attributed.getIterator(), frc);
                 while (measurer.getPosition() < paragraph.length()) {
                     var layout = measurer.nextLayout(frame.w());
-                    var lineHeight = Math.max(size * LINE_HEIGHT, layout.getAscent() + layout.getDescent() + layout.getLeading());
+                    var lineHeight =
+                            Math.max(
+                                    size * LINE_HEIGHT,
+                                    layout.getAscent() + layout.getDescent() + layout.getLeading());
                     if (y + layout.getAscent() > bottom) {
                         return;
                     }
@@ -230,7 +241,12 @@ final class SlideRenderer implements AutoCloseable {
                                 case "right" -> frame.x() + frame.w() - advance;
                                 default -> frame.x();
                             };
-                    layout.draw(g, x, y + layout.getAscent() + (lineHeight - layout.getAscent() - layout.getDescent()) / 2);
+                    layout.draw(
+                            g,
+                            x,
+                            y
+                                    + layout.getAscent()
+                                    + (lineHeight - layout.getAscent() - layout.getDescent()) / 2);
                     y += lineHeight;
                 }
             }
@@ -246,9 +262,10 @@ final class SlideRenderer implements AutoCloseable {
         if (iw <= 0 || ih <= 0) {
             return;
         }
-        var ratio = cover
-                ? Math.max((double) frame.w() / iw, (double) frame.h() / ih)
-                : Math.min((double) frame.w() / iw, (double) frame.h() / ih);
+        var ratio =
+                cover
+                        ? Math.max((double) frame.w() / iw, (double) frame.h() / ih)
+                        : Math.min((double) frame.w() / iw, (double) frame.h() / ih);
         var w = iw * ratio;
         var h = ih * ratio;
         var oldClip = g.getClip();
@@ -270,7 +287,8 @@ final class SlideRenderer implements AutoCloseable {
 
     private BufferedImage imageOfUnit(String unitId, List<String> skipped, String what) {
         var unit = units.get(unitId);
-        var asset = PresentationPages.dataOf(unit).get("asset") instanceof Map<?, ?> a ? a : Map.of();
+        var asset =
+                PresentationPages.dataOf(unit).get("asset") instanceof Map<?, ?> a ? a : Map.of();
         if (!"sys.file".equals(asset.get("source"))) {
             skipped.add(what + (asset.isEmpty() ? "找不到素材" : "为外部地址，导出不下载") + "，已跳过");
             return null;
@@ -347,7 +365,14 @@ final class SlideRenderer implements AutoCloseable {
         }
         var hex = value.trim().substring(1);
         if (hex.length() == 3) {
-            hex = "" + hex.charAt(0) + hex.charAt(0) + hex.charAt(1) + hex.charAt(1) + hex.charAt(2) + hex.charAt(2);
+            hex =
+                    ""
+                            + hex.charAt(0)
+                            + hex.charAt(0)
+                            + hex.charAt(1)
+                            + hex.charAt(1)
+                            + hex.charAt(2)
+                            + hex.charAt(2);
         }
         return new Color(Integer.parseInt(hex, 16));
     }

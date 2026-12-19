@@ -44,8 +44,8 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>路由规则（唯一一处）：单场景且不超过 {@value #ALIYUN_MAX_DURATION} 秒直接调阿里云出片；其余情况每个场景用阿里云出一段，再交给 Hyperframes 合成。
  *
- * <p>阿里云单段：按数字人音色合成台词音频，再经 {@link WanS2vClient}（wan2.2-s2v）由形象图 + 音频生成口型视频并转存为平台文件（AAF-144）；画面比例跟随形象图，{@code aspectRatio}
- * 暂不生效。Hyperframes 合成仍为占位。
+ * <p>阿里云单段：按数字人音色合成台词音频，再经 {@link WanS2vClient}（wan2.2-s2v）由形象图 +
+ * 音频生成口型视频并转存为平台文件（AAF-144）；画面比例跟随形象图，{@code aspectRatio} 暂不生效。Hyperframes 合成仍为占位。
  *
  * @author Kiro
  */
@@ -97,7 +97,8 @@ public class DigitalHumanVideoGenerationAdapter implements AigcToolExecutionPort
         try {
             if (scenes.size() == 1 && totalDuration <= ALIYUN_MAX_DURATION) {
                 log.info("数字人视频走阿里云单段，数字人: {}，时长: {}秒", digitalHuman.getId(), totalDuration);
-                videoUrl = generateAliyunClip(command, digitalHuman, scenes.getFirst(), aspectRatio);
+                videoUrl =
+                        generateAliyunClip(command, digitalHuman, scenes.getFirst(), aspectRatio);
                 provider = PROVIDER_ALIYUN;
             } else {
                 log.info(

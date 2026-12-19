@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 
 import org.springframework.stereotype.Component;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Component;
 import com.xuejiai.aaf.common.exception.BusinessException;
 import com.xuejiai.aaf.common.exception.GlobalErrorCode;
 import com.xuejiai.aaf.framework.intelligent.ai.video.WanS2vClient;
+import com.xuejiai.aaf.framework.storage.UploadLimits;
 import com.xuejiai.aaf.module.digitalhuman.api.DigitalHumanVideoApi;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobContext;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobKind;
@@ -27,11 +29,13 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 数字人口型视频执行器（{@link SdocJobKind#AVATAR}，AAF-144 #14404）。
  *
- * <p>每页：读整页 WAV → 超过 {@link WanS2vClient#MAX_AUDIO_MS} 时按句边界切段（{@link AvatarSegments}），每段单独拼 WAV → 上传并取临时公网地址 →
- * {@link WanS2vClient} 检测形象图、生成、轮询 → 视频地址立即转存为平台文件 → 按 {@code usage.duration} 扣数字人积分。写 {@code avatar =
- * {digitalHumanId, audioHash, stale: false, segments[{fileId, startMs, endMs}]}}，不拼接视频。
+ * <p>每页：读整页 WAV → 超过 {@link WanS2vClient#MAX_AUDIO_MS} 时按句边界切段（{@link AvatarSegments}），每段单独拼 WAV →
+ * 上传并取临时公网地址 → {@link WanS2vClient} 检测形象图、生成、轮询 → 视频地址立即转存为平台文件 → 按 {@code usage.duration} 扣数字人积分。写
+ * {@code avatar = {digitalHumanId, audioHash, stale: false, segments[{fileId, startMs,
+ * endMs}]}}，不拼接视频。
  *
- * <p>跳过：没有配音（{@code timing != audio} 或无整页音频）的页记入报告；数字人与 audioHash 未变且未过期的页（除非 force）。形象图由数字人模块按 id 读取。
+ * <p>跳过：没有配音（{@code timing != audio} 或无整页音频）的页记入报告；数字人与 audioHash 未变且未过期的页（除非 force）。形象图由数字人模块按 id
+ * 读取。
  *
  * <p>开始前按估算时长预检积分；每段完成后把已生成的段记入任务结果，失败重试时同一页同一音频的已完成段不再生成、不再扣费。
  */
@@ -42,6 +46,11 @@ public class AvatarRunner implements SdocJobRunner {
 
     private static final String AUDIO_MIME = "audio/wav";
     private static final String VIDEO_MIME = "video/mp4";
+
+    /** 数字人视频段走独立上限，不放宽用户上传的默认限制。 */
+    private static final UploadLimits VIDEO_LIMITS =
+            new UploadLimits(Set.of(VIDEO_MIME), 100L * 1024 * 1024);
+
     private static final String DONE_KEY = "avatarSegments";
     private static final Duration AUDIO_URL_EXPIRY = Duration.ofHours(2);
 
@@ -56,7 +65,11 @@ public class AvatarRunner implements SdocJobRunner {
     }
 
     /** 一页的生成计划。 */
-    private record Plan(PresentationPages.Page page, String audioFileId, String audioHash, List<AvatarSegments.Segment> segments) {}
+    private record Plan(
+            PresentationPages.Page page,
+            String audioFileId,
+            String audioHash,
+            List<AvatarSegments.Segment> segments) {}
 
     @Override
     public SdocJobOutcome run(SdocJobContext context) {
@@ -68,13 +81,15 @@ public class AvatarRunner implements SdocJobRunner {
         var input = context.input();
         var force = Boolean.TRUE.equals(input.get("force"));
         var docRef = String.valueOf(input.get("target"));
-        var digitalHumanId = SdocMediaService.digitalHumanIdOf(stringOf(input.get("digitalHumanId")));
+        var digitalHumanId =
+                SdocMediaService.digitalHumanIdOf(stringOf(input.get("digitalHumanId")));
         if (digitalHumanId == null) {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "生成数字人视频须选择数字人");
         }
         var warnings = new ArrayList<String>();
         var snapshot = writer.snapshot(context);
-        var selected = SdocMediaWriter.selectedPages(PresentationPages.read(snapshot), input, warnings);
+        var selected =
+                SdocMediaWriter.selectedPages(PresentationPages.read(snapshot), input, warnings);
 
         // 计划
         var plans = new ArrayList<Plan>();
@@ -82,7 +97,9 @@ public class AvatarRunner implements SdocJobRunner {
             var data = page.narration();
             var audio = TranscriptRunner.mapOf(data.get("audio"));
             var audioHash = stringOf(data.get("audioHash"));
-            if (!"audio".equals(data.get("timing")) || audio.get("id") == null || audioHash.isBlank()) {
+            if (!"audio".equals(data.get("timing"))
+                    || audio.get("id") == null
+                    || audioHash.isBlank()) {
                 warnings.add(SdocMediaWriter.label(page) + "还没有配音，已跳过");
                 continue;
             }
@@ -112,11 +129,14 @@ public class AvatarRunner implements SdocJobRunner {
             } catch (AvatarSegments.SentenceTooLongException tooLong) {
                 throw new BusinessException(
                         GlobalErrorCode.BAD_REQUEST,
-                        "%s第 %d 句音频超过 19 秒，请拆短后重新配音".formatted(SdocMediaWriter.label(page), tooLong.sentenceIndex() + 1));
+                        "%s第 %d 句音频超过 19 秒，请拆短后重新配音"
+                                .formatted(
+                                        SdocMediaWriter.label(page), tooLong.sentenceIndex() + 1));
             }
         }
         if (plans.isEmpty()) {
-            return new SdocJobOutcome(job.targetDocId(), new LinkedHashMap<>(previous), Map.of("warnings", warnings));
+            return new SdocJobOutcome(
+                    job.targetDocId(), new LinkedHashMap<>(previous), Map.of("warnings", warnings));
         }
 
         // 形象图与积分预检
@@ -127,12 +147,15 @@ public class AvatarRunner implements SdocJobRunner {
         for (var plan : plans) {
             var reused = reusable(done, plan, digitalHumanId).size();
             for (var k = reused; k < plan.segments().size(); k++) {
-                estimated += digitalHumanVideoApi.estimateVideoCredits(seconds(plan.segments().get(k).durationMs()));
+                estimated +=
+                        digitalHumanVideoApi.estimateVideoCredits(
+                                seconds(plan.segments().get(k).durationMs()));
             }
             totalSegments += plan.segments().size();
         }
         if (estimated > 0 && !digitalHumanVideoApi.hasEnoughCredits(job.ownerId(), estimated)) {
-            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "积分不足：生成数字人视频预计需要 " + estimated + " 积分");
+            throw new BusinessException(
+                    GlobalErrorCode.BAD_REQUEST, "积分不足：生成数字人视频预计需要 " + estimated + " 积分");
         }
 
         // 逐页逐段生成
@@ -149,11 +172,16 @@ public class AvatarRunner implements SdocJobRunner {
                 context.progress(
                         progressDone,
                         totalSegments,
-                        "生成数字人 %s 第 %d/%d 段".formatted(SdocMediaWriter.label(page), k + 1, plan.segments().size()));
+                        "生成数字人 %s 第 %d/%d 段"
+                                .formatted(
+                                        SdocMediaWriter.label(page),
+                                        k + 1,
+                                        plan.segments().size()));
                 if (pagePcm == null) {
                     pagePcm = readPcm(plan.audioFileId(), page);
                 }
-                segments.add(generate(context, docRef, plan, k, segment, pagePcm, image.imageUrl()));
+                segments.add(
+                        generate(context, docRef, plan, k, segment, pagePcm, image.imageUrl()));
                 progressDone++;
                 done.put(page.narrationId(), doneEntry(plan, digitalHumanId, segments));
                 var saved = new LinkedHashMap<String, Object>(previous);
@@ -177,10 +205,12 @@ public class AvatarRunner implements SdocJobRunner {
                                 narrationId,
                                 data -> {
                                     var copy = new LinkedHashMap<String, Object>(avatar);
-                                    if (!Objects.equals(avatar.get("audioHash"), data.get("audioHash"))) {
+                                    if (!Objects.equals(
+                                            avatar.get("audioHash"), data.get("audioHash"))) {
                                         // 生成期间重新配音：视频照存，标过期
                                         copy.put("stale", Boolean.TRUE);
-                                        warnings.add(labels.get(narrationId) + "的配音在生成期间被修改，数字人视频已标为过期");
+                                        warnings.add(
+                                                labels.get(narrationId) + "的配音在生成期间被修改，数字人视频已标为过期");
                                     }
                                     data.put("avatar", copy);
                                     return data;
@@ -219,17 +249,24 @@ public class AvatarRunner implements SdocJobRunner {
                         "sdoc/avatar/%s/%s-%d.wav".formatted(docRef, plan.audioHash(), index),
                         AUDIO_MIME,
                         job.ownerId());
-        var audioUrl = publicUrl(fileStorage.prepareExternalAccessByKey(audio.key(), AUDIO_URL_EXPIRY));
+        var audioUrl =
+                publicUrl(fileStorage.prepareExternalAccessByKey(audio.key(), AUDIO_URL_EXPIRY));
         var clip = wanS2vClient.generate(imageUrl, audioUrl, context::checkCancelled);
         var video =
                 fileStorage.uploadFromUrl(
                         clip.videoUrl(),
                         "sdoc/avatar/%s/%s.mp4".formatted(docRef, clip.taskId()),
                         VIDEO_MIME,
-                        job.ownerId());
-        var seconds = clip.durationSeconds() > 0 ? (int) Math.ceil(clip.durationSeconds()) : seconds(segment.durationMs());
+                        job.ownerId(),
+                        VIDEO_LIMITS);
+        var seconds =
+                clip.durationSeconds() > 0
+                        ? (int) Math.ceil(clip.durationSeconds())
+                        : seconds(segment.durationMs());
         digitalHumanVideoApi.chargeVideo(
-                job.ownerId(), seconds, "sdoc-avatar:%s:%s:%d".formatted(job.uid(), plan.page().narrationId(), index));
+                job.ownerId(),
+                seconds,
+                "sdoc-avatar:%s:%s:%d".formatted(job.uid(), plan.page().narrationId(), index));
         log.info("数字人视频段完成 job={} {} 第 {} 段 时长 {}s", job.uid(), label, index + 1, seconds);
         var result = new LinkedHashMap<String, Object>();
         result.put("fileId", video.fileId());
@@ -269,7 +306,8 @@ public class AvatarRunner implements SdocJobRunner {
     }
 
     /** 可沿用的已完成段：同一音频、同一数字人、段边界一致的前缀。 */
-    private static List<Map<String, Object>> reusable(Map<String, Object> done, Plan plan, Long digitalHumanId) {
+    private static List<Map<String, Object>> reusable(
+            Map<String, Object> done, Plan plan, Long digitalHumanId) {
         var entry = TranscriptRunner.mapOf(done.get(plan.page().narrationId()));
         if (!plan.audioHash().equals(entry.get("audioHash"))
                 || !digitalHumanId.toString().equals(stringOf(entry.get("digitalHumanId")))) {
@@ -280,7 +318,8 @@ public class AvatarRunner implements SdocJobRunner {
         for (var i = 0; i < segments.size() && i < plan.segments().size(); i++) {
             var segment = segments.get(i);
             var planned = plan.segments().get(i);
-            if (longOf(segment.get("startMs")) != planned.startMs() || longOf(segment.get("endMs")) != planned.endMs()) {
+            if (longOf(segment.get("startMs")) != planned.startMs()
+                    || longOf(segment.get("endMs")) != planned.endMs()) {
                 break;
             }
             reusable.add(segment);

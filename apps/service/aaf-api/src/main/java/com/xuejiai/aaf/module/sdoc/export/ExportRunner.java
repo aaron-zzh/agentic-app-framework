@@ -29,6 +29,7 @@ import com.xuejiai.aaf.common.exception.GlobalErrorCode;
 import com.xuejiai.aaf.common.util.JsonUtils;
 import com.xuejiai.aaf.framework.engine.document.DocHeadRow;
 import com.xuejiai.aaf.framework.engine.document.DocStore;
+import com.xuejiai.aaf.framework.storage.UploadLimits;
 import com.xuejiai.aaf.module.sdoc.doc.service.SdocDocService;
 import com.xuejiai.aaf.module.sdoc.export.ExportGeometry.Frame;
 import com.xuejiai.aaf.module.sdoc.export.ExportGeometry.Size;
@@ -46,15 +47,16 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 导出讲解视频执行器（{@link SdocJobKind#EXPORT}，AAF-144 #14407）。
  *
- * <p>读当前快照（记下版本号）→ 逐页：{@link SlideRenderer} 画背景静图、取整页配音 WAV（没有时按估算时长静音）、取未过期的数字人段视频、按
- * {@code cues} 生成本页 ASS → ffmpeg 合成本页片段 → concat 拼接为 MP4 → 上传为平台文件（所有者为任务所有者）。不烧录字幕时另输出整片 SRT。
+ * <p>读当前快照（记下版本号）→ 逐页：{@link SlideRenderer} 画背景静图、取整页配音 WAV（没有时按估算时长静音）、取未过期的数字人段视频、按 {@code cues}
+ * 生成本页 ASS → ffmpeg 合成本页片段 → concat 拼接为 MP4 → 上传为平台文件（所有者为任务所有者）。不烧录字幕时另输出整片 SRT。
  *
- * <p>数字人：输入 avatar 为 true 时，仅对配音为真实音频、数字人未过期（{@code stale != true} 且 audioHash 与配音一致）且有段的页叠加；其余页跳过叠加并记入报告，不报错。
- * 位置大小取分页视图 {@code tracks} 中 avatar 节点的 frame（圆形，取居中正方形）。
+ * <p>数字人：输入 avatar 为 true 时，仅对配音为真实音频、数字人未过期（{@code stale != true} 且 audioHash
+ * 与配音一致）且有段的页叠加；其余页跳过叠加并记入报告，不报错。 位置大小取分页视图 {@code tracks} 中 avatar 节点的 frame（圆形，取居中正方形）。
  *
  * <p>素材只用平台文件，且上传者须为任务所有者或文档所有者（防止在文档里写入他人文件 id 导出他人文件）；不满足的跳过并记入报告。
  *
- * <p>临时目录 {@code Files.createTempDirectory} 在结束（成功、失败、取消）时删除；ffmpeg 总时限 30 分钟。结果已有 fileId 时直接返回（幂等）。
+ * <p>临时目录 {@code Files.createTempDirectory} 在结束（成功、失败、取消）时删除；ffmpeg 总时限 30 分钟。结果已有 fileId
+ * 时直接返回（幂等）。
  */
 @Slf4j
 @Component
@@ -63,18 +65,25 @@ public class ExportRunner implements SdocJobRunner {
 
     private static final String VIDEO_MIME = "video/mp4";
     private static final String SRT_MIME = "text/plain";
+
+    /** 导出视频走独立上限，不放宽用户上传的默认限制；整片仍在内存上传，上限不宜过大。 */
+    private static final UploadLimits VIDEO_LIMITS =
+            new UploadLimits(Set.of(VIDEO_MIME), 500L * 1024 * 1024);
+
     private static final Duration TIME_LIMIT = Duration.ofMinutes(30);
+
     /** 无配音页估算：每字 250 毫秒，至少 3 秒。 */
     private static final long MS_PER_CHAR = 250;
+
     private static final long MIN_SILENT_MS = 3000;
     private static final long MIN_PAGE_MS = 1000;
-    private static final long MAX_ASSET_BYTES = 100L * 1024 * 1024;
     private static final String NOT_FOUND = "演示不存在或已被删除";
 
     private final DocStore docStore;
     private final SdocDocService docService;
     private final FileStoragePort fileStorage;
     private final FfmpegCli ffmpeg;
+    private final SlideImages slideImages;
 
     @Override
     public String kind() {
@@ -127,7 +136,10 @@ public class ExportRunner implements SdocJobRunner {
         var output = ExportGeometry.outputSize(design, shortSide);
         var scale = (double) output.width() / design.width();
         var avatarFrame = avatarFrameOf(paged.get("tracks"));
-        var avatarSquare = avatarFrame == null ? null : ExportGeometry.avatarSquare(avatarFrame, scale, output);
+        var avatarSquare =
+                avatarFrame == null
+                        ? null
+                        : ExportGeometry.avatarSquare(avatarFrame, scale, output);
         var report = new Report();
         if (withAvatar && avatarSquare == null) {
             report.warnings.add("分页视图没有数字人轨道，未叠加数字人");
@@ -149,11 +161,21 @@ public class ExportRunner implements SdocJobRunner {
             var srtCues = new ArrayList<ExportSubtitles.Cue>();
             long offsetMs = 0;
             try (var renderer =
-                    new SlideRenderer(units, design, output, fileId -> assetBytes(fileId, allowedUploaders))) {
+                    new SlideRenderer(
+                            units,
+                            design,
+                            output,
+                            fileId -> slideImages.assetBytes(fileId, allowedUploaders))) {
                 for (var page : pages) {
                     var label = label(page);
-                    context.progress(page.index(), total, "合成 第 %d/%d 页".formatted(page.index() + 1, pages.size()));
-                    var raw = page.index() < rawPages.size() ? rawPages.get(page.index()) : Map.<String, Object>of();
+                    context.progress(
+                            page.index(),
+                            total,
+                            "合成 第 %d/%d 页".formatted(page.index() + 1, pages.size()));
+                    var raw =
+                            page.index() < rawPages.size()
+                                    ? rawPages.get(page.index())
+                                    : Map.<String, Object>of();
                     var prefix = "p%03d".formatted(page.index() + 1);
 
                     // 背景静图
@@ -170,7 +192,7 @@ public class ExportRunner implements SdocJobRunner {
                     String audio = null;
                     long audioMs = 0;
                     if (audioFile != null) {
-                        var stored = allowedFile(audioFile, allowedUploaders);
+                        var stored = slideImages.allowedFile(audioFile, allowedUploaders);
                         if (stored != null && download(stored, dir.resolve(prefix + ".wav"))) {
                             audio = prefix + ".wav";
                             audioMs = wavDurationMs(dir.resolve(audio));
@@ -178,7 +200,8 @@ public class ExportRunner implements SdocJobRunner {
                             report.warnings.add(label + "的配音文件无法读取，按估算时长静音");
                         }
                     }
-                    var cueEnd = cues.stream().mapToLong(ExportSubtitles.Cue::endMs).max().orElse(0);
+                    var cueEnd =
+                            cues.stream().mapToLong(ExportSubtitles.Cue::endMs).max().orElse(0);
                     long durationMs;
                     if (audio != null) {
                         durationMs = Math.max(Math.max(audioMs, cueEnd), MIN_PAGE_MS);
@@ -196,7 +219,14 @@ public class ExportRunner implements SdocJobRunner {
                     if (withAvatar && avatarSquare != null && page.narrationId() != null) {
                         var reason = avatarMissingReason(narration, audio != null);
                         if (reason == null) {
-                            reason = downloadClips(narration, prefix, dir, durationMs, allowedUploaders, clips);
+                            reason =
+                                    downloadClips(
+                                            narration,
+                                            prefix,
+                                            dir,
+                                            durationMs,
+                                            allowedUploaders,
+                                            clips);
                         }
                         if (reason != null) {
                             clips.clear();
@@ -214,14 +244,30 @@ public class ExportRunner implements SdocJobRunner {
                                 StandardCharsets.UTF_8);
                     }
                     for (var cue : pageCues) {
-                        srtCues.add(new ExportSubtitles.Cue(cue.startMs() + offsetMs, cue.endMs() + offsetMs, cue.text()));
+                        srtCues.add(
+                                new ExportSubtitles.Cue(
+                                        cue.startMs() + offsetMs,
+                                        cue.endMs() + offsetMs,
+                                        cue.text()));
                     }
 
                     var target = prefix + ".mp4";
                     var spec =
                             new FfmpegCommands.PageSpec(
-                                    background, audio, durationMs, output, avatarSquare, clips, ass, target);
-                    ffmpeg.run(FfmpegCommands.page(ffmpeg.executable(), spec), dir, deadline, context::checkCancelled, label);
+                                    background,
+                                    audio,
+                                    durationMs,
+                                    output,
+                                    avatarSquare,
+                                    clips,
+                                    ass,
+                                    target);
+                    ffmpeg.run(
+                            FfmpegCommands.page(ffmpeg.executable(), spec),
+                            dir,
+                            deadline,
+                            context::checkCancelled,
+                            label);
                     segments.add(target);
                     offsetMs += durationMs;
                 }
@@ -229,7 +275,10 @@ public class ExportRunner implements SdocJobRunner {
 
             // 拼接
             context.progress(pages.size(), total, "拼接视频");
-            Files.writeString(dir.resolve("list.txt"), FfmpegCommands.concatList(segments), StandardCharsets.UTF_8);
+            Files.writeString(
+                    dir.resolve("list.txt"),
+                    FfmpegCommands.concatList(segments),
+                    StandardCharsets.UTF_8);
             ffmpeg.run(
                     FfmpegCommands.concat(ffmpeg.executable(), "list.txt", "out.mp4"),
                     dir,
@@ -245,7 +294,8 @@ public class ExportRunner implements SdocJobRunner {
                             Files.readAllBytes(dir.resolve("out.mp4")),
                             "sdoc/export/%s/%s.mp4".formatted(head.uid(), job.uid()),
                             VIDEO_MIME,
-                            job.ownerId());
+                            job.ownerId(),
+                            VIDEO_LIMITS);
             var result = new LinkedHashMap<String, Object>();
             result.put("fileId", video.fileId());
             result.put("url", "/api/system/files/%d/content".formatted(video.fileId()));
@@ -265,7 +315,11 @@ public class ExportRunner implements SdocJobRunner {
             context.saveResult(job.targetDocId(), result);
             log.info(
                     "导出视频完成 job={} 页数={} 时长={}ms 版本={} 文件={}",
-                    job.uid(), pages.size(), offsetMs, head.versionNo(), video.fileId());
+                    job.uid(),
+                    pages.size(),
+                    offsetMs,
+                    head.versionNo(),
+                    video.fileId());
             return new SdocJobOutcome(job.targetDocId(), result, report.toMap());
         } catch (IOException io) {
             log.error("导出视频读写临时文件失败 job={}", job.uid(), io);
@@ -284,14 +338,25 @@ public class ExportRunner implements SdocJobRunner {
             throw new BusinessException(GlobalErrorCode.NOT_FOUND, NOT_FOUND);
         }
         for (var attempt = 0; attempt < 3; attempt++) {
-            var head = docStore.findHeadById(docId)
-                    .orElseThrow(() -> new BusinessException(GlobalErrorCode.NOT_FOUND, NOT_FOUND));
+            var head =
+                    docStore.findHeadById(docId)
+                            .orElseThrow(
+                                    () ->
+                                            new BusinessException(
+                                                    GlobalErrorCode.NOT_FOUND, NOT_FOUND));
             if (docService.find(head.uid().toString()).isEmpty()) {
                 throw new BusinessException(GlobalErrorCode.NOT_FOUND, "演示不存在或无权读取");
             }
-            var snapshot = docStore.findSnapshotJson(docId)
-                    .map(json -> (Map<String, Object>) JsonUtils.parseObject(json, Map.class))
-                    .orElseThrow(() -> new BusinessException(GlobalErrorCode.NOT_FOUND, NOT_FOUND));
+            var snapshot =
+                    docStore.findSnapshotJson(docId)
+                            .map(
+                                    json ->
+                                            (Map<String, Object>)
+                                                    JsonUtils.parseObject(json, Map.class))
+                            .orElseThrow(
+                                    () ->
+                                            new BusinessException(
+                                                    GlobalErrorCode.NOT_FOUND, NOT_FOUND));
             var after = docStore.findHeadById(docId).orElse(head);
             if (Objects.equals(head.headVersionId(), after.headVersionId())) {
                 return new Loaded(head, snapshot);
@@ -322,9 +387,10 @@ public class ExportRunner implements SdocJobRunner {
                 if ("caption".equals(node.get("widget"))) {
                     var frame = ExportGeometry.frameOf(node.get("frame"));
                     var style = mapOf(node.get("style"));
-                    var size = style.get("size") instanceof Number n && n.doubleValue() > 0
-                            ? n.doubleValue()
-                            : ExportSubtitles.DEFAULT_FONT_SIZE;
+                    var size =
+                            style.get("size") instanceof Number n && n.doubleValue() > 0
+                                    ? n.doubleValue()
+                                    : ExportSubtitles.DEFAULT_FONT_SIZE;
                     return new ExportSubtitles.Style(
                             output,
                             frame == null ? null : ExportGeometry.scale(frame, scale),
@@ -358,7 +424,9 @@ public class ExportRunner implements SdocJobRunner {
         var result = new ArrayList<ExportSubtitles.Cue>();
         for (var cue : cues) {
             if (cue.startMs() < durationMs) {
-                result.add(new ExportSubtitles.Cue(cue.startMs(), Math.min(cue.endMs(), durationMs), cue.text()));
+                result.add(
+                        new ExportSubtitles.Cue(
+                                cue.startMs(), Math.min(cue.endMs(), durationMs), cue.text()));
             }
         }
         return result;
@@ -378,7 +446,11 @@ public class ExportRunner implements SdocJobRunner {
         var duration = mapOf(page.get("duration"));
         long manual = "manual".equals(duration.get("mode")) ? longOf(duration.get("ms")) : 0;
         var transcript = stringOf(narration.get("transcript"));
-        long byChars = transcript == null ? 0 : transcript.codePoints().filter(c -> !Character.isWhitespace(c)).count() * MS_PER_CHAR;
+        long byChars =
+                transcript == null
+                        ? 0
+                        : transcript.codePoints().filter(c -> !Character.isWhitespace(c)).count()
+                                * MS_PER_CHAR;
         if (manual > 0) {
             return Math.max(manual, MIN_PAGE_MS);
         }
@@ -418,7 +490,7 @@ public class ExportRunner implements SdocJobRunner {
             if (fileId == null || end <= start) {
                 continue;
             }
-            var stored = allowedFile(fileId, allowedUploaders);
+            var stored = slideImages.allowedFile(fileId, allowedUploaders);
             var name = "%s-a%d.mp4".formatted(prefix, k++);
             if (stored == null || !download(stored, dir.resolve(name))) {
                 return "数字人视频文件无法读取";
@@ -469,34 +541,6 @@ public class ExportRunner implements SdocJobRunner {
 
     // ---------------------------------------------------------------- 文件
 
-    /** 平台文件：上传者须为任务所有者或文档所有者；不满足或不存在时为空。 */
-    private StoredFile allowedFile(String fileId, Set<Long> allowedUploaders) {
-        try {
-            var stored = fileStorage.get(Long.valueOf(fileId));
-            if (stored == null || stored.uploaderId() == null || !allowedUploaders.contains(stored.uploaderId())) {
-                log.warn("导出跳过不属于文档或任务所有者的文件 fileId={}", fileId);
-                return null;
-            }
-            return stored;
-        } catch (NumberFormatException | BusinessException unavailable) {
-            return null;
-        }
-    }
-
-    /** 素材字节（供页面渲染）；超过 100 MB 或不可读时为空。 */
-    private byte[] assetBytes(String fileId, Set<Long> allowedUploaders) {
-        var stored = allowedFile(fileId, allowedUploaders);
-        if (stored == null || stored.size() > MAX_ASSET_BYTES) {
-            return null;
-        }
-        try (var in = fileStorage.openByKey(stored.key())) {
-            return in.readAllBytes();
-        } catch (IOException | RuntimeException unreadable) {
-            log.warn("导出读取素材失败 fileId={}: {}", fileId, unreadable.getMessage());
-            return null;
-        }
-    }
-
     /** 下载平台文件到临时目录；失败返回 false。 */
     private boolean download(StoredFile stored, Path target) {
         try (var in = fileStorage.openByKey(stored.key())) {
@@ -513,13 +557,15 @@ public class ExportRunner implements SdocJobRunner {
             return;
         }
         try (var walk = Files.walk(dir)) {
-            walk.sorted(Comparator.reverseOrder()).forEach(path -> {
-                try {
-                    Files.deleteIfExists(path);
-                } catch (IOException ignored) {
-                    // 继续删除其余文件
-                }
-            });
+            walk.sorted(Comparator.reverseOrder())
+                    .forEach(
+                            path -> {
+                                try {
+                                    Files.deleteIfExists(path);
+                                } catch (IOException ignored) {
+                                    // 继续删除其余文件
+                                }
+                            });
         } catch (IOException | RuntimeException failure) {
             log.warn("导出临时目录删除失败 dir={}: {}", dir, failure.getMessage());
         }
@@ -527,7 +573,8 @@ public class ExportRunner implements SdocJobRunner {
 
     // ---------------------------------------------------------------- 工具
 
-    private static Map<String, Object> entry(PresentationPages.Page page, String key, String value) {
+    private static Map<String, Object> entry(
+            PresentationPages.Page page, String key, String value) {
         var map = new LinkedHashMap<String, Object>();
         map.put("page", page.index());
         map.put(key, value);

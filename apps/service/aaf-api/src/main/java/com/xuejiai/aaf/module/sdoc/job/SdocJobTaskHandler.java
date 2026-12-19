@@ -110,7 +110,8 @@ public class SdocJobTaskHandler implements TaskHandler {
 
     /** 串联下一种任务：在所有者身份与其组织、工作区上下文中提交；失败不影响本任务。 */
     private void submitNext(SdocJobRow job, SdocJobOutcome outcome) {
-        if (!(job.input() != null && job.input().get("next") instanceof List<?> next) || next.isEmpty()) {
+        if (!(job.input() != null && job.input().get("next") instanceof List<?> next)
+                || next.isEmpty()) {
             return;
         }
         try {
@@ -121,11 +122,17 @@ public class SdocJobTaskHandler implements TaskHandler {
                             inOrgContext(
                                     job,
                                     () -> {
-                                        successors.forEach(successor -> successor.submitNext(job, outcome));
+                                        successors.forEach(
+                                                successor -> successor.submitNext(job, outcome));
                                         return null;
                                     }));
         } catch (RuntimeException failure) {
-            log.warn("串联下一任务失败 uid={} kind={}: {}", job.uid(), job.kind(), failure.getMessage(), failure);
+            log.warn(
+                    "串联下一任务失败 uid={} kind={}: {}",
+                    job.uid(),
+                    job.kind(),
+                    failure.getMessage(),
+                    failure);
         }
     }
 

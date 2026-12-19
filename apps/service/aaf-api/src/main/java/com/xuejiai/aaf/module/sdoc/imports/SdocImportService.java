@@ -62,7 +62,8 @@ public class SdocImportService {
         }
         var title = blankToNull(input.title());
         if (title != null && title.length() > MAX_TITLE_LENGTH) {
-            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "标题不超过 " + MAX_TITLE_LENGTH + " 个字符");
+            throw new BusinessException(
+                    GlobalErrorCode.BAD_REQUEST, "标题不超过 " + MAX_TITLE_LENGTH + " 个字符");
         }
         if (input.position() != null && input.position() < 0) {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "追加位置不能为负数");
@@ -78,7 +79,10 @@ public class SdocImportService {
         if (target != null) {
             var head = appendTarget(target);
             targetDocId = head.id();
-            type = head.typeUid() == null ? null : docService.typeByUid(head.typeUid()).orElse(null);
+            type =
+                    head.typeUid() == null
+                            ? null
+                            : docService.typeByUid(head.typeUid()).orElse(null);
             job.put("mode", SdocImportRunner.MODE_APPEND);
             job.put("target", head.uid().toString());
             job.put("targetTitle", head.title());
@@ -87,7 +91,11 @@ public class SdocImportService {
             type =
                     docService
                             .typeByName(typeName)
-                            .orElseThrow(() -> new BusinessException(GlobalErrorCode.BAD_REQUEST, "类型不存在：" + typeName));
+                            .orElseThrow(
+                                    () ->
+                                            new BusinessException(
+                                                    GlobalErrorCode.BAD_REQUEST,
+                                                    "类型不存在：" + typeName));
             job.put("mode", SdocImportRunner.MODE_CREATE);
             job.put("typeName", type.typeName());
             job.put("title", title);
@@ -106,7 +114,11 @@ public class SdocImportService {
         // 导入后自动串联讲稿、配音、数字人（AAF-144 #14406）
         var chain =
                 SdocMediaService.chainOptions(
-                        input.next(), input.voice(), input.rate(), input.digitalHumanId(), input.idempotencyKey());
+                        input.next(),
+                        input.voice(),
+                        input.rate(),
+                        input.digitalHumanId(),
+                        input.idempotencyKey());
         if (!chain.isEmpty() && !SdocMediaService.isPresentation(type)) {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "只有演示可以在导入后自动生成讲稿、配音与数字人");
         }
@@ -121,7 +133,8 @@ public class SdocImportService {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "没有选择文件");
         }
         if (fileIds.size() > MAX_FILES) {
-            throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "一次至多导入 " + MAX_FILES + " 个文件");
+            throw new BusinessException(
+                    GlobalErrorCode.BAD_REQUEST, "一次至多导入 " + MAX_FILES + " 个文件");
         }
         if (new LinkedHashSet<>(fileIds).size() != fileIds.size()) {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "文件重复");
@@ -135,11 +148,13 @@ public class SdocImportService {
                                     () ->
                                             new BusinessException(
                                                     GlobalErrorCode.BAD_REQUEST,
-                                                    stored.originalName() + "：不支持的文件格式（支持 PDF、PNG、JPEG、WEBP、Markdown）"));
+                                                    stored.originalName()
+                                                            + "：不支持的文件格式（支持 PDF、PNG、JPEG、WEBP、Markdown）"));
             if (stored.size() > reader.maxBytes()) {
                 throw new BusinessException(
                         GlobalErrorCode.BAD_REQUEST,
-                        "%s：超过 %d MB".formatted(stored.originalName(), reader.maxBytes() / 1024 / 1024));
+                        "%s：超过 %d MB"
+                                .formatted(stored.originalName(), reader.maxBytes() / 1024 / 1024));
             }
             var file = new LinkedHashMap<String, Object>();
             file.put("fileId", stored.fileId());
@@ -155,16 +170,24 @@ public class SdocImportService {
         var userId =
                 operatorContext
                         .currentOwnerId()
-                        .orElseThrow(() -> new BusinessException(GlobalErrorCode.UNAUTHORIZED, "未登录"));
+                        .orElseThrow(
+                                () -> new BusinessException(GlobalErrorCode.UNAUTHORIZED, "未登录"));
         var doc =
                 docService
                         .find(ref)
-                        .orElseThrow(() -> new BusinessException(GlobalErrorCode.NOT_FOUND, "追加的目标文档不存在或无权修改"));
+                        .orElseThrow(
+                                () ->
+                                        new BusinessException(
+                                                GlobalErrorCode.NOT_FOUND, "追加的目标文档不存在或无权修改"));
         var head =
                 docStore.findHead(doc.uid())
-                        .orElseThrow(() -> new BusinessException(GlobalErrorCode.NOT_FOUND, "追加的目标文档不存在或无权修改"));
+                        .orElseThrow(
+                                () ->
+                                        new BusinessException(
+                                                GlobalErrorCode.NOT_FOUND, "追加的目标文档不存在或无权修改"));
         if (head.builtin()) {
-            throw new BusinessException(GlobalErrorCode.FORBIDDEN, "内置文档只读：「" + head.title() + "」，可先创建副本");
+            throw new BusinessException(
+                    GlobalErrorCode.FORBIDDEN, "内置文档只读：「" + head.title() + "」，可先创建副本");
         }
         if (!userId.equals(head.ownerId())) {
             throw new BusinessException(GlobalErrorCode.NOT_FOUND, "追加的目标文档不存在或无权修改");

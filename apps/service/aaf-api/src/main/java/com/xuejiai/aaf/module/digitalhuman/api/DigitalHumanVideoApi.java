@@ -1,5 +1,7 @@
 package com.xuejiai.aaf.module.digitalhuman.api;
 
+import java.util.Optional;
+
 /**
  * 数字人模块对其他业务模块暴露的口型视频能力（AAF-144 演示数字人）：读形象图、估算与扣除积分。
  *
@@ -14,6 +16,13 @@ public interface DigitalHumanVideoApi {
      * @throws com.xuejiai.aaf.common.exception.BusinessException 数字人不存在、无权使用、已归档、没有形象图，或形象图不是公网地址
      */
     AvatarImage requireAvatarImage(Long digitalHumanId);
+
+    /**
+     * 数字人关联助理的编码（{@code ai_assistant.code}，即助理框架的 {@code AssistantId}）；数字人须可用，未关联或助理已删除时为空。
+     *
+     * @throws com.xuejiai.aaf.common.exception.BusinessException 数字人不存在、无权使用或已归档
+     */
+    Optional<String> linkedAssistantCode(Long digitalHumanId);
 
     /** 一段视频按时长估算的积分（沿用数字人视频规则）。 */
     int estimateVideoCredits(int seconds);

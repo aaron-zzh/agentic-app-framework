@@ -21,7 +21,8 @@ import com.xuejiai.aaf.module.sdoc.media.SdocMediaService;
 import lombok.RequiredArgsConstructor;
 
 /**
- * 提交导出讲解视频任务（AAF-144 #14407）：校验后写入 {@code sdoc_job}（种类 {@link SdocJobKind#EXPORT}）并入队，由 {@link ExportRunner} 异步执行。
+ * 提交导出讲解视频任务（AAF-144 #14407）：校验后写入 {@code sdoc_job}（种类 {@link SdocJobKind#EXPORT}）并入队，由 {@link
+ * ExportRunner} 异步执行。
  *
  * <p>校验：目标本人可读（内置示例也可）、未进垃圾箱、类型为演示且至少一页；分辨率为 1080p / 720p；服务器能运行 ffmpeg（检测不到即「服务器未安装 ffmpeg」）。
  *
@@ -47,9 +48,10 @@ public class SdocExportService {
         operatorContext
                 .currentOwnerId()
                 .orElseThrow(() -> new BusinessException(GlobalErrorCode.UNAUTHORIZED, "未登录"));
-        var resolution = input.resolution() == null || input.resolution().isBlank()
-                ? ExportGeometry.RESOLUTION_1080P
-                : input.resolution().trim();
+        var resolution =
+                input.resolution() == null || input.resolution().isBlank()
+                        ? ExportGeometry.RESOLUTION_1080P
+                        : input.resolution().trim();
         ExportGeometry.shortSideOf(resolution);
         var head = readablePresentation(input.target());
         ffmpeg.requireAvailable();
@@ -73,14 +75,17 @@ public class SdocExportService {
         var doc =
                 docService
                         .find(ref.trim())
-                        .orElseThrow(() -> new BusinessException(GlobalErrorCode.NOT_FOUND, NOT_FOUND));
+                        .orElseThrow(
+                                () -> new BusinessException(GlobalErrorCode.NOT_FOUND, NOT_FOUND));
         var head =
                 docStore.findHead(doc.uid())
-                        .orElseThrow(() -> new BusinessException(GlobalErrorCode.NOT_FOUND, NOT_FOUND));
+                        .orElseThrow(
+                                () -> new BusinessException(GlobalErrorCode.NOT_FOUND, NOT_FOUND));
         if (!"ACTIVE".equals(head.status())) {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "垃圾箱中的文档不能导出，请先恢复");
         }
-        var type = head.typeUid() == null ? null : docService.typeByUid(head.typeUid()).orElse(null);
+        var type =
+                head.typeUid() == null ? null : docService.typeByUid(head.typeUid()).orElse(null);
         if (!SdocMediaService.isPresentation(type)) {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "只有演示可以导出讲解视频");
         }
