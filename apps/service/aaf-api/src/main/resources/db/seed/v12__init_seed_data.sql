@@ -55,9 +55,10 @@ ON CONFLICT (config_key) WHERE deleted = FALSE DO NOTHING;
 
 -- 动态存储规格保存在 sys_file_config；真实 AK/SK 仅由 credentialRef 从 YAML/ENV 解析。
 -- 云端 seed 是待填写真实参数的候选配置；设为主配置前会执行上传、回读和删除验证。
+-- 主存储默认为下方「阿里云 OSS（私有）」：数字人等需要供应商可下载的地址（预签名），本地存储做不到；本地存储保留为候选。
 INSERT INTO sys_file_config (name, storage_type, config, master)
-SELECT '本地存储', 'LOCAL', '{"basePath":"./aaf-files","domain":"http://localhost:8080"}', TRUE
-WHERE NOT EXISTS (SELECT 1 FROM sys_file_config WHERE master = TRUE AND deleted = FALSE);
+SELECT '本地存储', 'LOCAL', '{"basePath":"./aaf-files","domain":"http://localhost:8080"}', FALSE
+WHERE NOT EXISTS (SELECT 1 FROM sys_file_config WHERE name = '本地存储' AND deleted = FALSE);
 
 INSERT INTO sys_file_config (name, storage_type, config, master)
 SELECT
@@ -82,12 +83,12 @@ WHERE NOT EXISTS (
 
 INSERT INTO sys_file_config (name, storage_type, config, master)
 SELECT
-    '阿里云 OSS（私有示例）',
+    '阿里云 OSS（私有）',
     'OSS',
-    '{"endpoint":"oss-cn-hangzhou.aliyuncs.com","bucketName":"aaf-private-example-bucket","roleArn":"","stsEndpoint":"sts.aliyuncs.com","domain":"","enablePublicAccess":false,"downloadUrlExpirySeconds":3600,"durationSeconds":3600,"credentialRef":"oss-default"}',
-    FALSE
+    '{"endpoint":"oss-cn-beijing.aliyuncs.com","bucketName":"aaf-public","roleArn":"","stsEndpoint":"sts.aliyuncs.com","domain":"","enablePublicAccess":false,"downloadUrlExpirySeconds":3600,"durationSeconds":3600,"credentialRef":"oss-default"}',
+    TRUE
 WHERE NOT EXISTS (
-    SELECT 1 FROM sys_file_config WHERE name = '阿里云 OSS（私有示例）' AND deleted = FALSE
+    SELECT 1 FROM sys_file_config WHERE (name = '阿里云 OSS（私有）' OR master = TRUE) AND deleted = FALSE
 );
 
 -- ==================== 短信模板 ====================
@@ -2263,6 +2264,38 @@ WHERE admin_copy.code = 'user.assistant.default.' || admin_user.id
   AND admin_copy.is_default = TRUE
   AND admin_copy.deleted = FALSE
 ON CONFLICT (assistant_id, role_id) DO NOTHING;
+
+-- admin 默认 Assistant 关联的讲解数字人：在线演示与视频课程（AAF-144）默认用它的形象图生成口型视频、用它关联的助理写讲稿。
+-- 形象图为 CDN 公网地址，数字人视频生成可直接使用；与助理双向绑定（digital_human.assistant_id）。
+INSERT INTO digital_human (
+    org_id, name, description, tags, avatar_image_url, appearance, voice_config,
+    assistant_id, status, owner_id, create_by, create_by_type, create_time, update_time, deleted
+)
+SELECT
+    (SELECT o.id FROM sys_organization o WHERE o.type = 'personal' AND o.owner_id = admin_user.id AND o.deleted = FALSE LIMIT 1),
+    '讲解老师',
+    '在线演示与视频课程的默认讲解数字人',
+    '["讲解","教学"]',
+    'https://cdn.aaronzzh.cn/video/dh-1.jpg',
+    '{"style":"讲解"}',
+    '{"provider":"aliyun","presetVoiceId":"xiaoyun","voiceName":"小云","speechRate":0,"pitchRate":0,"volume":50}',
+    admin_copy.id,
+    'active',
+    admin_user.id,
+    admin_user.id,
+    'USER',
+    CURRENT_TIMESTAMP,
+    CURRENT_TIMESTAMP,
+    FALSE
+FROM ai_assistant admin_copy
+JOIN sys_user admin_user ON admin_user.id = admin_copy.user_id AND admin_user.username = 'admin'
+WHERE admin_copy.code = 'user.assistant.default.' || admin_user.id
+  AND admin_copy.is_default = TRUE
+  AND admin_copy.deleted = FALSE
+  AND NOT EXISTS (
+      SELECT 1 FROM digital_human dh
+      WHERE dh.assistant_id = admin_copy.id AND dh.deleted = FALSE
+  );
 
 -- 企业运营助理角色挂载：挂到系统默认模板供后续用户复制，同时补齐已经存在的默认用户副本（含上方 admin 副本）。
 -- 必须位于 admin 副本创建与模板绑定复制之后，全新库按文件顺序执行也能挂到 admin。

@@ -112,7 +112,7 @@ COMMENT ON COLUMN sdoc_version.parent_version_id IS '上一版本';
 COMMENT ON COLUMN sdoc_version.root_hash IS '根对象（doc）哈希';
 COMMENT ON COLUMN sdoc_version.schema_version IS '文档 JSON 的格式版本';
 COMMENT ON COLUMN sdoc_version.command_batch IS '自上一版本以来的指令批；源码保存、内置入库为空';
-COMMENT ON COLUMN sdoc_version.source IS '来源：EDIT / SOURCE / IMPORT / TEMPLATE / BUILTIN / PROPOSAL';
+COMMENT ON COLUMN sdoc_version.source IS '来源：EDIT / SOURCE / IMPORT / TEMPLATE / BUILTIN / PROPOSAL / COPY / AI（讲稿、配音、数字人等异步任务写入）';
 COMMENT ON COLUMN sdoc_version.proposal_id IS '来源提案；外键随提案表（sdoc_proposal）建立时补';
 COMMENT ON COLUMN sdoc_version.idempotency_key IS '保存幂等键，同文档内唯一';
 COMMENT ON COLUMN sdoc_version.author_type IS '作者类型：USER / ASSISTANT / SYSTEM';
