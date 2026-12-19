@@ -59,7 +59,7 @@ const content: AppStructureContent = {
                       { key: "voice", label: "语音", icon: "mic", command: "tool.voice" }
                     ]
                   },
-                  // 在线演示的插件命令：导入插件、录制插件（见 data/presentation.ts）
+                  // 在线演示的插件命令：导入插件、导出视频插件（见 data/presentation.ts）
                   {
                     label: "在线演示",
                     items: [
@@ -71,7 +71,7 @@ const content: AppStructureContent = {
                       },
                       {
                         key: "record-video",
-                        label: "录制视频",
+                        label: "导出视频",
                         icon: "clapperboard",
                         command: "presentation.record"
                       }

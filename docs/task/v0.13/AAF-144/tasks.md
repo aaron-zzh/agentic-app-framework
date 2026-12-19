@@ -56,3 +56,15 @@ related:
 - **优先级**：P1
 - **状态**：✅ 已完成（未编译、未运行）——后端 SdocJobSuccessor + SdocMediaChain；前端导入窗口三个串联勾选，勾数字人须选数字人并提示按生成时长计费（不估算积分）
 - 导入窗口可勾选「起草讲稿 → 配音 → 生成数字人」；前一步成功后后端提交下一步（任务 `input.next`）；数字人一步提交前显示预计时长与积分。
+
+### #14407 导出讲解视频（ffmpeg）
+
+- **优先级**：P0
+- **状态**：✅ 已完成（未编译、未运行）——export 包：SdocExportService + ExportRunner + FfmpegCli；SdocJob 增 result 字段
+- 通用任务新种类 `EXPORT`：每页 PDF 渲染图（PDFBox）+ 圆形数字人视频（按段）+ 字幕（由字级时间生成 ASS，可选烧录）+ 整页配音，ffmpeg 逐页合成后拼接为 MP4，存为平台文件；服务器需安装 ffmpeg（12-14 经人类同意）。
+
+### #14408～#14411 讲稿改由助理生成
+
+- **优先级**：P1
+- **状态**：📝 方案待审核
+- 见 [assistant-media-design.md](assistant-media-design.md)。

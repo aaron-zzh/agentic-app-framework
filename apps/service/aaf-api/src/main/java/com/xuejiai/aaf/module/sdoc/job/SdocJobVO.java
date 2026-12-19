@@ -11,6 +11,7 @@ import java.util.Map;
  * @param progress 进度 0～100
  * @param step 当前步骤
  * @param input 输入
+ * @param result 按种类的结果；导出为 {fileId, url, durationMs, subtitleFileId?, versionNo}；没有时为空
  * @param targetDocUid 结果或追加的文档 uid；没有时为空
  * @param report 报告
  * @param failureMessage 失败原因
@@ -24,6 +25,7 @@ public record SdocJobVO(
         int progress,
         String step,
         Map<String, Object> input,
+        Map<String, Object> result,
         String targetDocUid,
         Object report,
         String failureMessage,
@@ -38,6 +40,7 @@ public record SdocJobVO(
                 row.progress(),
                 row.step(),
                 row.input() == null ? Map.of() : row.input(),
+                row.result(),
                 row.targetDocUid() == null ? null : row.targetDocUid().toString(),
                 row.report(),
                 row.failureDetail(),

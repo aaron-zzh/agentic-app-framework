@@ -369,7 +369,7 @@ CREATE TABLE sdoc_job (
     update_time     TIMESTAMP(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uk_sdoc_job_uid UNIQUE (uid),
     CONSTRAINT uk_sdoc_job_idem UNIQUE (owner_id, idempotency_key),
-    CONSTRAINT ck_sdoc_job_kind CHECK (kind IN ('IMPORT', 'TRANSCRIPT', 'NARRATION', 'AVATAR')),
+    CONSTRAINT ck_sdoc_job_kind CHECK (kind IN ('IMPORT', 'TRANSCRIPT', 'NARRATION', 'AVATAR', 'EXPORT')),
     CONSTRAINT ck_sdoc_job_status CHECK (status IN ('PENDING', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED')),
     CONSTRAINT ck_sdoc_job_progress CHECK (progress BETWEEN 0 AND 100)
 );
@@ -378,7 +378,7 @@ CREATE INDEX idx_sdoc_job_active ON sdoc_job (owner_id) WHERE status IN ('PENDIN
 
 COMMENT ON TABLE sdoc_job IS '智能文档异步任务：导入、起草讲稿、配音、数字人口型视频；进度经全局事件 sdoc.job.* 推送';
 COMMENT ON COLUMN sdoc_job.uid IS '对外标识';
-COMMENT ON COLUMN sdoc_job.kind IS '种类：IMPORT / TRANSCRIPT / NARRATION / AVATAR';
+COMMENT ON COLUMN sdoc_job.kind IS '种类：IMPORT / TRANSCRIPT / NARRATION / AVATAR / EXPORT';
 COMMENT ON COLUMN sdoc_job.target_doc_id IS '作用或生成的文档：追加时为目标，新建成功后为结果';
 COMMENT ON COLUMN sdoc_job.input IS '按种类的输入；导入为 {mode, typeName, title, position, files[{fileId, name, format}]}';
 COMMENT ON COLUMN sdoc_job.status IS '状态：PENDING / RUNNING / SUCCEEDED / FAILED / CANCELLED';

@@ -8,7 +8,7 @@
  * 版本历史：useSdocVersions 分页列版本（不含内容），useSdocVersionDoc 读单个版本的整份文档（版本不可变，不过期）。
  * 写入：保存类修改（useSaveSdocDocSource、useUpdateSdocDocContent）以完整文档缓存为基线，成功后写回返回的文档并只失效
  * 该文档相关的查询（含版本列表）、各分区列表与定义查询（定义类文档）；冲突时提示刷新，不自动覆盖。新建、垃圾箱、收藏与收集箱各有 hook。
- * 异步任务：useSdocJobs 列本人任务，提交导入、重试、取消各有 hook；任务事件 sdoc.job.* 由 useSdocJobEvents 合进缓存。
+ * 异步任务：useSdocJobs 列本人任务，提交导入、媒体、导出视频、重试、取消各有 hook；任务事件 sdoc.job.* 由 useSdocJobEvents 合进缓存。
  *
  * @example
  * const { data: docs } = useSdocDocs({ section: "recent" })
@@ -47,6 +47,7 @@ import {
   type DocResolver,
   SdocConflictError,
   type SdocCreateSource,
+  type SdocExportRequest,
   type SdocImportRequest,
   type SdocJob,
   type SdocJobKind,
@@ -693,6 +694,16 @@ export function useSubmitSdocMedia() {
   const written = useJobWritten()
   return useMutation({
     mutationFn: (request: SdocMediaRequest) => docs.submitMedia(request),
+    onSuccess: written
+  })
+}
+
+/** 提交导出讲解视频任务（AAF-144 #14407）；幂等键由调用方每次提交新生成，进度与结果由 useSdocJobEvents 合进任务列表 */
+export function useSubmitSdocExport() {
+  const { docs } = useSdocRuntime()
+  const written = useJobWritten()
+  return useMutation({
+    mutationFn: (request: SdocExportRequest) => docs.submitExport(request),
     onSuccess: written
   })
 }

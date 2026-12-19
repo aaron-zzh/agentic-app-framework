@@ -173,9 +173,9 @@ export const SDOC_MODULE_DOCS: SdocDocSummary[] = [
   moduleDoc({
     uid: "0193f000-0000-7000-8000-00000000d013",
     key: "sdoc.presentation-record",
-    title: "录制视频",
+    title: "导出视频",
     summary:
-      "录制插件的模块（浮层）：收到 presentation.record 时打开录制对话框，选数字人与比例，提交后端录制任务（后端待接入）",
+      "导出视频插件的模块（浮层）：收到 presentation.record 时打开导出对话框，选分辨率、烧录字幕与叠加数字人，提交后端导出任务并显示进度与结果",
     part: "工具箱",
     props: propsSchema(emptyProps),
     commands: ["presentation.record"]

@@ -808,8 +808,8 @@ export const PRESENTATION_PLUGIN_DOCS: SdocDocSummary[] = [
   pluginDoc(
     PRESENTATION_UIDS.pluginRecord,
     "p-record",
-    "录制",
-    "把演示录制成视频：后端逐帧渲染分页画面，混入配音并叠加数字人视频",
+    "导出视频",
+    "把演示导出为讲解视频：后端逐帧渲染分页画面与字幕，混入配音并叠加数字人视频，合成 MP4",
     {
       key: "presentation.record",
       modules: ["sdoc.presentation-record"],

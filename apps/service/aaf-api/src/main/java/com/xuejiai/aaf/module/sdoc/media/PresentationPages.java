@@ -10,7 +10,7 @@ import java.util.Map;
  * narration} 指向配音单元（与 {@code PresentationImportHandler} 的组装一致）；页没有写 narration 时取 section 子单元中 {@code
  * semantic = narration} 的第一个。
  */
-final class PresentationPages {
+public final class PresentationPages {
 
     private static final int MAX_DEPTH = 8;
 
@@ -27,7 +27,7 @@ final class PresentationPages {
      * @param text 页上提取的文字（标题、正文），不含讲稿
      * @param narration 配音单元的 data（只读副本）；没有时为空 Map
      */
-    record Page(
+    public record Page(
             int index,
             String pageId,
             String sectionId,
@@ -36,8 +36,8 @@ final class PresentationPages {
             String text,
             Map<String, Object> narration) {}
 
-    /** 快照中的全部页，按分页视图顺序。 */
-    static List<Page> read(Map<String, Object> snapshot) {
+    /** 快照中的全部页，按分页视图顺序（导出 #14407 也用）。 */
+    public static List<Page> read(Map<String, Object> snapshot) {
         var units = unitsOf(snapshot);
         var pages = new ArrayList<Page>();
         var index = 0;
@@ -70,7 +70,7 @@ final class PresentationPages {
     }
 
     /** 内容层单元表。 */
-    static Map<?, ?> unitsOf(Map<String, Object> snapshot) {
+    public static Map<?, ?> unitsOf(Map<String, Object> snapshot) {
         return snapshot.get("content") instanceof Map<?, ?> content
                         && content.get("units") instanceof Map<?, ?> units
                 ? units
@@ -128,7 +128,7 @@ final class PresentationPages {
         return unit instanceof Map<?, ?> map && "narration".equals(map.get("semantic"));
     }
 
-    static Map<?, ?> dataOf(Object unit) {
+    public static Map<?, ?> dataOf(Object unit) {
         return unit instanceof Map<?, ?> map && map.get("data") instanceof Map<?, ?> data ? data : Map.of();
     }
 

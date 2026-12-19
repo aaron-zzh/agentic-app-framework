@@ -47,8 +47,8 @@ export interface SdocVersionPage {
   total: number
 }
 
-/** 异步任务种类：导入、起草讲稿、配音、数字人 */
-export type SdocJobKind = "IMPORT" | "TRANSCRIPT" | "NARRATION" | "AVATAR"
+/** 异步任务种类：导入、起草讲稿、配音、数字人、导出视频 */
+export type SdocJobKind = "IMPORT" | "TRANSCRIPT" | "NARRATION" | "AVATAR" | "EXPORT"
 
 /** 异步任务状态：排队、处理中、成功、失败、已取消 */
 export type SdocJobStatus = "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED"
@@ -67,6 +67,8 @@ export interface SdocJob {
   /** 结果或追加的文档（摘要）；新建尚未成功或无权读取时为空 */
   targetDoc?: SdocDocSummary
   /** 报告；导入为 {warnings, files[{name, format, pages, textlessPages}]} */
+  /** 按种类的结果（如导出的 fileId、url、durationMs）；未结束时为空 */
+  result?: Record<string, unknown>
   report?: Record<string, unknown>
   /** 失败原因（中文） */
   failureMessage?: string
@@ -103,7 +105,61 @@ export interface SdocImportRequest {
 }
 
 /** 演示的媒体任务种类：起草讲稿、配音、数字人口型视频（AAF-144） */
-export type SdocMediaKind = Exclude<SdocJobKind, "IMPORT">
+export type SdocMediaKind = Exclude<SdocJobKind, "IMPORT" | "EXPORT">
+
+/** 导出视频的分辨率 */
+export type SdocExportResolution = "1080p" | "720p"
+
+/** 提交导出讲解视频（后端 SdocExportInput，AAF-144 #14407） */
+export interface SdocExportRequest {
+  /** 演示的 uid 或短码 */
+  target: string
+  /** 把字幕烧录进画面；默认 true */
+  burnSubtitles?: boolean
+  /** 叠加数字人视频；默认 true */
+  avatar?: boolean
+  /** 默认 1080p */
+  resolution?: SdocExportResolution
+  /** 幂等键：每次提交新生成 */
+  idempotencyKey: string
+}
+
+/**
+ * 导出任务成功后的结果视频：平台文件 ID、可选的直接地址、时长与可选的字幕文件。
+ * 后端 SdocJob 暂无 result 字段，前端从 report.result、report 或 input.result 中解析（见 exportResultOf）。
+ */
+export interface SdocExportResult {
+  fileId: string
+  url?: string
+  durationMs?: number
+  subtitleFileId?: string
+}
+
+/** 平台文件 ID：后端可能给字符串或数字 */
+function fileIdOf(value: unknown): string | undefined {
+  if (typeof value === "string" && value) return value
+  if (typeof value === "number" && Number.isFinite(value)) return String(value)
+  return undefined
+}
+
+/**
+ * 导出任务的结果视频；不是导出任务、未成功或取不到文件 ID 与地址时为 null。
+ * 取自任务结果 result（后端导出成功时写入 fileId、url、durationMs、subtitleFileId）。
+ */
+export function exportResultOf(job: SdocJob): SdocExportResult | null {
+  if (job.kind !== "EXPORT" || job.status !== "SUCCEEDED") return null
+  const result = job.result
+  if (!result) return null
+  const fileId = fileIdOf(result.fileId)
+  const url = typeof result.url === "string" && result.url ? result.url : undefined
+  if (!fileId && !url) return null
+  return {
+    fileId: fileId ?? "",
+    url,
+    durationMs: typeof result.durationMs === "number" ? result.durationMs : undefined,
+    subtitleFileId: fileIdOf(result.subtitleFileId)
+  }
+}
 
 /** 提交演示的讲稿、配音或数字人任务（后端 SdocMediaInput） */
 export interface SdocMediaRequest {
@@ -222,6 +278,11 @@ export interface DocResolver {
    * 进度与结果同样经事件 sdoc.job.* 通知。参数不合法或无权修改时 reject，带后端说明
    */
   submitMedia(request: SdocMediaRequest): Promise<SdocJob>
+  /**
+   * 提交导出讲解视频任务（AAF-144 #14407）：后端逐帧渲染分页画面、混入配音、按选项烧录字幕与叠加数字人，
+   * 合成 MP4 存为平台文件；不改文档。进度与结果经事件 sdoc.job.* 通知，结果见 exportResultOf
+   */
+  submitExport(request: SdocExportRequest): Promise<SdocJob>
   /** 重试失败或已取消的任务 */
   retryJob(uid: string): Promise<SdocJob>
   /** 取消排队或处理中的任务 */

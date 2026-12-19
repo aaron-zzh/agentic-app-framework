@@ -234,6 +234,26 @@ extend type Mutation {
   同一 idempotencyKey 重复提交返回同一任务
   """
   submitSdocMedia(input: SdocMediaInput!): SdocJob!
+  """
+  提交导出讲解视频任务（EXPORT，AAF-144 #14407）：后端用 ffmpeg 逐页合成（页面图 + 配音 + 数字人 + 字幕）后拼接为 MP4，存为平台文件。
+  成功结果 result：{ fileId, url, durationMs, versionNo, subtitleFileId? }；report 列出静音页、数字人缺失或过期的页、跳过的元素。
+  本人可读即可（内置示例也可导出）；同一 idempotencyKey 重复提交返回同一任务
+  """
+  submitSdocExport(input: SdocExportInput!): SdocJob!
+}
+
+"提交导出讲解视频（AAF-144 #14407）"
+input SdocExportInput {
+  "演示的 uid 或短码；本人可读即可"
+  target: String!
+  "烧录字幕；为 false 时不烧录，另输出 .srt 文件（结果 subtitleFileId）"
+  burnSubtitles: Boolean = true
+  "叠加数字人：有未过期的数字人视频时叠加，没有时不叠加并记入报告"
+  avatar: Boolean = true
+  "分辨率：1080p（默认）/ 720p，按短边计"
+  resolution: String = "1080p"
+  "幂等键，不超过 100 个字符"
+  idempotencyKey: String!
 }
 
 "提交导入"
@@ -290,6 +310,7 @@ enum SdocJobKind {
   TRANSCRIPT
   NARRATION
   AVATAR
+  EXPORT
 }
 
 "异步任务状态"
@@ -312,6 +333,8 @@ type SdocJob {
   step: String
   "按种类的输入；导入为 {mode, typeName | target, title, position, ratio, files[{fileId, name, format}]}"
   input: JSON!
+  "按种类的结果；导出（EXPORT）成功时为 {fileId, url, durationMs, subtitleFileId?, versionNo}；没有时为 null"
+  result: JSON
   "结果或追加的文档；新建尚未成功或无权读取时为 null"
   targetDoc: SdocDoc
   "报告：跳过、截断、近似的内容；导入为 {warnings, files[{name, format, pages, textlessPages}]}"

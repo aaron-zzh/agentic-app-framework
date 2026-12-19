@@ -150,6 +150,9 @@ aaf:
     graph:
       # sdoc_outbox → Neo4j 文档关系图投影的轮询间隔（毫秒）
       outbox-delay-ms: 5000
+    export:
+      # 导出讲解视频（AAF-144 #14407）用的 ffmpeg 可执行文件：PATH 中的命令名或绝对路径
+      ffmpeg: ${AAF_FFMPEG_PATH:ffmpeg}
   cors:
     allowed-origin-patterns:
       - ${AAF_WEB_ORIGIN:http://localhost:3000}

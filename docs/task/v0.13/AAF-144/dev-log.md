@@ -80,3 +80,26 @@ author: AaronZZH & Kiro
 - 导入窗口可勾串联，任务列表显种类
 
 > **注意**：按开发阶段例外未编译、未运行。
+
+## #14407 导出视频（前端）
+
+✅ 12-14 — developer-webui
+
+- 新增 submitExport 与 useSubmitSdocExport
+- 录制窗口改导出：分辨率、字幕、数字人
+- 窗口内显示进度、预览、下载与重试
+- 任务列表加导出，打开即开视频
+- 「录制」文案改「导出视频」，revision+1
+
+> **注意**：按开发阶段例外未编译、未运行；SdocJob 暂无 result 字段，结果从 report 解析。
+## #14407 导出视频（后端）
+
+✅ 12-14 — developer-service
+
+- 新增 EXPORT 种类与 submitSdocExport
+- 逐页静图+配音+圆形数字人+ASS 合成
+- concat 拼 MP4，存平台文件，可出 SRT
+- SdocJob 增 result 字段供前端取结果
+- 素材限任务或文档所有者上传的文件
+
+> **注意**：按开发阶段例外未编译、未运行；需服务器 ffmpeg（含 libx264、libass）与中文字体。

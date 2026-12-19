@@ -15,5 +15,8 @@ public final class SdocJobKind {
     /** 数字人口型视频（AAF-144）。 */
     public static final String AVATAR = "AVATAR";
 
+    /** 导出讲解视频（AAF-144 #14407）。 */
+    public static final String EXPORT = "EXPORT";
+
     private SdocJobKind() {}
 }

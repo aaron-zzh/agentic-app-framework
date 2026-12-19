@@ -18,7 +18,7 @@
  * - 新建经 createSdocDocs（整批成功或整批失败，短码由后端生成），meta.template 作派生来源 derivedFrom；
  * - 移入垃圾箱、恢复、彻底删除经 trashSdocDocs / restoreSdocDocs / deleteSdocDocs，收藏与收集箱经 setSdocDocUserState。
  * 版本历史：列表经 sdocVersions（不取版本内容 doc），单个版本的整份文档经 sdocVersion（较重，按版本读取）。
- * 异步任务：提交导入经 submitSdocImport，提交讲稿、配音、数字人经 submitSdocMedia，重试、取消经 retrySdocJob / cancelSdocJob，读取经 sdocJob / sdocJobs；
+ * 异步任务：提交导入经 submitSdocImport，提交讲稿、配音、数字人经 submitSdocMedia，提交导出视频经 submitSdocExport，重试、取消经 retrySdocJob / cancelSdocJob，读取经 sdocJob / sdocJobs；
  * 任务的结果文档只取摘要字段。
  * 内置文档只读，修改须先创建副本（后端 FORBIDDEN）。
  *
@@ -306,6 +306,7 @@ const JOB_FIELDS = `
     step
     input
     targetDoc { ...SdocDocSummaryFields }
+    result
     report
     failureMessage
     createdAt
@@ -324,6 +325,13 @@ const SUBMIT_IMPORT_MUTATION = `
 const SUBMIT_MEDIA_MUTATION = `
   mutation SubmitSdocMedia($input: SdocMediaInput!) {
     submitSdocMedia(input: $input) { ...SdocJobFields }
+  }
+  ${JOB_FIELDS}
+`
+
+const SUBMIT_EXPORT_MUTATION = `
+  mutation SubmitSdocExport($input: SdocExportInput!) {
+    submitSdocExport(input: $input) { ...SdocJobFields }
   }
   ${JOB_FIELDS}
 `
@@ -365,6 +373,7 @@ interface SdocJobNode {
   step: string | null
   input: unknown
   targetDoc: SdocSummaryNode | null
+  result: unknown
   report: unknown
   failureMessage: string | null
   createdAt: string
@@ -380,6 +389,7 @@ function toJob(node: SdocJobNode): SdocJob {
     step: node.step ?? undefined,
     input: isRecord(node.input) ? node.input : {},
     targetDoc: node.targetDoc ? toSummary(node.targetDoc) : undefined,
+    result: isRecord(node.result) ? node.result : undefined,
     report: isRecord(node.report) ? node.report : undefined,
     failureMessage: node.failureMessage ?? undefined,
     createdAt: node.createdAt,
@@ -896,6 +906,18 @@ export const graphqlDocResolver: DocResolver = {
       }
     })
     return toJob(data.submitSdocMedia)
+  },
+  async submitExport(request) {
+    const data = await graphqlRequest<{ submitSdocExport: SdocJobNode }>(SUBMIT_EXPORT_MUTATION, {
+      input: {
+        target: request.target,
+        burnSubtitles: request.burnSubtitles ?? true,
+        avatar: request.avatar ?? true,
+        resolution: request.resolution ?? "1080p",
+        idempotencyKey: request.idempotencyKey
+      }
+    })
+    return toJob(data.submitSdocExport)
   },
   async retryJob(uid) {
     const data = await graphqlRequest<{ retrySdocJob: SdocJobNode }>(RETRY_JOB_MUTATION, { uid })

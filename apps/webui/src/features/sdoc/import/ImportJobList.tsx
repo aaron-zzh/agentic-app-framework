@@ -1,6 +1,7 @@
 /**
- * 导入窗口下段：本人最近的异步任务（导入、讲稿、配音、数字人，useSdocJobs，事件更新见 useSdocJobEvents）。
- * 每行显示标题或文件名、种类、状态、进度条与步骤；失败或已取消可「重试」，排队或处理中可「取消」，成功可「打开」。
+ * 导入窗口下段：本人最近的异步任务（导入、讲稿、配音、数字人、导出，useSdocJobs，事件更新见 useSdocJobEvents）。
+ * 每行显示标题或文件名、种类、状态、进度条与步骤；失败或已取消可「重试」，排队或处理中可「取消」，
+ * 成功可「打开」（导出任务在新标签页打开结果视频，其余打开结果文档）。
  *
  * @author AaronZZH & Kiro
  */
@@ -14,14 +15,21 @@ import { Empty, EmptyDescription } from "@/components/ui/empty"
 import { Progress } from "@/components/ui/progress"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { isJobFinished, useCancelSdocJob, useRetrySdocJob, useSdocJobs } from "../data/queries"
-import type { SdocJob, SdocJobKind, SdocJobStatus } from "../runtime/resolvers"
+import {
+  exportResultOf,
+  type SdocJob,
+  type SdocJobKind,
+  type SdocJobStatus
+} from "../runtime/resolvers"
+import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
 
 /** 任务种类的中文 */
 export const JOB_KIND_LABELS: Record<SdocJobKind, string> = {
   IMPORT: "导入",
   TRANSCRIPT: "讲稿",
   NARRATION: "配音",
-  AVATAR: "数字人"
+  AVATAR: "数字人",
+  EXPORT: "导出"
 }
 
 const STATUS_LABELS: Record<SdocJobStatus, string> = {
@@ -77,11 +85,25 @@ export function ImportJobList({
   onOpenDoc: (uid: string) => void
 }) {
   const { data: jobs, isPending, isError } = useSdocJobs({ enabled })
+  const { assets } = useSdocRuntime()
   const retry = useRetrySdocJob()
   const cancel = useCancelSdocJob()
 
   const fail = (action: string) => (error: Error) =>
     toast.error(`${action}失败`, { description: error.message })
+
+  /** 导出任务：新标签页打开结果视频（直接地址优先，否则按平台文件解析） */
+  const openVideo = async (job: SdocJob) => {
+    const result = exportResultOf(job)
+    const url =
+      result?.url ??
+      (result?.fileId ? await assets.load({ source: "sys.file", id: result.fileId }) : null)
+    if (!url) {
+      toast.info("已完成，在文件管理中查看")
+      return
+    }
+    window.open(url, "_blank", "noopener,noreferrer")
+  }
 
   if (isPending) return <p className="text-muted-foreground text-xs">读取任务…</p>
   if (isError) return <p className="text-destructive text-xs">任务读取失败</p>
@@ -145,7 +167,12 @@ export function ImportJobList({
                     取消
                   </Button>
                 )}
-                {job.status === "SUCCEEDED" && docUid && (
+                {job.status === "SUCCEEDED" && job.kind === "EXPORT" && (
+                  <Button size="sm" onClick={() => void openVideo(job)}>
+                    打开
+                  </Button>
+                )}
+                {job.status === "SUCCEEDED" && job.kind !== "EXPORT" && docUid && (
                   <Button size="sm" onClick={() => onOpenDoc(docUid)}>
                     打开
                   </Button>
