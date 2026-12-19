@@ -391,7 +391,6 @@ INSERT INTO sys_menu (parent_id, title, path, icon, sort_order, menu_type, visib
 (NULL, 'AI 助手',   NULL, NULL, 25, 'GROUP', false),
 (NULL, '会员中心',  NULL, NULL, 30, 'GROUP', false),
 (NULL, '管理',      NULL, NULL, 40, 'GROUP', true),
-(NULL, '开发工具',  NULL, NULL, 90, 'GROUP', false),
 (NULL, '系统',      NULL, NULL, 99, 'GROUP', true)
 ON CONFLICT DO NOTHING;
 
@@ -432,12 +431,7 @@ items (group_title, title, path, icon, sort_order, visible) AS (
     ('系统',     '预设管理',   '/system/dashboard-presets',   'layout-template',   5,  true),
     ('系统',     '操作日志',   '/admin/operation-log',        'clipboard-list',    6,  true),
     ('系统',     '演示模式',   '/admin/demo',                 'flask-conical',     7,  true),
-    ('系统',     '存储配置',   '/module/file-config',        'database',          10, true),
-    -- 开发工具（隐藏）
-    ('开发工具', '文档管理',   '/dev/docs',                   'file-text',         0,  false),
-    ('开发工具', '开发日志',   '/dev/log',                    'scroll-text',       1,  false),
-    ('开发工具', '代码审查',   '/dev/review',                 'git-pull-request',  2,  false),
-    ('开发工具', '迭代统计',   '/dev/stats',                  'bar-chart-3',       3,  false)
+    ('系统',     '存储配置',   '/module/file-config',        'database',          10, true)
     -- 待启用
     -- ('知识库',   '文档',       '/docs',                       'file-text',         1,  true),
     -- ('知识库',   '审批流',     '/workflow',                   'git-branch',        2,  true),
