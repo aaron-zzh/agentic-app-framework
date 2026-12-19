@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import com.xuejiai.aaf.framework.intelligent.shared.event.ExecutionEvent.ControlMode;
 import com.xuejiai.aaf.framework.intelligent.shared.event.ExecutionEvent.ExecutionEventStatus;
 import com.xuejiai.aaf.framework.intelligent.shared.event.ExecutionEvent.OwnerType;
-import com.xuejiai.aaf.framework.intelligent.shared.id.StableId.AssistantId;
+import com.xuejiai.aaf.framework.intelligent.shared.id.StableId.AgentId;
 import com.xuejiai.aaf.framework.intelligent.shared.id.StableId.ConversationId;
 import com.xuejiai.aaf.framework.intelligent.shared.id.StableId.CorrelationId;
 import com.xuejiai.aaf.framework.intelligent.shared.id.StableId.EventId;
@@ -73,8 +73,8 @@ class LiveOnlyExecutionEventsTest {
                 ExecutionEventStatus.RUNNING,
                 ControlMode.COLLABORATIVE,
                 OwnerType.AGENT,
-                new AssistantId("assistant-1"),
                 null,
+                new AgentId("agent-1"),
                 null,
                 new CorrelationId("correlation-1"),
                 null,

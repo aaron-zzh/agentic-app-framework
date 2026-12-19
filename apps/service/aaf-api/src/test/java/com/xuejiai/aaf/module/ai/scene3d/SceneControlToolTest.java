@@ -347,7 +347,7 @@ class SceneControlToolTest {
         // 断言
         assertThat(skill.toolAccessMode()).isEqualTo("RESTRICT");
         assertThat(skill.systemBinding()).isNull();
-        assertThat(literals).hasSize(3);
+        assertThat(literals).hasSize(4);
         assertThat(literals.get(0).group(1))
                 .isEqualTo(
                         "[{\"skillKey\":\"system.skill.scene-3d-control\",\"activationMode\":\"ON_DEMAND\"}]");
