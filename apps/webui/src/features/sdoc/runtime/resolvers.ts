@@ -134,6 +134,8 @@ export interface SdocExportResult {
   url?: string
   durationMs?: number
   subtitleFileId?: string
+  /** 导出时演示的版本号；与当前版本不同说明演示已修改，视频不是最新 */
+  versionNo?: number
 }
 
 /** 平台文件 ID：后端可能给字符串或数字 */
@@ -158,7 +160,8 @@ export function exportResultOf(job: SdocJob): SdocExportResult | null {
     fileId: fileId ?? "",
     url,
     durationMs: typeof result.durationMs === "number" ? result.durationMs : undefined,
-    subtitleFileId: fileIdOf(result.subtitleFileId)
+    subtitleFileId: fileIdOf(result.subtitleFileId),
+    versionNo: typeof result.versionNo === "number" ? result.versionNo : undefined
   }
 }
 

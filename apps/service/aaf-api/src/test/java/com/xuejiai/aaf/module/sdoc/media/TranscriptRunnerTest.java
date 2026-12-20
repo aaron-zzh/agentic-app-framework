@@ -67,7 +67,7 @@ class TranscriptRunnerTest {
         assertThat(result)
                 .doesNotContainKeys("audio", "audioHash")
                 .containsEntry("timing", "estimated");
-        assertThat((Map<?, ?>) result.get("avatar")).containsEntry("stale", Boolean.TRUE);
+        assertThat(result.get("avatar")).isEqualTo(Map.of("stale", Boolean.TRUE));
     }
 
     @Test

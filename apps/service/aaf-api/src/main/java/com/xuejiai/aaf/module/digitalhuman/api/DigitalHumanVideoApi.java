@@ -1,5 +1,6 @@
 package com.xuejiai.aaf.module.digitalhuman.api;
 
+import java.time.Instant;
 import java.util.Optional;
 
 /**
@@ -24,20 +25,21 @@ public interface DigitalHumanVideoApi {
      */
     Optional<String> linkedAssistantCode(Long digitalHumanId);
 
-    /** 一段视频按时长估算的积分（沿用数字人视频规则）。 */
+    /** 一段视频按时长估算的积分：模型 qwen:wan2.2-s2v 按秒单价 × 秒数 × 积分倍率。 */
     int estimateVideoCredits(int seconds);
 
     /** 用户积分是否够用。 */
     boolean hasEnoughCredits(Long userId, int credits);
 
     /**
-     * 按生成时长扣积分（不允许透支）。
+     * 按生成时长幂等结算（统一 AI 积分结算，写用量记录）；同一 bizId 重复调用返回原流水。
      *
-     * @param bizId 业务 id（如任务 uid + 页 + 段）
+     * @param bizId 业务 id（如任务 uid + 页 + 段），作幂等键
+     * @param occurredAt 用量发生时间；同一 bizId 须传同一值（如任务创建时间）
      * @return 积分交易 id
      * @throws com.xuejiai.aaf.common.exception.BusinessException 余额不足等
      */
-    Long chargeVideo(Long userId, int seconds, String bizId);
+    Long chargeVideo(Long userId, int seconds, String bizId, Instant occurredAt);
 
     /**
      * 形象图。

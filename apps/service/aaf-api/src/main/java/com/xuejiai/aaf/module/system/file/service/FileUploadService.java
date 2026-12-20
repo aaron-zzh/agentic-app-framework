@@ -59,6 +59,7 @@ public class FileUploadService implements FileStoragePort {
                             target.client(),
                             bytes,
                             file.getOriginalFilename(),
+                            file.getOriginalFilename(),
                             file.getContentType());
             return registerCurrentOrCompensate(physical, target);
         } catch (IOException failure) {
@@ -68,19 +69,26 @@ public class FileUploadService implements FileStoragePort {
 
     @Override
     public StoredFile uploadFromUrl(String url, String path, String contentType, Long uploaderId) {
-        return uploadFromUrl(url, path, contentType, uploaderId, storageProperties.uploadLimits());
+        return uploadFromUrl(
+                url, path, path, contentType, uploaderId, storageProperties.uploadLimits());
     }
 
     @Override
     public StoredFile uploadFromUrl(
-            String url, String path, String contentType, Long uploaderId, UploadLimits limits) {
+            String url,
+            String path,
+            String filename,
+            String contentType,
+            Long uploaderId,
+            UploadLimits limits) {
         var policy = new UploadPolicy(limits);
         var target = currentUploadTarget();
         var connection = open(url);
         try (var input = connection.getInputStream()) {
             var bytes = policy.readWithLimit(input);
             policy.validate(path, contentType, bytes.length);
-            var physical = uploadBytes(target.client(), bytes, path, contentType);
+            UploadPolicy.assertNotActiveContent(filename, contentType);
+            var physical = uploadBytes(target.client(), bytes, path, filename, contentType);
             return registerOrCompensate(physical, uploaderId, target);
         } catch (IOException failure) {
             log.error("从 URL 上传文件失败: url={}, path={}", url, path, failure);
@@ -94,15 +102,21 @@ public class FileUploadService implements FileStoragePort {
     public StoredFile uploadFromBytes(
             byte[] bytes, String path, String contentType, Long uploaderId) {
         return uploadFromBytes(
-                bytes, path, contentType, uploaderId, storageProperties.uploadLimits());
+                bytes, path, path, contentType, uploaderId, storageProperties.uploadLimits());
     }
 
     @Override
     public StoredFile uploadFromBytes(
-            byte[] bytes, String path, String contentType, Long uploaderId, UploadLimits limits) {
+            byte[] bytes,
+            String path,
+            String filename,
+            String contentType,
+            Long uploaderId,
+            UploadLimits limits) {
         new UploadPolicy(limits).validate(path, contentType, bytes == null ? 0 : bytes.length);
+        UploadPolicy.assertNotActiveContent(filename, contentType);
         var target = currentUploadTarget();
-        var physical = uploadBytes(target.client(), bytes, path, contentType);
+        var physical = uploadBytes(target.client(), bytes, path, filename, contentType);
         return registerOrCompensate(physical, uploaderId, target);
     }
 
@@ -187,10 +201,10 @@ public class FileUploadService implements FileStoragePort {
     }
 
     private PhysicalFile uploadBytes(
-            StorageClient client, byte[] bytes, String path, String contentType) {
+            StorageClient client, byte[] bytes, String path, String filename, String contentType) {
         try {
             var key = client.upload(new ByteArrayInputStream(bytes), path, contentType);
-            return new PhysicalFile(key, path, bytes.length, contentType, sha256(bytes));
+            return new PhysicalFile(key, filename, bytes.length, contentType, sha256(bytes));
         } catch (RuntimeException failure) {
             throw new StorageException("文件上传失败: " + path, failure);
         }

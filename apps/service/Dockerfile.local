@@ -1,10 +1,15 @@
 # 本地构建专用：跳过 Maven 构建，直接使用已构建的 JAR
 # 使用前先执行：pnpm nx build service
 # 构建命令：docker build -f apps/service/Dockerfile.local -t <image> .
-FROM bellsoft/liberica-runtime-container:jdk-all-25-slim-musl
+# 运行镜像与 Dockerfile 一致：Temurin JRE（Ubuntu）+ ffmpeg、中文字体与 fontconfig（导出讲解视频用，AAF-144）
+FROM eclipse-temurin:25-jre
 WORKDIR /app
 
-RUN addgroup -S aaf && adduser -S aaf -G aaf
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk fontconfig \
+    && rm -rf /var/lib/apt/lists/* \
+    && fc-cache -f \
+    && groupadd --system aaf && useradd --system --gid aaf aaf
 USER aaf
 
 COPY apps/service/aaf-api/target/aaf-api-*.jar app.jar
@@ -20,6 +25,7 @@ ENTRYPOINT ["java", \
   "-XX:+HeapDumpOnOutOfMemoryError", \
   "-XX:HeapDumpPath=/tmp/heap-dumps", \
   "-XX:+ExitOnOutOfMemoryError", \
+  "-Djava.awt.headless=true", \
   "-Dfile.encoding=UTF-8", \
   "-Duser.timezone=Asia/Shanghai", \
   "-Djava.security.egd=file:/dev/./urandom", \

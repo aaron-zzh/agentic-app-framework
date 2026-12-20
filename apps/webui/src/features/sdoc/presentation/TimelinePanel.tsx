@@ -1,11 +1,12 @@
 /**
  * 时间线面板 sdoc.presentation-timeline（剪辑插件，编辑模式下显示在播放器下方）：
  * 按页排列时间条（宽度按页时长），条内标出句子与本页状态（手动讲稿、已配音、数字人）；点一页跳到该页并选中。
- * 选中页可改讲稿（离开输入框时保存：句子时间按字数估算，讲稿来源记为手动，数字人标为过期）。
+ * 选中页可改讲稿（离开输入框时保存：句子时间按字数估算，讲稿来源记为手动，数字人标为过期）；
+ * 输入框下方为本页步骤条（讲稿 → 配音 → 数字人，PageSteps），点配音或数字人提交本页任务。
  * 起草讲稿、配音、生成数字人提交为后端异步任务（AAF-144，submitSdocMedia）：配音与数字人各有「本页 / 全部页」；
  * 起草讲稿经弹层选页并填写要求（#14410），用当前数字人关联的助理写；
  * 结果由后端保存为新版本，任务事件（useSdocJobEvents）失效本文档后画板自动刷新。
- * 顶部显示本文档进行中的任务数与最新步骤，「查看任务」打开导入窗口的任务列表。
+ * 任务的全局进度见驾驶舱底部的任务岛（jobs/JobIsland），本页各步的任务状态见步骤条。
  * 只改配音单元（内容层），分页视图不变。
  *
  * @author AaronZZH & Kiro
@@ -13,16 +14,20 @@
 
 "use client"
 
-import { AudioLines, FileText, Loader2, PenLine, UserRound } from "lucide-react"
+import { AudioLines, PenLine, UserRound } from "lucide-react"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { useVoiceConfig } from "@/lib/store/voice-config"
 import { cn } from "@/lib/utils"
 import type { SdocDocSummary } from "../data/fixtures"
-import { useSdocJobs, useSubmitSdocMedia, useUpdateSdocDocContent } from "../data/queries"
+import {
+  useRetrySdocJob,
+  useSdocJobs,
+  useSubmitSdocMedia,
+  useUpdateSdocDocContent
+} from "../data/queries"
 import { JOB_KIND_LABELS } from "../import/ImportJobList"
 import { SdocConflictError, type SdocMediaKind } from "../runtime/resolvers"
 import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
@@ -39,6 +44,7 @@ import {
 } from "../sense-ui/core/timeline/paged-timeline"
 import type { RealtimeClock } from "../sense-ui/paged/use-realtime-clock"
 import { DigitalHumanSelect, useDigitalHumanChoice } from "./DigitalHumanSelect"
+import { latestStepJobs, PageSteps, pageStepsOf } from "./PageSteps"
 import {
   TranscriptDraftPopover,
   type TranscriptPageOption,
@@ -61,6 +67,9 @@ const MEDIA_ACTIONS: { kind: SdocMediaKind; label: string }[] = [
   { kind: "AVATAR", label: "生成数字人" }
 ]
 
+/** 步骤条关心的任务种类（稳定引用，作查询键） */
+const STEP_JOB_KINDS: SdocMediaKind[] = ["TRANSCRIPT", "NARRATION", "AVATAR"]
+
 /** 页条上的状态标记 */
 function PageMarks({ narration }: { narration: NarrationData | null }) {
   if (!narration) return null
@@ -81,23 +90,26 @@ function PageMarks({ narration }: { narration: NarrationData | null }) {
 }
 
 export function TimelinePanel({ doc, content, timeline, clock }: TimelinePanelProps) {
-  const { assets, commands } = useSdocRuntime()
+  const { assets } = useSdocRuntime()
   const update = useUpdateSdocDocContent()
   const submit = useSubmitSdocMedia()
   const digitalHuman = useDigitalHumanChoice()
   const voice = useVoiceConfig((s) => s.ttsVoice)
-  const { data: activeJobs } = useSdocJobs({ active: true })
   const { index: playingIndex } = locatePaged(timeline, clock.t)
   const [selected, setSelected] = useState(0)
   const page = timeline.pages[selected]
   const narration = unitData(content, page?.narration, narrationDataSchema)
   const [draft, setDraft] = useState(narration?.transcript ?? "")
 
-  // 本文档进行中的媒体任务（新的在前）
-  const docJobs = (activeJobs ?? []).filter(
-    (job) => job.kind !== "IMPORT" && job.targetDoc?.uid === doc.uid
-  )
-  const latestJob = docJobs[0]
+  // 本页各步最近一次任务（含已结束的，失败可在步骤条下重试）
+  const { data: recentJobs } = useSdocJobs({ kinds: STEP_JOB_KINDS })
+  const stepJobs = latestStepJobs(recentJobs ?? [], doc.uid, selected)
+  const retry = useRetrySdocJob()
+  const retryJob = (uid: string) =>
+    retry.mutate(uid, {
+      onSuccess: () => toast.success("已重新加入任务"),
+      onError: (error) => toast.error("重试失败", { description: error.message })
+    })
 
   // 换页或外部修改讲稿时同步输入框
   useEffect(() => setDraft(narration?.transcript ?? ""), [narration?.transcript])
@@ -149,6 +161,8 @@ export function TimelinePanel({ doc, content, timeline, clock }: TimelinePanelPr
         kind,
         target: doc.uid,
         pages: scope === "page" ? [selected] : undefined,
+        // 只选一页是明确要求重做：数字人强制重新生成（重新计费、重新对齐口型）；全部页时跳过已生成且未过期的页
+        force: kind === "AVATAR" && scope === "page" ? true : undefined,
         voice: kind === "NARRATION" && voice ? voice : undefined,
         digitalHumanId: kind === "AVATAR" ? (digitalHuman.id ?? undefined) : undefined,
         idempotencyKey: crypto.randomUUID()
@@ -213,41 +227,8 @@ export function TimelinePanel({ doc, content, timeline, clock }: TimelinePanelPr
     return true
   }
 
-  const sourceLabel = !narration?.transcript
-    ? "无讲稿"
-    : narration.transcriptMeta?.source === "manual"
-      ? "手动讲稿"
-      : narration.transcriptMeta?.source === "ai"
-        ? "AI 讲稿"
-        : "讲稿"
-
   return (
     <div className="flex shrink-0 flex-col gap-2 border-t bg-background/80 p-3">
-      {docJobs.length > 0 && (
-        <div className="flex items-center gap-2 text-muted-foreground text-xs">
-          <Loader2 className="size-3.5 animate-spin" />
-          <span className="min-w-0 flex-1 truncate">
-            {docJobs.length} 个任务进行中
-            {latestJob
-              ? ` · ${JOB_KIND_LABELS[latestJob.kind]} ${latestJob.progress}%${latestJob.step ? ` · ${latestJob.step}` : ""}`
-              : ""}
-          </span>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-6 px-2 text-xs"
-            onClick={() =>
-              commands.dispatch({
-                target: { kind: "focused" },
-                type: "doc.import",
-                payload: { target: doc.uid }
-              })
-            }
-          >
-            查看任务
-          </Button>
-        </div>
-      )}
       <div className="flex h-10 gap-1 overflow-x-auto" role="listbox" aria-label="页时间线">
         {timeline.pages.map((item) => (
           <button
@@ -294,22 +275,11 @@ export function TimelinePanel({ doc, content, timeline, clock }: TimelinePanelPr
               placeholder={`第 ${selected + 1} 页的讲稿：按句号、问号、叹号分句，每句一条字幕`}
               className="min-h-16 resize-none text-sm"
             />
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="outline">
-                <FileText />
-                {sourceLabel}
-              </Badge>
-              <Badge variant={narration?.timing === "audio" ? "secondary" : "outline"}>
-                <AudioLines />
-                {narration?.timing === "audio" ? "已配音" : "估算时长"}
-              </Badge>
-              {narration?.avatar && (
-                <Badge variant={narration.avatar.stale ? "destructive" : "secondary"}>
-                  <UserRound />
-                  {narration.avatar.stale ? "数字人已过期" : "已生成数字人"}
-                </Badge>
-              )}
-            </div>
+            <PageSteps
+              steps={pageStepsOf(narration, page.durationMs, stepJobs)}
+              onRun={(kind) => submitMedia(kind, "page")}
+              onRetry={retryJob}
+            />
           </div>
         ) : (
           <p className="flex-1 text-muted-foreground text-sm">

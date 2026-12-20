@@ -3,7 +3,7 @@
  * 对焦点画板中的演示提交导出任务（AAF-144 #14407，submitSdocExport）：后端逐帧渲染分页画面，混入配音，
  * 按选项烧录字幕、叠加已生成的数字人视频，合成 MP4 存为平台文件（见 docs/design/sdoc/presentation.md「录制与视频导出」）。
  * 提交前提示就绪情况（已配音页数、数字人可用页数），不阻止导出：无配音页按估算时长静音导出。
- * 提交后显示该任务的进度与步骤（任务事件 sdoc.job.* 合进任务列表），成功后预览、下载与复制链接，失败可重试。
+ * 打开时显示本演示最近一次导出（进度、或成功后的在线预览与下载、或失败重试），「重新导出」回到设置后可再次导出（新任务、新文件，旧视频保留）。
  * 关闭窗口不影响任务；任务也出现在导入窗口的任务列表中。
  *
  * @author AaronZZH & Kiro
@@ -12,7 +12,7 @@
 "use client"
 
 import { useBoolean } from "@aaf/hooks"
-import { Clapperboard, Copy, Download, RotateCcw } from "lucide-react"
+import { Clapperboard, Download, RotateCcw } from "lucide-react"
 import { useEffect, useId, useMemo, useState } from "react"
 import { toast } from "sonner"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -27,8 +27,7 @@ import {
 import { Label } from "@/components/ui/label"
 import { Progress } from "@/components/ui/progress"
 import { Switch } from "@/components/ui/switch"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { copyToClipboard } from "@/lib/utils/copy-to-clipboard"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { SdocDocSummary } from "../data/fixtures"
 import {
   isJobFinished,
@@ -38,7 +37,12 @@ import {
   useSubmitSdocExport
 } from "../data/queries"
 import { isOfType, SDOC_TYPE_CODES } from "../runtime/doc-types"
-import { exportResultOf, type SdocExportResolution, type SdocJob } from "../runtime/resolvers"
+import {
+  exportResultOf,
+  type SdocExportResolution,
+  type SdocJob,
+  type SdocJobKind
+} from "../runtime/resolvers"
 import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
 import {
   contentLayerSchema,
@@ -48,6 +52,9 @@ import {
 import { pagedViewSchema } from "../sense-ui/core/model/paged-view.schema"
 import { compilePaged } from "../sense-ui/core/timeline/paged-timeline"
 import { useFocusedDoc } from "../workspace/use-focused-doc"
+
+/** 只列导出任务；模块常量，查询键稳定 */
+const EXPORT_KINDS: SdocJobKind[] = ["EXPORT"]
 
 const RESOLUTIONS: { value: SdocExportResolution; label: string }[] = [
   { value: "1080p", label: "1080p" },
@@ -135,23 +142,36 @@ export function RecordDialog() {
   const avatar = useBoolean(true)
   const avatarAvailable = (readiness?.avatars ?? 0) > 0
 
-  // 本窗口提交的任务；关闭窗口不清空，再打开仍显示其进度或结果
-  const [jobUid, setJobUid] = useState<string | null>(null)
+  // 显示哪个任务：undefined 跟随本演示最近一次导出，null 显示设置表单（点「重新导出」后），字符串为指定任务（刚提交或重试）
+  const [jobUid, setJobUid] = useState<string | null | undefined>(undefined)
   const submit = useSubmitSdocExport()
   const retry = useRetrySdocJob()
-  const { data: jobs } = useSdocJobs({ active: false, enabled: jobUid !== null })
+  const { data: jobs } = useSdocJobs({ kinds: EXPORT_KINDS, enabled: open })
   const job =
-    jobs?.find((item) => item.uid === jobUid) ??
-    (submit.data?.uid === jobUid ? submit.data : undefined)
+    jobUid === undefined
+      ? jobs?.find((item) => item.targetDoc?.uid === doc?.uid)
+      : jobUid === null
+        ? undefined
+        : (jobs?.find((item) => item.uid === jobUid) ??
+          (submit.data?.uid === jobUid ? submit.data : undefined))
   // 换了焦点演示时不显示别的演示的任务
   const shownJob = job && (!job.targetDoc || job.targetDoc.uid === doc?.uid) ? job : undefined
   const result = shownJob ? exportResultOf(shownJob) : null
+  // 导出后演示又保存过新版本：提示视频不是最新，不自动重做
+  const outdated =
+    result?.versionNo !== undefined &&
+    doc?.versionNo !== undefined &&
+    result.versionNo !== doc.versionNo
   const videoUrl = useVideoUrl(shownJob)
 
   useEffect(
     () =>
       commands.subscribe(({ type }) => {
-        if (type === "presentation.record") onOpen()
+        if (type === "presentation.record") {
+          // 再次打开时回到「跟随最近一次导出」，除非正看着刚提交的任务
+          setJobUid((current) => (current === null ? undefined : current))
+          onOpen()
+        }
       }),
     [commands, onOpen]
   )
@@ -178,15 +198,6 @@ export function RecordDialog() {
       onSuccess: (retried) => setJobUid(retried.uid),
       onError: (error) => toast.error("重试失败", { description: error.message })
     })
-
-  const handleCopy = async (url: string) => {
-    try {
-      await copyToClipboard(new URL(url, window.location.href).href)
-      toast.success("已复制链接")
-    } catch {
-      toast.error("复制失败")
-    }
-  }
 
   return (
     <>
@@ -224,6 +235,13 @@ export function RecordDialog() {
                       关闭窗口不影响导出，可在任务列表中查看。
                     </p>
                   </div>
+                )}
+
+                {shownJob.status === "SUCCEEDED" && outdated && (
+                  <p className="rounded-md bg-amber-500/10 px-3 py-2 text-amber-700 text-xs dark:text-amber-400">
+                    演示已修改（导出于第 {result?.versionNo} 版，当前第 {doc?.versionNo}{" "}
+                    版），视频不是最新，可重新导出。
+                  </p>
                 )}
 
                 {shownJob.status === "SUCCEEDED" &&
@@ -271,24 +289,22 @@ export function RecordDialog() {
 
                 <div className="space-y-1.5">
                   <p>分辨率</p>
-                  <ToggleGroup
-                    value={[resolution]}
-                    onValueChange={(values: string[]) => {
-                      const next = RESOLUTIONS.find(
-                        (option) => option.value !== resolution && values.includes(option.value)
-                      )
+                  {/* 单选分段控件：选中项为浮起的白底，比 ToggleGroup 的浅灰底明显 */}
+                  <Tabs
+                    value={resolution}
+                    onValueChange={(value) => {
+                      const next = RESOLUTIONS.find((option) => option.value === value)
                       if (next) setResolution(next.value)
                     }}
-                    variant="outline"
-                    spacing={2}
-                    className="grid w-full grid-cols-2 gap-2"
                   >
-                    {RESOLUTIONS.map((option) => (
-                      <ToggleGroupItem key={option.value} value={option.value}>
-                        {option.label}
-                      </ToggleGroupItem>
-                    ))}
-                  </ToggleGroup>
+                    <TabsList className="w-full">
+                      {RESOLUTIONS.map((option) => (
+                        <TabsTrigger key={option.value} value={option.value}>
+                          {option.label}
+                        </TabsTrigger>
+                      ))}
+                    </TabsList>
+                  </Tabs>
                 </div>
 
                 <div className="flex items-center justify-between gap-3">
@@ -323,20 +339,14 @@ export function RecordDialog() {
               关闭
             </Button>
             {shownJob?.status === "SUCCEEDED" && videoUrl && (
-              <>
-                <Button variant="outline" onClick={() => void handleCopy(videoUrl)}>
-                  <Copy className="size-4" />
-                  复制链接
-                </Button>
-                <a
-                  href={videoUrl}
-                  download={`${doc?.title ?? "演示"}.mp4`}
-                  className={buttonVariants()}
-                >
-                  <Download className="size-4" />
-                  下载
-                </a>
-              </>
+              <a
+                href={videoUrl}
+                download={`${doc?.title ?? "演示"}.mp4`}
+                className={buttonVariants()}
+              >
+                <Download className="size-4" />
+                下载
+              </a>
             )}
             {(shownJob?.status === "FAILED" || shownJob?.status === "CANCELLED") && (
               <Button disabled={retry.isPending} onClick={() => handleRetry(shownJob)}>
@@ -346,7 +356,7 @@ export function RecordDialog() {
             )}
             {shownJob && isJobFinished(shownJob.status) && (
               <Button variant="outline" onClick={() => setJobUid(null)}>
-                重新设置
+                重新导出
               </Button>
             )}
             {!shownJob && (

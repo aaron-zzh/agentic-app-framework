@@ -20,19 +20,23 @@ import type { DigitalHuman, DigitalHumanId } from "../types"
 
 interface DigitalHumanCardProps {
   digitalHuman: DigitalHuman
-  onView: (id: DigitalHumanId) => void
+  /** 不传时不显示「查看」（如平台数字人没有详情页） */
+  onView?: (id: DigitalHumanId) => void
   onEdit?: (id: DigitalHumanId) => void
   onDelete?: (id: DigitalHumanId) => void
+  /** 平台数字人：所有用户可用、只读 */
+  platform?: boolean
 }
 
 export function DigitalHumanCard({
   digitalHuman,
   onView,
   onEdit,
-  onDelete
+  onDelete,
+  platform = false
 }: DigitalHumanCardProps) {
   const canEdit = digitalHuman.ownedByCurrentUser
-  const isOrgShared = !digitalHuman.ownedByCurrentUser
+  const isOrgShared = !platform && !digitalHuman.ownedByCurrentUser
   const tags = digitalHuman.tags ?? []
   const gender = digitalHuman.appearance?.gender
 
@@ -47,6 +51,11 @@ export function DigitalHumanCard({
           sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
           className="object-cover transition-transform group-hover:scale-105"
         />
+        {platform && (
+          <Badge className="absolute top-2 right-2" variant="secondary">
+            平台
+          </Badge>
+        )}
         {isOrgShared && (
           <Badge className="absolute top-2 right-2" variant="secondary">
             组织共享
@@ -91,10 +100,12 @@ export function DigitalHumanCard({
 
         {/* 操作 */}
         <div className="flex items-center gap-2">
-          <Button size="sm" onClick={() => onView(digitalHuman.id)} className="flex-1">
-            <Eye className="mr-1 size-3.5" />
-            查看
-          </Button>
+          {onView && (
+            <Button size="sm" onClick={() => onView(digitalHuman.id)} className="flex-1">
+              <Eye className="mr-1 size-3.5" />
+              查看
+            </Button>
+          )}
 
           {canEdit && (
             <DropdownMenu>

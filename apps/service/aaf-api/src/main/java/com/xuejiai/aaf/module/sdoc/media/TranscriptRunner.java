@@ -45,7 +45,6 @@ import com.xuejiai.aaf.framework.intelligent.shared.id.StableId.SessionId;
 import com.xuejiai.aaf.framework.intelligent.shared.id.StableId.TenantId;
 import com.xuejiai.aaf.framework.intelligent.shared.id.StableId.UserId;
 import com.xuejiai.aaf.module.digitalhuman.api.DigitalHumanVideoApi;
-import com.xuejiai.aaf.module.sdoc.export.SlideImages;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobContext;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobKind;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobOutcome;
@@ -85,7 +84,7 @@ public class TranscriptRunner implements SdocJobRunner {
     private static final int MAX_OUTLINE = 60;
 
     private final SdocMediaWriter writer;
-    private final SlideImages slideImages;
+    private final SlidePageImages slideImages;
     private final FileStoragePort fileStorage;
     private final AssistantCommandPort assistants;
     private final AssistantDefinitionPort assistantDefinitions;

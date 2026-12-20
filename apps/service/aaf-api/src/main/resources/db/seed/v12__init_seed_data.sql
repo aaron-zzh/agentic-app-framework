@@ -1160,6 +1160,8 @@ VALUES
 ('qwen:happyhorse-1.1-t2v',        'HappyHorse T2V',      'qwen', 'DASHSCOPE',    'happyhorse-1.1-t2v',             'https://llm-svefpty6kh16cfqc.cn-beijing.maas.aliyuncs.com', 'VIDEO_GEN',  null, 351, true,  null,  null, null, 3, null, null),
 ('qwen:happyhorse-1.1-r2v',        'HappyHorse R2V',      'qwen', 'DASHSCOPE',    'happyhorse-1.1-r2v',             'https://llm-svefpty6kh16cfqc.cn-beijing.maas.aliyuncs.com', 'VIDEO_GEN',  null, 352, true,  null,  null, null, 3, null, null),
 ('qwen:happyhorse-1.0-video-edit', 'HappyHorse 视频编辑', 'qwen', 'DASHSCOPE',    'happyhorse-1.0-video-edit',      'https://llm-svefpty6kh16cfqc.cn-beijing.maas.aliyuncs.com', 'VIDEO_GEN',  null, 353, true,  null,  null, null, 3, null, null),
+-- 数字人口型视频（AAF-144）：图 + 音频生成口型同步视频，480P 按秒计费 0.5 元/秒（quota_type=2）；能力 AVATAR，不进视频生成选择
+('qwen:wan2.2-s2v',                '万相数字人 S2V',      'qwen', 'DASHSCOPE',    'wan2.2-s2v',                     'https://llm-svefpty6kh16cfqc.cn-beijing.maas.aliyuncs.com', 'AVATAR',     null, 354, true,  null,  null, 0.5, 2, null, null),
 -- ('volcengine:doubao-seedance-2-0-260128','Doubao Seedance 2.0','volcengine','VOLCENGINE','doubao-seedance-2-0-260128','https://ark.cn-beijing.volces.com/api/v3','VIDEO_GEN', null, 354, true, null, null, null, 0, null),
 -- 重排序
 ('qwen:qwen3.7-text-rerank',      'Qwen3.7 Rerank',      'qwen', 'DASHSCOPE',    'qwen3.7-text-rerank',            'https://llm-svefpty6kh16cfqc.cn-beijing.maas.aliyuncs.com', 'RERANK',     32000, 360, true,  0.0005,  0, null, 0, null, null),

@@ -7,7 +7,11 @@ import static com.xuejiai.aaf.module.digitalhuman.ErrorCodeConstants.DIGITAL_HUM
 import static com.xuejiai.aaf.module.digitalhuman.ErrorCodeConstants.DIGITAL_HUMAN_ID_REQUIRED;
 import static com.xuejiai.aaf.module.digitalhuman.ErrorCodeConstants.DIGITAL_HUMAN_NOT_FOUND;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -15,8 +19,13 @@ import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.xuejiai.aaf.common.enums.pay.CreditTransactionCategoryEnum;
 import com.xuejiai.aaf.common.exception.BusinessException;
 import com.xuejiai.aaf.common.exception.GlobalErrorCode;
+import com.xuejiai.aaf.framework.engine.credit.AiCreditGuard;
+import com.xuejiai.aaf.framework.intelligent.core.AiUsage;
+import com.xuejiai.aaf.framework.intelligent.core.model.AiModel;
+import com.xuejiai.aaf.framework.intelligent.core.model.AiModelRepository;
 import com.xuejiai.aaf.framework.intelligent.infrastructure.assistant.persistence.AssistantRepository;
 import com.xuejiai.aaf.framework.org.OrgContext;
 import com.xuejiai.aaf.module.digitalhuman.api.DigitalHumanVideoApi;
@@ -45,8 +54,12 @@ public class DigitalHumanVideoApiService implements DigitalHumanVideoApi {
             Pattern.compile("/api/system/files/(\\d+)/content");
     private static final String STATUS_ACTIVE = "active";
 
+    /** 数字人口型视频模型（ai_model.model_id），480P 按秒计费。 */
+    static final String VIDEO_MODEL_ID = "qwen:wan2.2-s2v";
+
     private final DigitalHumanRepository repository;
-    private final DigitalHumanCreditService creditService;
+    private final AiCreditGuard creditGuard;
+    private final AiModelRepository aiModelRepository;
     private final FileStoragePort fileStorage;
     private final AssistantRepository assistantRepository;
 
@@ -70,24 +83,68 @@ public class DigitalHumanVideoApiService implements DigitalHumanVideoApi {
 
     @Override
     public int estimateVideoCredits(int seconds) {
-        return creditService.calculateVideoCost(Math.max(1, seconds), 1);
+        var yuan = costYuan(requireModel(), seconds);
+        return (int)
+                Math.max(
+                        1,
+                        yuan.multiply(BigDecimal.valueOf(AiCreditGuard.YUAN_TO_CREDIT))
+                                .multiply(BigDecimal.valueOf(creditGuard.getMarkupRate()))
+                                .setScale(0, RoundingMode.HALF_UP)
+                                .longValue());
     }
 
     @Override
     public boolean hasEnoughCredits(Long userId, int credits) {
-        return creditService.hasEnoughCredits(userId, credits);
+        return creditGuard.hasBudget(userId, credits);
     }
 
     @Override
     @Transactional
-    public Long chargeVideo(Long userId, int seconds, String bizId) {
-        return creditService.deductCredits(
-                userId,
-                estimateVideoCredits(seconds),
-                "演示数字人视频",
-                "video_generation",
-                bizId,
-                "DIGITAL_HUMAN");
+    public Long chargeVideo(Long userId, int seconds, String bizId, Instant occurredAt) {
+        var model = requireModel();
+        var duration = Math.max(1, seconds);
+        var tenant = OrgContext.getCurrentOrgId();
+        var settled =
+                creditGuard.settleIdempotently(
+                        new AiCreditGuard.IdempotentUsageSettlement(
+                                "digital-human-video:" + bizId,
+                                tenant == null ? "0" : tenant.toString(),
+                                bizId,
+                                bizId,
+                                0,
+                                userId,
+                                model,
+                                new VideoSeconds(duration),
+                                CreditTransactionCategoryEnum.VIDEO.getCode(),
+                                costYuan(model, duration),
+                                occurredAt,
+                                "演示数字人视频 " + duration + " 秒"));
+        return settled.creditTxId();
+    }
+
+    /** 数字人视频模型：按秒计费（quota_type = 2），单价为 model_price（元/秒）。 */
+    private AiModel requireModel() {
+        return aiModelRepository
+                .findByModelId(VIDEO_MODEL_ID)
+                .orElseThrow(
+                        () ->
+                                new BusinessException(
+                                        GlobalErrorCode.INTERNAL_SERVER_ERROR,
+                                        "未配置数字人视频模型：" + VIDEO_MODEL_ID));
+    }
+
+    private static BigDecimal costYuan(AiModel model, int seconds) {
+        var price =
+                Objects.requireNonNull(model.getModelPrice(), "数字人视频模型缺少按秒价格: " + VIDEO_MODEL_ID);
+        return price.multiply(BigDecimal.valueOf(Math.max(1, seconds)));
+    }
+
+    /** 按秒用量（PER_SEC）。 */
+    private record VideoSeconds(int seconds) implements AiUsage {
+        @Override
+        public Map<String, Object> standardUsage() {
+            return Map.of("duration", seconds);
+        }
     }
 
     /**
@@ -122,7 +179,7 @@ public class DigitalHumanVideoApiService implements DigitalHumanVideoApi {
         return url;
     }
 
-    /** 当前组织与工作区可见、未归档、有形象图的数字人（与视频执行器同一校验）。 */
+    /** 当前组织与工作区可见（或平台数字人）、未归档、有形象图的数字人。 */
     private DigitalHuman requireUsable(Long digitalHumanId) {
         if (digitalHumanId == null) {
             throw exception(DIGITAL_HUMAN_ID_REQUIRED);
@@ -131,12 +188,14 @@ public class DigitalHumanVideoApiService implements DigitalHumanVideoApi {
                 repository
                         .findById(digitalHumanId)
                         .orElseThrow(() -> exception(DIGITAL_HUMAN_NOT_FOUND));
+        // 平台数字人不属于任何组织与用户，所有人可用（只读，见 DigitalHumanService#listPlatform）
+        var platform = digitalHuman.getOrgId() == null && digitalHuman.getOwnerId() == null;
         var sameOrg = Objects.equals(digitalHuman.getOrgId(), OrgContext.getCurrentOrgId());
         var workspaceVisible =
                 digitalHuman.getWorkspaceId() == null
                         || Objects.equals(
                                 digitalHuman.getWorkspaceId(), OrgContext.getCurrentWorkspaceId());
-        if (!sameOrg || !workspaceVisible) {
+        if (!platform && (!sameOrg || !workspaceVisible)) {
             throw exception(DIGITAL_HUMAN_ACCESS_DENIED);
         }
         if (!STATUS_ACTIVE.equals(digitalHuman.getStatus())) {

@@ -1,7 +1,7 @@
 package com.xuejiai.aaf.module.sdoc.media;
 
-import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,8 +31,8 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>每页：读整页 WAV → 超过 {@link WanS2vClient#MAX_AUDIO_MS} 时按句边界切段（{@link AvatarSegments}），每段单独拼 WAV →
  * 上传并取临时公网地址 → {@link WanS2vClient} 检测形象图、生成、轮询 → 视频地址立即转存为平台文件 → 按 {@code usage.duration} 扣数字人积分。写
- * {@code avatar = {digitalHumanId, audioHash, stale: false, segments[{fileId, startMs,
- * endMs}]}}，不拼接视频。
+ * {@code avatar = {digitalHumanId, audioHash, stale: false, segments[{video: {source, id}, startMs,
+ * endMs, offsetMs}]}}（video 为素材引用，生成的段为平台文件；offsetMs 为视频相对配音的偏移，见 AvatarSync），不拼接视频。
  *
  * <p>跳过：没有配音（{@code timing != audio} 或无整页音频）的页记入报告；数字人与 audioHash 未变且未过期的页（除非 force）。形象图由数字人模块按 id
  * 读取。
@@ -58,6 +58,8 @@ public class AvatarRunner implements SdocJobRunner {
     private final WanS2vClient wanS2vClient;
     private final DigitalHumanVideoApi digitalHumanVideoApi;
     private final FileStoragePort fileStorage;
+    private final SdocAssets assets;
+    private final FfmpegCli ffmpeg;
 
     @Override
     public String kind() {
@@ -67,7 +69,7 @@ public class AvatarRunner implements SdocJobRunner {
     /** 一页的生成计划。 */
     private record Plan(
             PresentationPages.Page page,
-            String audioFileId,
+            Map<?, ?> audio,
             String audioHash,
             List<AvatarSegments.Segment> segments) {}
 
@@ -123,7 +125,7 @@ public class AvatarRunner implements SdocJobRunner {
                 plans.add(
                         new Plan(
                                 page,
-                                stringOf(audio.get("id")),
+                                audio,
                                 audioHash,
                                 AvatarSegments.plan(starts, totalMs, WanS2vClient.MAX_AUDIO_MS)));
             } catch (AvatarSegments.SentenceTooLongException tooLong) {
@@ -178,10 +180,18 @@ public class AvatarRunner implements SdocJobRunner {
                                         k + 1,
                                         plan.segments().size()));
                 if (pagePcm == null) {
-                    pagePcm = readPcm(plan.audioFileId(), page);
+                    pagePcm = readPcm(plan.audio(), page, job.ownerId());
                 }
                 segments.add(
-                        generate(context, docRef, plan, k, segment, pagePcm, image.imageUrl()));
+                        generate(
+                                context,
+                                docRef,
+                                snapshot.get("title"),
+                                plan,
+                                k,
+                                segment,
+                                pagePcm,
+                                image.imageUrl()));
                 progressDone++;
                 done.put(page.narrationId(), doneEntry(plan, digitalHumanId, segments));
                 var saved = new LinkedHashMap<String, Object>(previous);
@@ -229,6 +239,7 @@ public class AvatarRunner implements SdocJobRunner {
     private Map<String, Object> generate(
             SdocJobContext context,
             String docRef,
+            Object title,
             Plan plan,
             int index,
             AvatarSegments.Segment segment,
@@ -256,6 +267,14 @@ public class AvatarRunner implements SdocJobRunner {
                 fileStorage.uploadFromUrl(
                         clip.videoUrl(),
                         "sdoc/avatar/%s/%s.mp4".formatted(docRef, clip.taskId()),
+                        SdocAssets.fileName(
+                                title,
+                                "-%s数字人%s.mp4"
+                                        .formatted(
+                                                label,
+                                                plan.segments().size() > 1
+                                                        ? "-" + (index + 1)
+                                                        : "")),
                         VIDEO_MIME,
                         job.ownerId(),
                         VIDEO_LIMITS);
@@ -263,27 +282,63 @@ public class AvatarRunner implements SdocJobRunner {
                 clip.durationSeconds() > 0
                         ? (int) Math.ceil(clip.durationSeconds())
                         : seconds(segment.durationMs());
+        // 幂等键含执行次数：重试会重新生成并再次产生供应商费用；同一次执行重复结算返回原流水
         digitalHumanVideoApi.chargeVideo(
                 job.ownerId(),
                 seconds,
-                "sdoc-avatar:%s:%s:%d".formatted(job.uid(), plan.page().narrationId(), index));
+                "sdoc-avatar:%s:%d:%s:%d"
+                        .formatted(job.uid(), job.attempt(), plan.page().narrationId(), index),
+                Objects.requireNonNullElse(job.createTime(), Instant.EPOCH));
         log.info("数字人视频段完成 job={} {} 第 {} 段 时长 {}s", job.uid(), label, index + 1, seconds);
+        var videoAsset = new LinkedHashMap<String, Object>();
+        videoAsset.put("source", "sys.file");
+        videoAsset.put("id", String.valueOf(video.fileId()));
+        videoAsset.put("hint", Map.of("mediaType", "video"));
         var result = new LinkedHashMap<String, Object>();
-        result.put("fileId", video.fileId());
+        result.put("video", videoAsset);
         result.put("startMs", segment.startMs());
         result.put("endMs", segment.endMs());
+        result.put("offsetMs", measureOffset(context, video.key(), wav, label, index));
         return result;
     }
 
-    private byte[] readPcm(String fileId, PresentationPages.Page page) {
-        try {
-            var stored = fileStorage.get(Long.valueOf(fileId));
-            try (var stream = fileStorage.openByKey(stored.key())) {
-                return WavAudio.pcmOf(stream.readAllBytes());
-            }
-        } catch (IOException | NumberFormatException unreadable) {
+    /** 视频相对本段配音的偏移（见 AvatarSync）：供应商会裁掉音频开头一小段，口型整体提前。解不出音轨或对不上时为 0，并记日志，不影响生成结果。 */
+    private int measureOffset(
+            SdocJobContext context, String videoKey, byte[] wav, String label, int index) {
+        try (var in = fileStorage.openByKey(videoKey)) {
+            var clipPcm = ffmpeg.decodePcm(in.readAllBytes(), context::checkCancelled);
+            var measured = AvatarSync.offsetMs(WavAudio.pcmOf(wav), clipPcm);
+            var offset = AvatarSync.delayMs(measured);
+            log.info(
+                    "数字人视频段偏移 {} 第 {} 段 实测 {}ms 推迟 {}ms",
+                    label,
+                    index + 1,
+                    measured,
+                    offset);
+            return offset;
+        } catch (java.io.IOException | BusinessException unavailable) {
+            log.warn(
+                    "数字人视频段偏移测量失败 {} 第 {} 段，按 0 处理: {}",
+                    label,
+                    index + 1,
+                    unavailable.getMessage());
+            return 0;
+        }
+    }
+
+    /** 整页配音的 PCM：平台文件须为本人上传，外部地址须在白名单内（见 SdocAssets）。 */
+    private byte[] readPcm(Map<?, ?> audio, PresentationPages.Page page, long ownerId) {
+        var bytes = assets.read(audio, Set.of(ownerId));
+        if (bytes == null) {
             throw new BusinessException(
                     GlobalErrorCode.BAD_REQUEST, SdocMediaWriter.label(page) + "的配音文件无法读取，请重新配音");
+        }
+        try {
+            return WavAudio.pcmOf(bytes);
+        } catch (RuntimeException invalid) {
+            throw new BusinessException(
+                    GlobalErrorCode.BAD_REQUEST,
+                    SdocMediaWriter.label(page) + "的配音不是有效的 WAV，请重新配音");
         }
     }
 

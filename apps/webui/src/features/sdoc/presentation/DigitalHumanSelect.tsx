@@ -12,7 +12,7 @@
 
 "use client"
 
-import { useMemo, useState } from "react"
+import { useState } from "react"
 import {
   Select,
   SelectContent,
@@ -21,8 +21,7 @@ import {
   SelectValue
 } from "@/components/ui/select"
 import type { DigitalHuman } from "@/features/digital-human/types"
-import { useDigitalHumans } from "@/lib/api/rest/digital-human"
-import { pickPresenter } from "./use-presenter"
+import { pickPresenter, useAvailableDigitalHumans } from "./use-presenter"
 
 /** 选中的数字人：id 为字符串（GraphQL ID），没有可用数字人时为 null */
 export interface DigitalHumanChoice {
@@ -33,9 +32,8 @@ export interface DigitalHumanChoice {
 }
 
 export function useDigitalHumanChoice(): DigitalHumanChoice {
-  const { data, isPending } = useDigitalHumans({ pageNo: 1, pageSize: 50 })
+  const { list, isPending } = useAvailableDigitalHumans()
   const [picked, setPicked] = useState<string | null>(null)
-  const list = useMemo(() => (data?.list ?? []).filter((item) => item.status === "active"), [data])
   const fallback = pickPresenter(list)
   const id =
     picked && list.some((item) => String(item.id) === picked)

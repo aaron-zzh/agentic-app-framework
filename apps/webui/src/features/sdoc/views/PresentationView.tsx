@@ -52,6 +52,8 @@ export default function PresentationView({ doc, layout, mode, lastCommand }: Vie
         kind: "AVATAR",
         target: doc.uid,
         pages: [pageIndex],
+        // 单页即明确要求重做，强制重新生成
+        force: true,
         digitalHumanId: String(digitalHuman.id),
         idempotencyKey: crypto.randomUUID()
       },

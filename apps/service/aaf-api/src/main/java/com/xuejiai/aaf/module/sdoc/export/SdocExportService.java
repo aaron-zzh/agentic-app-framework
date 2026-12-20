@@ -15,6 +15,7 @@ import com.xuejiai.aaf.module.sdoc.doc.service.SdocDocService;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobKind;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobRow;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobService;
+import com.xuejiai.aaf.module.sdoc.media.FfmpegCli;
 import com.xuejiai.aaf.module.sdoc.media.PresentationPages;
 import com.xuejiai.aaf.module.sdoc.media.SdocMediaService;
 

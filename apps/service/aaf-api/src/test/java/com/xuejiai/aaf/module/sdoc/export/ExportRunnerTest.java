@@ -45,7 +45,12 @@ class ExportRunnerTest {
     @Test
     @DisplayName("Given 数字人数据 When 判断能否叠加 Then 未生成、过期、配音不一致都给出原因")
     void should_tell_avatar_missing_reason() {
-        var segments = List.of(Map.of("fileId", 1, "startMs", 0, "endMs", 1_000));
+        var segments =
+                List.of(
+                        Map.of(
+                                "video", Map.of("source", "sys.file", "id", "1"),
+                                "startMs", 0,
+                                "endMs", 1_000));
         assertThat(ExportRunner.avatarMissingReason(Map.of(), false)).isEqualTo("没有配音");
         assertThat(ExportRunner.avatarMissingReason(Map.of(), true)).isEqualTo("未生成数字人视频");
         assertThat(

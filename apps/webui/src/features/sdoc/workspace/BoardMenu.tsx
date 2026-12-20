@@ -5,7 +5,8 @@
  * - 刷新（重取该文档、其类型、父文档与版本列表，定义类文档连同定义查询，见 useRefreshSdocDoc）、
  *   版本历史（右侧抽屉，只读查看与比较，见 history/VersionHistorySheet；内置文档与垃圾箱中的文档也可查看）、
  *   复制链接（文档的短路径 /sdoc/{短码}）、创建副本（内置与本人文档统一：复制为本人私有副本，成功后在本画板打开；
- *   定义文档与垃圾箱中的文档不能复制，不显示该项）、分享（待接入）、收藏与收集箱（本人状态，任何可读文档）、用应用打开（待接入）；
+ *   定义文档与垃圾箱中的文档不能复制，不显示该项）、导出视频（仅在线演示，发 presentation.record 打开导出对话框）、
+ *   分享（待接入）、收藏与收集箱（本人状态，任何可读文档）、用应用打开（待接入）；
  * - 移入垃圾箱（提示中可撤销）或恢复（已在垃圾箱时）：内置文档只读，不显示；是否本人所有由后端校验；彻底删除在「垃圾箱」目录；
  * - 全屏：画板铺满窗口，拉灯绳或按 Esc 退出；
  * - 关闭画板。
@@ -19,6 +20,7 @@ import { useBoolean } from "@aaf/hooks"
 import {
   AppWindow,
   ArchiveRestore,
+  Clapperboard,
   CopyPlus,
   Eye,
   History,
@@ -112,7 +114,7 @@ export function BoardMenu({
   onFullscreen,
   onClose
 }: BoardMenuProps) {
-  const { views: runtimeViews } = useSdocRuntime()
+  const { views: runtimeViews, commands } = useSdocRuntime()
   const { data: apps = [] } = useSdocApps()
   const refresh = useRefreshSdocDoc()
   const copyDoc = useCopySdocDoc()
@@ -229,6 +231,20 @@ export function BoardMenu({
                   <DropdownMenuItem disabled={copyDoc.isPending} onClick={() => createCopy(doc)}>
                     <CopyPlus className="size-4" />
                     创建副本
+                  </DropdownMenuItem>
+                )}
+                {/* 导出视频：打开菜单时本画板已获得焦点（BoardFrame 按下即聚焦），导出对话框按焦点文档提交 */}
+                {isOfType(doc, SDOC_TYPE_CODES.presentation) && !doc.trashed && (
+                  <DropdownMenuItem
+                    onClick={() =>
+                      commands.dispatch({
+                        target: { kind: "focused" },
+                        type: "presentation.record"
+                      })
+                    }
+                  >
+                    <Clapperboard className="size-4" />
+                    导出视频
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem disabled>

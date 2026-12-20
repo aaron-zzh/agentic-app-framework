@@ -44,7 +44,7 @@ gains:
 
 1. **外部视频接口是占位。** 阿里云出片和 Hyperframes 合成只打日志并返回写死的 `mock-*.mp4`；调用、轮询状态、取回地址都未实现，API 密钥与地址也未配置。执行器同步返回文本候选，不产生媒体版本，接入真实服务时要改为提交 AIGC 任务或写入媒体。
 2. **没有脚本生成动作。** 平台没有可执行的文本生成绑定：v17 的 agent 绑定 `target_ref` 写成 `aigc.copy.generate`，而 `FrameworkAigcAgentExecutionAdapter` 要求 `agentId@version`；`AigcActionCommandService` 目前也只放行专业媒体动作。营销视频 Blueprint 因此不再声明 `generate_script`，脚本由人工或助理产出并采纳。补齐需要 Agent 定义、`agentId@version` 绑定，并放宽该白名单。
-3. **积分没有接入。** `DigitalHumanCreditService` 的计算、扣减、退还没有任何调用方；`digital_human_credit_consumption` 没有写入方，所以积分记录接口永远为空。设计方向是以 AIGC 执行记录的消耗为准，由监听器同步写入。
+3. **积分没有接入。** 原 `DigitalHumanCreditService` 已删除；演示数字人视频（AAF-144）改走统一 AI 积分结算（模型 `qwen:wan2.2-s2v` 按秒计费）。本模块自有的视频生成仍未计费；`digital_human_credit_consumption` 没有写入方，所以积分记录接口永远为空。设计方向是以 AIGC 执行记录的消耗为准，由监听器同步写入。
 4. **使用统计没有写入方。** `videoCount`、`totalDuration`、`creditsConsumed`、`lastUsedAt` 不会变化。原 `usage-stats` 接口已移除，设计方向是监听 AIGC 执行完成事件后直接调用 `DigitalHumanService`。
 5. **交付后创建数字人未实现。** 两个 Blueprint 的交付集合里仍带 `postDeliveryAction`，Java 侧没有任何代码读取它，字段引用的也是旧表单键；营销视频那段还指向已删除的 `/usage-stats`。设计方向是监听 AIGC 交付事件，由监听器自己处理用户、组织、工作空间上下文。
 6. **视频历史查询的 SQL 引用了不存在的表。** `DigitalHumanVideoRepository` 关联了 `aigc_project_slot`，迁移脚本中没有这张表，查询会失败。

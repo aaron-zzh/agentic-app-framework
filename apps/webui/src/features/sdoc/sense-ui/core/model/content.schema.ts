@@ -99,9 +99,12 @@ export const narrationDataSchema = z.object({
       stale: z.boolean(),
       segments: z.array(
         z.object({
-          fileId: fileIdSchema,
+          video: assetRefSchema.describe("口型视频：生成的段为平台文件，示例可为外部地址"),
           startMs: z.number().nonnegative(),
-          endMs: z.number().nonnegative()
+          endMs: z.number().nonnegative(),
+          offsetMs: z
+            .number()
+            .describe("视频相对配音的偏移：为正时视频偏早，播放时推迟 offsetMs 开始（生成时测得）")
         })
       )
     })

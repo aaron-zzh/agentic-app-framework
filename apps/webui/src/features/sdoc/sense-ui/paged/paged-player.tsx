@@ -459,6 +459,10 @@ export function PagedPlayer({
   const narration = unitData(content, sourcePage?.narration, narrationDataSchema)
   const audioUrl = useAssetUrl(narration?.audio)
   const audioRef = usePageAudio(audioUrl, clock, compiled?.startMs ?? 0, local)
+  // 预加载下一页：配音提前取地址并缓冲；PDF 页提前画好（见 scene 中隐藏的下一页）
+  const sourceNext = view.pages[index + 1]
+  const nextNarration = unitData(content, sourceNext?.narration, narrationDataSchema)
+  const nextAudioUrl = useAssetUrl(controls ? nextNarration?.audio : undefined)
 
   if (!sourcePage || !compiled) return null
   const width = design.width
@@ -473,6 +477,19 @@ export function PagedPlayer({
     ...sourcePrev,
     layers: fitLayers(sourcePrev.layers, design.height, height)
   }
+  const nextCompiled = timeline.pages[index + 1]
+  // 下一页是 PDF 页时提前挂载（不可见）：翻页时同一实例变为当前页，画布已画好，不闪白
+  const nextPage =
+    controls && sourceNext && nextCompiled && sourceNext.background.kind === "pdf-page"
+      ? {
+          ...sourceNext,
+          layers: fitLayers(
+            sourceNext.layers,
+            design.height,
+            stageHeights[index + 1] ?? design.height
+          )
+        }
+      : null
   // 海报帧：暂停且停在某页开头（打开时、翻页后）时，画该页转场与入场动效都播完后的样子，
   // 不停在转场第一帧（上一页与本页各占一半）；拖进度条停在转场中途时照常画中间状态。逐帧渲染不用
   const poster = controls && !clock.playing && local === 0
@@ -535,32 +552,56 @@ export function PagedPlayer({
         transformOrigin: "0 0"
       }}
     >
-      {styles && prevPage && prevCompiled && (
-        <div className="absolute inset-0" style={styleOf(styles.prev)}>
+      {/* 上一页、本页、预挂载的下一页放在同一数组并按页 id 作 key：翻页时实例随页移动，PDF 画布不重画 */}
+      {[
+        styles && prevPage && prevCompiled ? (
+          <div key={prevPage.id} className="absolute inset-0" style={styleOf(styles.prev)}>
+            <PageScene
+              page={prevPage}
+              compiled={prevCompiled}
+              local={prevCompiled.durationMs - 1}
+              content={content}
+              presenter={presenter}
+              caption={caption}
+              width={width}
+              height={height}
+            />
+          </div>
+        ) : null,
+        <div
+          key={page.id}
+          className="absolute inset-0"
+          style={styles ? styleOf(styles.next) : undefined}
+        >
           <PageScene
-            page={prevPage}
-            compiled={prevCompiled}
-            local={prevCompiled.durationMs - 1}
+            page={page}
+            compiled={compiled}
+            local={sceneLocal}
             content={content}
             presenter={presenter}
             caption={caption}
             width={width}
             height={height}
           />
-        </div>
-      )}
-      <div className="absolute inset-0" style={styles ? styleOf(styles.next) : undefined}>
-        <PageScene
-          page={page}
-          compiled={compiled}
-          local={sceneLocal}
-          content={content}
-          presenter={presenter}
-          caption={caption}
-          width={width}
-          height={height}
-        />
-      </div>
+        </div>,
+        nextPage && nextCompiled ? (
+          <div
+            key={nextPage.id}
+            aria-hidden="true"
+            className="pointer-events-none invisible absolute inset-0"
+          >
+            <PageScene
+              page={nextPage}
+              compiled={nextCompiled}
+              local={0}
+              content={content}
+              presenter={presenter}
+              width={width}
+              height={stageHeights[index + 1] ?? design.height}
+            />
+          </div>
+        ) : null
+      ]}
       <Layers layers={trackLayers} ctx={trackCtx} durationMs={timeline.durationMs} />
     </div>
   )
@@ -611,8 +652,18 @@ export function PagedPlayer({
             />
           </>
         )}
-        {/* biome-ignore lint/a11y/useMediaCaption: 字幕由 caption 节点按句显示 */}
-        {audioUrl && <audio ref={audioRef} src={audioUrl} preload="auto" />}
+        {/* 本页与下一页配音在同一数组按地址作 key：翻页后预缓冲的元素成为本页配音，不重新加载 */}
+        {[audioUrl, nextAudioUrl === audioUrl ? null : nextAudioUrl].map((url) =>
+          url ? (
+            // biome-ignore lint/a11y/useMediaCaption: 字幕由 caption 节点按句显示
+            <audio
+              key={url}
+              ref={url === audioUrl ? audioRef : undefined}
+              src={url}
+              preload="auto"
+            />
+          ) : null
+        )}
       </div>
       {controls && railOpen && (
         <PageRail

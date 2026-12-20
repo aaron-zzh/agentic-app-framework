@@ -16,6 +16,7 @@ import { Progress } from "@/components/ui/progress"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { isJobFinished, useCancelSdocJob, useRetrySdocJob, useSdocJobs } from "../data/queries"
 import {
+  type AssetResolver,
   exportResultOf,
   type SdocJob,
   type SdocJobKind,
@@ -54,7 +55,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** 任务行的标题：结果文档标题 → 输入的标题 → 第一个文件名（多个时带数量） */
-function jobLabel(job: SdocJob): string {
+export function jobLabel(job: SdocJob): string {
   if (job.targetDoc?.title) return job.targetDoc.title
   const title = job.input.title
   if (typeof title === "string" && title.trim()) return title
@@ -77,6 +78,20 @@ function warningsOf(job: SdocJob): string[] {
     : []
 }
 
+/** 导出任务：新标签页打开结果视频（平台文件优先，需鉴权取 blob；没有文件时用直接地址） */
+export async function openExportedVideo(assets: AssetResolver, job: SdocJob) {
+  const result = exportResultOf(job)
+  const url =
+    (result?.fileId ? await assets.load({ source: "sys.file", id: result.fileId }) : null) ??
+    result?.url ??
+    null
+  if (!url) {
+    toast.info("已完成，在文件管理中查看")
+    return
+  }
+  window.open(url, "_blank", "noopener,noreferrer")
+}
+
 export function ImportJobList({
   enabled,
   onOpenDoc
@@ -92,19 +107,7 @@ export function ImportJobList({
   const fail = (action: string) => (error: Error) =>
     toast.error(`${action}失败`, { description: error.message })
 
-  /** 导出任务：新标签页打开结果视频（平台文件优先，需鉴权取 blob；没有文件时用直接地址） */
-  const openVideo = async (job: SdocJob) => {
-    const result = exportResultOf(job)
-    const url =
-      (result?.fileId ? await assets.load({ source: "sys.file", id: result.fileId }) : null) ??
-      result?.url ??
-      null
-    if (!url) {
-      toast.info("已完成，在文件管理中查看")
-      return
-    }
-    window.open(url, "_blank", "noopener,noreferrer")
-  }
+  const openVideo = (job: SdocJob) => openExportedVideo(assets, job)
 
   if (isPending) return <p className="text-muted-foreground text-xs">读取任务…</p>
   if (isError) return <p className="text-destructive text-xs">任务读取失败</p>

@@ -7,6 +7,7 @@ import static com.xuejiai.aaf.module.digitalhuman.ErrorCodeConstants.PRESET_VOIC
 import static com.xuejiai.aaf.module.digitalhuman.ErrorCodeConstants.PRESET_VOICE_ID_REQUIRED;
 import static com.xuejiai.aaf.module.digitalhuman.ErrorCodeConstants.PRESET_VOICE_NOT_FOUND;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.xuejiai.aaf.common.model.SpecificationBuilder;
 import com.xuejiai.aaf.framework.crud.BaseCrudService;
+import com.xuejiai.aaf.framework.org.OrgContext;
 import com.xuejiai.aaf.framework.security.OperatorContext;
 import com.xuejiai.aaf.module.digitalhuman.domain.DigitalHuman;
 import com.xuejiai.aaf.module.digitalhuman.domain.PresetVoice;
@@ -125,6 +127,20 @@ public class DigitalHumanService
                 .likeIfPresent("name", request.getName())
                 .eqIfPresent("status", request.getStatus())
                 .build();
+    }
+
+    /**
+     * 平台数字人：所有登录用户可见、可用于生成，只读（无创建者，{@link #requireOwner} 拒绝任何修改）。 不在组织分页列表里（组织过滤器按 org_id 过滤），单独列出。
+     */
+    public List<DigitalHumanVO> listPlatform() {
+        return OrgContext.runIgnoring(
+                () ->
+                        repository
+                                .findByOrgIdIsNullAndOwnerIdIsNullAndStatusOrderByIdAsc(
+                                        STATUS_ACTIVE)
+                                .stream()
+                                .map(this::toVO)
+                                .toList());
     }
 
     /** 切换音色。 */

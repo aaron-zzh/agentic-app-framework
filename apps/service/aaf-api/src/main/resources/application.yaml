@@ -153,6 +153,11 @@ aaf:
     export:
       # 导出讲解视频（AAF-144 #14407）用的 ffmpeg 可执行文件：PATH 中的命令名或绝对路径
       ffmpeg: ${AAF_FFMPEG_PATH:ffmpeg}
+    assets:
+      # 后端处理（讲稿页面图、数字人、导出视频）可下载的外部素材域名：仅 https、白名单内、不跟随跨域跳转
+      trusted-hosts: ${AAF_SDOC_TRUSTED_ASSET_HOSTS:cdn.aaronzzh.cn}
+      # static 素材（站点静态资源，如 /assets/docs/sample.pdf）的地址前缀，与前端 NEXT_PUBLIC_ASSETS_URL 一致
+      static-base: ${AAF_SDOC_STATIC_ASSET_BASE:https://cdn.aaronzzh.cn}
   cors:
     allowed-origin-patterns:
       - ${AAF_WEB_ORIGIN:http://localhost:3000}

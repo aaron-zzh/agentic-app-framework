@@ -1,7 +1,10 @@
 package com.xuejiai.aaf.module.digitalhuman.controller;
 
+import java.util.List;
+
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -46,6 +49,12 @@ public class DigitalHumanController
     @Override
     protected DigitalHumanService getService() {
         return service;
+    }
+
+    @Operation(summary = "平台数字人列表")
+    @GetMapping("/platform")
+    public Result<List<DigitalHumanVO>> listPlatform() {
+        return Result.success(service.listPlatform());
     }
 
     @Operation(summary = "切换音色")

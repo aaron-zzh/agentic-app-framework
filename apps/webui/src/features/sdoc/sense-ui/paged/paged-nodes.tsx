@@ -133,21 +133,35 @@ function TextNode({ node, ctx }: { node: PageNode; ctx: NodeContext }) {
   )
 }
 
-/** 按素材引用异步取地址（经宿主 loadAsset） */
+/** 已解析的素材地址：按素材键缓存，换页或重挂载时同步取到，不先置空再异步取（避免闪一下空白） */
+const resolvedAssetUrls = new Map<string, string>()
+
+/** 按素材引用异步取地址（经宿主 loadAsset）；解析过的同步返回 */
 export function useAssetUrl(ref: { source: string; id: string } | undefined) {
   const { loadAsset } = useSenseUi()
-  const [url, setUrl] = useState<string | null>(null)
   const key = ref ? `${ref.source}:${ref.id}` : ""
+  const [state, setState] = useState<{ key: string; url: string | null }>(() => ({
+    key,
+    url: resolvedAssetUrls.get(key) ?? null
+  }))
   // biome-ignore lint/correctness/useExhaustiveDependencies: 按素材键重新读取
   useEffect(() => {
     let alive = true
-    setUrl(null)
-    if (ref) void loadAsset(ref).then((next) => alive && setUrl(next))
+    const cached = resolvedAssetUrls.get(key)
+    if (cached || !ref) {
+      setState({ key, url: cached ?? null })
+      return
+    }
+    setState({ key, url: null })
+    void loadAsset(ref).then((next) => {
+      if (next) resolvedAssetUrls.set(key, next)
+      if (alive) setState({ key, url: next })
+    })
     return () => {
       alive = false
     }
   }, [key, loadAsset])
-  return url
+  return state.key === key ? state.url : (resolvedAssetUrls.get(key) ?? null)
 }
 
 /** 页背景图：等比放入（contain，留深色边）或铺满（cover） */
@@ -313,8 +327,8 @@ function CaptionNode({ ctx, node }: { node: PageNode; ctx: NodeContext }) {
   )
 }
 
-/** 数字人视频与画板时钟的允许偏差，超过即重新定位 */
-const AVATAR_DRIFT_MS = 300
+/** 数字人视频与画板时钟的允许偏差，超过即重新定位（约 2 帧，口型偏差再大肉眼可见） */
+const AVATAR_DRIFT_MS = 150
 
 type AvatarSegment = NonNullable<NarrationData["avatar"]>["segments"][number]
 
@@ -331,7 +345,7 @@ export function activeAvatarSegment(playback: AvatarPlayback | undefined): Avata
 
 /**
  * 一段数字人口型视频：按画板时钟定位（本页时间 − 段开始），随时钟播放与暂停；静音（声音来自本页配音）。
- * 视频地址经宿主素材解析（平台文件 sys.file）。
+ * 视频地址经宿主素材解析（生成的段为平台文件 sys.file，示例可为外部地址）。
  */
 function AvatarVideo({
   segment,
@@ -343,26 +357,29 @@ function AvatarVideo({
   poster?: string
 }) {
   const ref = useRef<HTMLVideoElement | null>(null)
-  const url = useAssetUrl({ source: "sys.file", id: String(segment.fileId) })
-  const expectedMs = playback.pageLocal - segment.startMs
+  const url = useAssetUrl(segment.video)
+  // 视频偏早 offsetMs（供应商裁掉了音频开头）：视频第 0 秒对应本段第 offsetMs 毫秒，此前停在首帧
+  const expectedMs = playback.pageLocal - segment.startMs - segment.offsetMs
+  const targetMs = Math.max(expectedMs, 0)
+  const waiting = expectedMs < 0
 
-  // 换段、开始或暂停时重新定位
+  // 换段、开始或暂停、首帧等待结束时重新定位
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在换段与播放状态变化时定位，逐帧偏差由下一个 effect 校正
   useEffect(() => {
     const video = ref.current
     if (!video || !url) return
-    video.currentTime = Math.max(expectedMs, 0) / 1000
-    if (playback.playing) void video.play().catch(() => {})
+    video.currentTime = targetMs / 1000
+    if (playback.playing && !waiting) void video.play().catch(() => {})
     else video.pause()
-  }, [url, segment.fileId, segment.startMs, playback.playing])
+  }, [url, segment.startMs, playback.playing, waiting])
 
   // 播放中偏差过大（拖动进度条、卡顿）时以画板时钟为准；暂停时跟随拖动
   useEffect(() => {
     const video = ref.current
     if (!video || !url) return
-    const drift = Math.abs(video.currentTime * 1000 - expectedMs)
-    if (drift > AVATAR_DRIFT_MS) video.currentTime = Math.max(expectedMs, 0) / 1000
-  }, [url, expectedMs])
+    const drift = Math.abs(video.currentTime * 1000 - targetMs)
+    if (drift > AVATAR_DRIFT_MS) video.currentTime = targetMs / 1000
+  }, [url, targetMs])
 
   if (!url) return null
   return (
@@ -401,7 +418,7 @@ export function AvatarNode({ ctx }: { node: PageNode; ctx: NodeContext }) {
       )}
       {segment && ctx.avatar && (
         <AvatarVideo
-          key={String(segment.fileId)}
+          key={`${segment.video.source}:${segment.video.id}`}
           segment={segment}
           playback={ctx.avatar}
           poster={ctx.presenter?.imageUrl}

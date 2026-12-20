@@ -6,6 +6,7 @@
  * 导航二级面板是从导航右侧弹出的滚动列表，不占布局；右栏、底栏可拖动分隔条调整大小，双击分隔条恢复默认，拖到最小以下收起；
  * 大小与范围取自结构文档的 regions，未写的用外壳默认值；拖动后的布局本地保存。
  * 没有挂模块的区域不渲染；右栏与底栏默认收起，底栏收起后在主区域底部留展开把手，切换画板时在把手上方临时显示当前文档名称。导航与顶栏的布局、收起方式同 Studio。右栏宽度与底栏高度写入 CSS 变量，供浮层（助理按钮）避让。
+ * 底栏上方居中常驻全局任务岛（JobIsland），显示智能文档异步任务。
  * 右栏与底栏以容器组件 SenseContainer 承载，右击按 region:aside、region:panel 上下文弹出环形工具菜单。
  * 组织上下文就绪前显示启动页，失败时可重试；查询视角为 own（个人工作台，同 Studio）。
  * 详见 docs/design/sdoc/cockpit.md「分区」
@@ -25,6 +26,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { useAppStructure } from "@/features/sdoc/data/queries"
 import { SdocDebugPanel } from "@/features/sdoc/debug/SdocDebugPanel"
 import { GuideHost } from "@/features/sdoc/guide/GuideHost"
+import { JobIsland } from "@/features/sdoc/jobs/JobIsland"
 import { SDOC_DEBUG_ENABLED } from "@/features/sdoc/runtime/debug-log"
 import { SlotOutlet } from "@/features/sdoc/runtime/module-registry"
 import { SdocRuntimeProvider } from "@/features/sdoc/runtime/SdocRuntimeProvider"
@@ -199,6 +201,8 @@ function CockpitRegions({ children }: { children: React.ReactNode }) {
       </div>
       {/* 浮层放在根节点内，以便读取右栏宽度与底栏高度的 CSS 变量 */}
       <SlotOutlet slot="overlay" />
+      {/* 全局任务岛：智能文档异步任务的进度、失败与完成，底栏上方居中 */}
+      <JobIsland />
       {/* 导航二级面板：从导航右侧弹出，不占布局 */}
       <SlotOutlet slot="navPanel" />
       {/* 调试日志只在开发模式挂载 */}

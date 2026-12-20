@@ -9,7 +9,7 @@ summary: 在线演示的示例：「智能体在教学与学习中的应用」PD
 tags: [示例]
 views: [paged, outline, text, source]
 defaultView: paged
-revision: 1
+revision: 3
 ---
 
 # 智能体在教学与学习中的应用
@@ -476,7 +476,26 @@ revision: 1
         },
         "timing": "audio",
         "audioHash": "be0af9b1d97f14f168c74ccc187bf9e8",
-        "transcript": "欢迎来到智能体在教学与学习中的应用。智能体正在让个性化教学、伴学辅导和教研提效走进课堂。"
+        "transcript": "欢迎来到智能体在教学与学习中的应用。智能体正在让个性化教学、伴学辅导和教研提效走进课堂。",
+        "avatar": {
+          "digitalHumanId": 1,
+          "audioHash": "be0af9b1d97f14f168c74ccc187bf9e8",
+          "stale": false,
+          "segments": [
+            {
+              "video": {
+                "source": "url",
+                "id": "https://cdn.aaronzzh.cn/uploads/2026/12/20/44a59971-a9d2-4c34-911d-a2534500b5ff.mp4",
+                "hint": {
+                  "mediaType": "video"
+                }
+              },
+              "startMs": 0,
+              "endMs": 8660,
+              "offsetMs": 180
+            }
+          ]
+        }
       },
       "slot": "pdf-page.narration",
       "semantic": "narration"
@@ -845,7 +864,26 @@ revision: 1
         },
         "timing": "audio",
         "audioHash": "cb9df2ddcf6bc4a20cdf508629b9f8bf",
-        "transcript": "智能体不只是聊天机器人，而是会规划、会用工具的数字助教。它感知需求、拆解目标、调用工具，形成教学闭环。"
+        "transcript": "智能体不只是聊天机器人，而是会规划、会用工具的数字助教。它感知需求、拆解目标、调用工具，形成教学闭环。",
+        "avatar": {
+          "digitalHumanId": 1,
+          "audioHash": "cb9df2ddcf6bc4a20cdf508629b9f8bf",
+          "stale": false,
+          "segments": [
+            {
+              "video": {
+                "source": "url",
+                "id": "https://cdn.aaronzzh.cn/uploads/2026/12/20/c3293ac1-8195-495f-af18-b15638a5c805.mp4",
+                "hint": {
+                  "mediaType": "video"
+                }
+              },
+              "startMs": 0,
+              "endMs": 9420,
+              "offsetMs": 180
+            }
+          ]
+        }
       },
       "slot": "pdf-page.narration",
       "semantic": "narration"
@@ -1116,7 +1154,26 @@ revision: 1
         },
         "timing": "audio",
         "audioHash": "b916f95f1b77911692ff87f9d41f4509",
-        "transcript": "在备课环节，教案、课件和分层习题都能一键生成。教师因此能把时间留给启发与陪伴。"
+        "transcript": "在备课环节，教案、课件和分层习题都能一键生成。教师因此能把时间留给启发与陪伴。",
+        "avatar": {
+          "digitalHumanId": 1,
+          "audioHash": "b916f95f1b77911692ff87f9d41f4509",
+          "stale": false,
+          "segments": [
+            {
+              "video": {
+                "source": "url",
+                "id": "https://cdn.aaronzzh.cn/uploads/2026/12/20/372196ec-ae73-4fde-8ac7-1067f0bc1598.mp4",
+                "hint": {
+                  "mediaType": "video"
+                }
+              },
+              "startMs": 0,
+              "endMs": 7860,
+              "offsetMs": 180
+            }
+          ]
+        }
       },
       "slot": "pdf-page.narration",
       "semantic": "narration"
@@ -1436,7 +1493,26 @@ revision: 1
         },
         "timing": "audio",
         "audioHash": "4c4e70fb730459269fb036f520ede0f2",
-        "transcript": "伴学智能体让每个学生都有自己的学伴。它先追问思路再讲答案，并针对错题推送个性化练习。"
+        "transcript": "伴学智能体让每个学生都有自己的学伴。它先追问思路再讲答案，并针对错题推送个性化练习。",
+        "avatar": {
+          "digitalHumanId": 1,
+          "audioHash": "4c4e70fb730459269fb036f520ede0f2",
+          "stale": false,
+          "segments": [
+            {
+              "video": {
+                "source": "url",
+                "id": "https://cdn.aaronzzh.cn/uploads/2026/12/20/2d087d16-0114-4ea4-9886-c1397f34b4e2.mp4",
+                "hint": {
+                  "mediaType": "video"
+                }
+              },
+              "startMs": 0,
+              "endMs": 8260,
+              "offsetMs": 180
+            }
+          ]
+        }
       },
       "slot": "pdf-page.narration",
       "semantic": "narration"
@@ -1777,7 +1853,26 @@ revision: 1
         },
         "timing": "audio",
         "audioHash": "de4fb240478e3dfb08734a9d70d23f26",
-        "transcript": "在教研与评价中，智能体自动汇总课堂与学情数据。经验由此沉淀为资产，评价也从单一维度走向五维。"
+        "transcript": "在教研与评价中，智能体自动汇总课堂与学情数据。经验由此沉淀为资产，评价也从单一维度走向五维。",
+        "avatar": {
+          "digitalHumanId": 1,
+          "audioHash": "de4fb240478e3dfb08734a9d70d23f26",
+          "stale": false,
+          "segments": [
+            {
+              "video": {
+                "source": "url",
+                "id": "https://cdn.aaronzzh.cn/uploads/2026/12/20/bc59f7de-58e3-48f8-b58a-170f912d5fd7.mp4",
+                "hint": {
+                  "mediaType": "video"
+                }
+              },
+              "startMs": 0,
+              "endMs": 9100,
+              "offsetMs": 180
+            }
+          ]
+        }
       },
       "slot": "pdf-page.narration",
       "semantic": "narration"
@@ -2125,7 +2220,26 @@ revision: 1
         },
         "timing": "audio",
         "audioHash": "b55811a94661c33af3b4850e5f70f1fa",
-        "transcript": "以初中数学单元为例，智能体贯穿课前、课中、课后和家庭。教师、学生与家长数据互通，全程可追溯。"
+        "transcript": "以初中数学单元为例，智能体贯穿课前、课中、课后和家庭。教师、学生与家长数据互通，全程可追溯。",
+        "avatar": {
+          "digitalHumanId": 1,
+          "audioHash": "b55811a94661c33af3b4850e5f70f1fa",
+          "stale": false,
+          "segments": [
+            {
+              "video": {
+                "source": "url",
+                "id": "https://cdn.aaronzzh.cn/uploads/2026/12/20/8fe12e6c-c780-4545-b7f4-2eb6611a94c6.mp4",
+                "hint": {
+                  "mediaType": "video"
+                }
+              },
+              "startMs": 0,
+              "endMs": 9780,
+              "offsetMs": 180
+            }
+          ]
+        }
       },
       "slot": "pdf-page.narration",
       "semantic": "narration"
@@ -2466,7 +2580,26 @@ revision: 1
         },
         "timing": "audio",
         "audioHash": "5983ec5e92d92155455c9c26d8e4f96c",
-        "transcript": "落地的关键是人机协同，而不是替代。衡量标准不是用了多少 AI，而是学生学得更好、教师教得更轻。"
+        "transcript": "落地的关键是人机协同，而不是替代。衡量标准不是用了多少 AI，而是学生学得更好、教师教得更轻。",
+        "avatar": {
+          "digitalHumanId": 1,
+          "audioHash": "5983ec5e92d92155455c9c26d8e4f96c",
+          "stale": false,
+          "segments": [
+            {
+              "video": {
+                "source": "url",
+                "id": "https://cdn.aaronzzh.cn/uploads/2026/12/20/a113a8b2-bcb6-4d4a-84a8-da11e60d7e6f.mp4",
+                "hint": {
+                  "mediaType": "video"
+                }
+              },
+              "startMs": 0,
+              "endMs": 8380,
+              "offsetMs": 180
+            }
+          ]
+        }
       },
       "slot": "pdf-page.narration",
       "semantic": "narration"

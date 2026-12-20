@@ -40,15 +40,15 @@ import lombok.extern.slf4j.Slf4j;
  *   <li>动效（飞入、淡入、转场）不做，元素按最终状态静态呈现。
  * </ul>
  *
- * <p>素材只认平台文件（{@code source = sys.file}），由 {@link FileSource} 按权限读取；外部地址不下载，跳过并记入报告。PDF
- * 文档按文件缓存，任务结束 {@link #close()} 释放。
+ * <p>素材按引用 {@code {source, id}} 由 {@link FileSource} 读取（平台文件按权限，外部地址与静态资源只读白名单域名，见
+ * SdocAssets）；读不到的跳过并记入报告。PDF 文档按文件缓存，任务结束 {@link #close()} 释放。
  */
 @Slf4j
 final class SlideRenderer implements AutoCloseable {
 
-    /** 读取平台文件；不可读或无权使用时返回空。 */
+    /** 读取素材引用 {@code {source, id}}；不可读、无权使用或不在白名单时返回空。 */
     interface FileSource {
-        byte[] bytes(String fileId);
+        byte[] bytes(Map<?, ?> asset);
     }
 
     private static final Pattern HEX_COLOR = Pattern.compile("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$");
@@ -132,13 +132,13 @@ final class SlideRenderer implements AutoCloseable {
     }
 
     private void drawPdfPage(Graphics2D g, Map<?, ?> background, List<String> skipped) {
-        var fileId = assetFileId(units.get(stringOf(background.get("bind"))));
+        var asset = assetOf(units.get(stringOf(background.get("bind"))));
         var pageNo = background.get("page") instanceof Number n ? n.intValue() : 1;
-        if (fileId == null) {
+        if (asset == null) {
             skipped.add("PDF 背景找不到文件，已用黑色代替");
             return;
         }
-        var document = pdf(fileId);
+        var document = pdf(asset);
         if (document == null || pageNo < 1 || pageNo > document.getNumberOfPages()) {
             skipped.add("PDF 背景第 %d 页无法读取，已用黑色代替".formatted(pageNo));
             return;
@@ -168,7 +168,7 @@ final class SlideRenderer implements AutoCloseable {
                     (int) Math.round(h),
                     null);
         } catch (IOException | RuntimeException failure) {
-            log.warn("PDF 页渲染失败 fileId={} page={}: {}", fileId, pageNo, failure.getMessage());
+            log.warn("PDF 页渲染失败 asset={} page={}: {}", keyOf(asset), pageNo, failure.getMessage());
             skipped.add("PDF 背景第 %d 页渲染失败，已用黑色代替".formatted(pageNo));
         }
     }
@@ -286,58 +286,61 @@ final class SlideRenderer implements AutoCloseable {
     // ---------------------------------------------------------------- 素材
 
     private BufferedImage imageOfUnit(String unitId, List<String> skipped, String what) {
-        var unit = units.get(unitId);
-        var asset =
-                PresentationPages.dataOf(unit).get("asset") instanceof Map<?, ?> a ? a : Map.of();
-        if (!"sys.file".equals(asset.get("source"))) {
-            skipped.add(what + (asset.isEmpty() ? "找不到素材" : "为外部地址，导出不下载") + "，已跳过");
+        var asset = assetOf(units.get(unitId));
+        if (asset == null) {
+            skipped.add(what + "找不到素材，已跳过");
             return null;
         }
-        var fileId = stringOf(asset.get("id"));
-        if (images.containsKey(fileId)) {
-            return images.get(fileId);
+        var key = keyOf(asset);
+        if (images.containsKey(key)) {
+            return images.get(key);
         }
         BufferedImage image = null;
-        var bytes = files.bytes(fileId);
+        var bytes = files.bytes(asset);
         if (bytes != null) {
             try {
                 image = ImageIO.read(new ByteArrayInputStream(bytes));
             } catch (IOException | RuntimeException unreadable) {
-                log.warn("图片解码失败 fileId={}: {}", fileId, unreadable.getMessage());
+                log.warn("图片解码失败 asset={}: {}", key, unreadable.getMessage());
             }
         }
         if (image == null) {
-            skipped.add(what + "无法读取或格式不支持（如 WebP），已跳过");
+            skipped.add(what + "无法读取（外部地址不在白名单、无权使用或格式不支持如 WebP），已跳过");
         }
-        images.put(fileId, image);
+        images.put(key, image);
         return image;
     }
 
-    private PDDocument pdf(String fileId) {
-        if (pdfs.containsKey(fileId)) {
-            return pdfs.get(fileId);
+    private PDDocument pdf(Map<?, ?> asset) {
+        var key = keyOf(asset);
+        if (pdfs.containsKey(key)) {
+            return pdfs.get(key);
         }
         PDDocument document = null;
-        var bytes = files.bytes(fileId);
+        var bytes = files.bytes(asset);
         if (bytes != null) {
             try {
                 document = Loader.loadPDF(bytes);
             } catch (IOException | RuntimeException unreadable) {
-                log.warn("PDF 打开失败 fileId={}: {}", fileId, unreadable.getMessage());
+                log.warn("PDF 打开失败 asset={}: {}", key, unreadable.getMessage());
             }
         }
-        pdfs.put(fileId, document);
+        pdfs.put(key, document);
         return document;
     }
 
-    /** 单元素材的平台文件 id；不是平台文件时为空。 */
-    private static String assetFileId(Object unit) {
+    /** 单元的素材引用 {@code {source, id}}；没有时为空。 */
+    private static Map<?, ?> assetOf(Object unit) {
         if (PresentationPages.dataOf(unit).get("asset") instanceof Map<?, ?> asset
-                && "sys.file".equals(asset.get("source"))
+                && asset.get("source") != null
                 && asset.get("id") != null) {
-            return asset.get("id").toString();
+            return asset;
         }
         return null;
+    }
+
+    private static String keyOf(Map<?, ?> asset) {
+        return asset.get("source") + ":" + asset.get("id");
     }
 
     /** 标题（data.text）或正文（data.paragraphs[].text，逐段换行）。 */

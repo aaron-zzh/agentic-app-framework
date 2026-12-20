@@ -162,3 +162,47 @@ author: AaronZZH & Kiro
 - 讲稿技能系统级按需绑定；增 instruction
 
 > **注意**：按开发阶段例外未编译、未运行。数字人关联助理须为任务所有者维护，否则用本人默认助理。
+
+## 数字人视频统一按秒计费
+
+✅ 12-20 — 协调者
+
+- ai_model 登记 wan2.2-s2v，0.5 元/秒
+- 每段 settleIdempotently，写用量记录
+- 幂等键含执行次数，重试单独计费
+- 删固定公式 DigitalHumanCreditService
+- 播放预挂载下一页 PDF 与配音
+
+> **注意**：积分 = 元 × 100 × 倍率（当前倍率 2，即 100 积分/秒）。按开发阶段例外未编译。
+
+## 外部素材白名单与步骤条任务状态
+
+✅ 12-20 — 协调者
+
+- 新增 SdocAssets：平台文件与白名单外链统一读取
+- 数字人、导出、讲稿页面图支持 url/static 素材
+- 白名单 aaf.sdoc.assets.trusted-hosts
+- 步骤条下显示进度、失败原因与重试
+
+> **注意**：外链仅 https、不跟随跳转、单个 ≤100 MB。按开发阶段例外未编译。
+
+## 全局任务岛
+
+✅ 12-20 — 协调者
+
+- 移植 kokonutui 状态岛（MIT），改用 framer-motion
+- JobIsland 挂驾驶舱，底栏上方居中
+- 失败可重试，导出可打开视频，导入可打开文档
+- 去掉时间线面板顶部任务行
+
+> **注意**：数据只读任务列表缓存，不进 Zustand。
+- ✅ 数字人段改存素材引用 video:{source,id}（替换 fileId），示例 sample-agent-education 写入 7 段 CDN 口型视频，revision 2（2026-12-20）
+- ✅ 平台数字人「零」替换 admin 的讲解老师：org/owner 为空只读，关联默认助理模板；GET /api/digital-humans/platform，生成校验放行平台数字人，前端可用列表合并（2026-12-20）
+- ✅ 数字人口型自动对齐：AvatarSync 互相关测视频偏移 offsetMs（供应商裁音频开头约 190ms），导出 tpad/trim 补偿、预览推迟播放、纠偏阈值 150ms；示例 7 段写入 190（2026-12-20）
+- ✅ FileStoragePort 限额上传加显示名 filename：导出视频/字幕、数字人段按「演示标题…」命名（2026-12-20）
+- ✅ 服务镜像改 eclipse-temurin:25-jre，装 ffmpeg、fonts-noto-cjk、fontconfig，headless（2026-12-20）
+- ✅ FfmpegCli 移至 sdoc.media，消除 media↔export 循环依赖（export 单向依赖 media）（2026-12-20）
+- ✅ media 增 SlidePageImages 接口，export.SlideImages 实现，TranscriptRunner 经接口取页面图：sdoc.media 不再依赖 export（2026-12-20）
+- ✅ 单页提交数字人即强制重做（时间轴单页、编辑态重新生成），全部页仍跳过已生成；导出对话框按 versionNo 提示视频非最新（2026-12-20）
+- ✅ 导出音画累积偏移修复：页片段只出画面（整帧截断），成片音轨按页帧数裁剪补齐后整片编码 AAC；原逐页 AAC 流复制拼接每页累积约 30ms，第 7 页音频落后 189ms（2026-12-20）
+- ✅ 口型推迟量 = 实测偏移 − 10ms（AvatarSync.delayMs，补偿 16fps 画面保持与听感），样片对比定 180；示例 7 段改 180，revision 3（2026-12-20）

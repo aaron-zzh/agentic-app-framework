@@ -7,7 +7,6 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -37,9 +36,10 @@ import com.xuejiai.aaf.module.sdoc.job.SdocJobContext;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobKind;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobOutcome;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobRunner;
+import com.xuejiai.aaf.module.sdoc.media.FfmpegCli;
 import com.xuejiai.aaf.module.sdoc.media.PresentationPages;
+import com.xuejiai.aaf.module.sdoc.media.SdocAssets;
 import com.xuejiai.aaf.module.system.file.api.FileStoragePort;
-import com.xuejiai.aaf.module.system.file.api.StoredFile;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -53,7 +53,7 @@ import lombok.extern.slf4j.Slf4j;
  * <p>数字人：输入 avatar 为 true 时，仅对配音为真实音频、数字人未过期（{@code stale != true} 且 audioHash
  * 与配音一致）且有段的页叠加；其余页跳过叠加并记入报告，不报错。 位置大小取分页视图 {@code tracks} 中 avatar 节点的 frame（圆形，取居中正方形）。
  *
- * <p>素材只用平台文件，且上传者须为任务所有者或文档所有者（防止在文档里写入他人文件 id 导出他人文件）；不满足的跳过并记入报告。
+ * <p>素材经 SdocAssets 读取：平台文件的上传者须为任务所有者或文档所有者（防止在文档里写入他人文件 id 导出他人文件），外部地址与静态资源只读白名单域名；读不到的跳过并记入报告。
  *
  * <p>临时目录 {@code Files.createTempDirectory} 在结束（成功、失败、取消）时删除；ffmpeg 总时限 30 分钟。结果已有 fileId
  * 时直接返回（幂等）。
@@ -70,6 +70,9 @@ public class ExportRunner implements SdocJobRunner {
     private static final UploadLimits VIDEO_LIMITS =
             new UploadLimits(Set.of(VIDEO_MIME), 500L * 1024 * 1024);
 
+    private static final UploadLimits SRT_LIMITS =
+            new UploadLimits(Set.of(SRT_MIME), 10L * 1024 * 1024);
+
     private static final Duration TIME_LIMIT = Duration.ofMinutes(30);
 
     /** 无配音页估算：每字 250 毫秒，至少 3 秒。 */
@@ -83,7 +86,7 @@ public class ExportRunner implements SdocJobRunner {
     private final SdocDocService docService;
     private final FileStoragePort fileStorage;
     private final FfmpegCli ffmpeg;
-    private final SlideImages slideImages;
+    private final SdocAssets assets;
 
     @Override
     public String kind() {
@@ -158,14 +161,14 @@ public class ExportRunner implements SdocJobRunner {
             var dir = workDir;
             var units = PresentationPages.unitsOf(snapshot);
             var segments = new ArrayList<String>();
+            var audios = new ArrayList<FfmpegCommands.PageAudio>();
             var srtCues = new ArrayList<ExportSubtitles.Cue>();
+            // 已拼接画面的时长（整帧），字幕与下一页起点都按它算
             long offsetMs = 0;
+            long offsetFrames = 0;
             try (var renderer =
                     new SlideRenderer(
-                            units,
-                            design,
-                            output,
-                            fileId -> slideImages.assetBytes(fileId, allowedUploaders))) {
+                            units, design, output, asset -> assets.read(asset, allowedUploaders))) {
                 for (var page : pages) {
                     var label = label(page);
                     context.progress(
@@ -188,12 +191,12 @@ public class ExportRunner implements SdocJobRunner {
                     // 配音与时长
                     var narration = page.narration();
                     var cues = cuesOf(narration);
-                    var audioFile = audioFileId(narration);
+                    var audioAsset = audioAsset(narration);
                     String audio = null;
                     long audioMs = 0;
-                    if (audioFile != null) {
-                        var stored = slideImages.allowedFile(audioFile, allowedUploaders);
-                        if (stored != null && download(stored, dir.resolve(prefix + ".wav"))) {
+                    if (audioAsset != null) {
+                        var bytes = assets.read(audioAsset, allowedUploaders);
+                        if (bytes != null && write(bytes, dir.resolve(prefix + ".wav"))) {
                             audio = prefix + ".wav";
                             audioMs = wavDurationMs(dir.resolve(audio));
                         } else {
@@ -255,7 +258,6 @@ public class ExportRunner implements SdocJobRunner {
                     var spec =
                             new FfmpegCommands.PageSpec(
                                     background,
-                                    audio,
                                     durationMs,
                                     output,
                                     avatarSquare,
@@ -269,7 +271,10 @@ public class ExportRunner implements SdocJobRunner {
                             context::checkCancelled,
                             label);
                     segments.add(target);
-                    offsetMs += durationMs;
+                    var frames = FfmpegCommands.frames(durationMs);
+                    audios.add(new FfmpegCommands.PageAudio(audio, frames));
+                    offsetFrames += frames;
+                    offsetMs = Math.round(offsetFrames * 1000.0 / FfmpegCommands.FPS);
                 }
             }
 
@@ -280,7 +285,7 @@ public class ExportRunner implements SdocJobRunner {
                     FfmpegCommands.concatList(segments),
                     StandardCharsets.UTF_8);
             ffmpeg.run(
-                    FfmpegCommands.concat(ffmpeg.executable(), "list.txt", "out.mp4"),
+                    FfmpegCommands.assemble(ffmpeg.executable(), "list.txt", audios, "out.mp4"),
                     dir,
                     deadline,
                     context::checkCancelled,
@@ -293,6 +298,7 @@ public class ExportRunner implements SdocJobRunner {
                     fileStorage.uploadFromBytes(
                             Files.readAllBytes(dir.resolve("out.mp4")),
                             "sdoc/export/%s/%s.mp4".formatted(head.uid(), job.uid()),
+                            SdocAssets.fileName(snapshot.get("title"), ".mp4"),
                             VIDEO_MIME,
                             job.ownerId(),
                             VIDEO_LIMITS);
@@ -306,8 +312,10 @@ public class ExportRunner implements SdocJobRunner {
                         fileStorage.uploadFromBytes(
                                 ExportSubtitles.srt(srtCues).getBytes(StandardCharsets.UTF_8),
                                 "sdoc/export/%s/%s.srt".formatted(head.uid(), job.uid()),
+                                SdocAssets.fileName(snapshot.get("title"), ".srt"),
                                 SRT_MIME,
-                                job.ownerId());
+                                job.ownerId(),
+                                SRT_LIMITS);
                 result.put("subtitleFileId", srt.fileId());
             } else if (!burn) {
                 report.warnings.add("演示没有字幕，未生成 .srt 文件");
@@ -432,13 +440,24 @@ public class ExportRunner implements SdocJobRunner {
         return result;
     }
 
-    /** 整页音频的平台文件 id：timing = audio 且有 audio.id 时。 */
-    static String audioFileId(Map<String, Object> narration) {
+    /** 整页音频的素材引用：timing = audio 且有 audio.id 时（平台文件或白名单内的外部地址）。 */
+    static Map<String, Object> audioAsset(Map<String, Object> narration) {
         var audio = mapOf(narration.get("audio"));
         if ("audio".equals(narration.get("timing")) && audio.get("id") != null) {
-            return audio.get("id").toString();
+            return audio;
         }
         return null;
+    }
+
+    /** 字节写入临时目录；失败返回 false。 */
+    private static boolean write(byte[] bytes, Path target) {
+        try {
+            Files.write(target, bytes);
+            return true;
+        } catch (IOException failure) {
+            log.warn("导出写临时文件失败 {}: {}", target, failure.getMessage());
+            return false;
+        }
     }
 
     /** 无配音页的时长：页设定的手动时长、估算句子时间的终点、按讲稿字数估算，取较大者，至少 3 秒。 */
@@ -484,18 +503,20 @@ public class ExportRunner implements SdocJobRunner {
             List<FfmpegCommands.AvatarClip> clips) {
         var k = 0;
         for (var segment : listOf(mapOf(narration.get("avatar")).get("segments"))) {
-            var fileId = stringOf(segment.get("fileId"));
+            var video = mapOf(segment.get("video"));
             var start = longOf(segment.get("startMs"));
             var end = Math.min(longOf(segment.get("endMs")), durationMs);
-            if (fileId == null || end <= start) {
+            if (video.isEmpty() || end <= start) {
                 continue;
             }
-            var stored = slideImages.allowedFile(fileId, allowedUploaders);
             var name = "%s-a%d.mp4".formatted(prefix, k++);
-            if (stored == null || !download(stored, dir.resolve(name))) {
+            var bytes = assets.read(video, allowedUploaders);
+            if (bytes == null || !write(bytes, dir.resolve(name))) {
                 return "数字人视频文件无法读取";
             }
-            clips.add(new FfmpegCommands.AvatarClip(name, start, end));
+            clips.add(
+                    new FfmpegCommands.AvatarClip(
+                            name, start, end, longOf(segment.get("offsetMs"))));
         }
         return clips.isEmpty() ? "未生成数字人视频" : null;
     }
@@ -540,17 +561,6 @@ public class ExportRunner implements SdocJobRunner {
     }
 
     // ---------------------------------------------------------------- 文件
-
-    /** 下载平台文件到临时目录；失败返回 false。 */
-    private boolean download(StoredFile stored, Path target) {
-        try (var in = fileStorage.openByKey(stored.key())) {
-            Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
-            return true;
-        } catch (IOException | RuntimeException unreadable) {
-            log.warn("导出下载文件失败 fileId={}: {}", stored.fileId(), unreadable.getMessage());
-            return false;
-        }
-    }
 
     private static void deleteQuietly(Path dir) {
         if (dir == null) {

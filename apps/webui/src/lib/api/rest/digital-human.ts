@@ -26,6 +26,9 @@ export const digitalHumanApi = {
   /** 数字人详情 */
   get: (id: DigitalHumanId) => backendApi.get<DigitalHuman>(`/digital-humans/${id}`),
 
+  /** 平台数字人（所有用户可用、只读，不在组织分页列表里） */
+  listPlatform: () => backendApi.get<DigitalHuman[]>("/digital-humans/platform"),
+
   /** 更新数字人（Patch，需携带 expectedVersion） */
   update: (id: DigitalHumanId, data: DigitalHumanUpdateInput) =>
     backendApi.put<DigitalHuman>(`/digital-humans/${id}`, data, { showSuccess: "保存成功" }),
@@ -76,6 +79,7 @@ export const digitalHumanApi = {
 const KEYS = {
   list: (params: DigitalHumanListParams) => ["digital-humans", "list", params] as const,
   detail: (id: DigitalHumanId) => ["digital-human", String(id)] as const,
+  platform: () => ["digital-humans", "platform"] as const,
   presetVoices: () => ["preset-voices"] as const
 }
 
@@ -85,6 +89,15 @@ export function useDigitalHumans(params: DigitalHumanListParams = {}) {
     queryKey: KEYS.list(params),
     queryFn: () => digitalHumanApi.list(params),
     staleTime: 30_000
+  })
+}
+
+/** 平台数字人列表 */
+export function usePlatformDigitalHumans() {
+  return useQuery({
+    queryKey: KEYS.platform(),
+    queryFn: () => digitalHumanApi.listPlatform(),
+    staleTime: 5 * 60 * 1000
   })
 }
 
