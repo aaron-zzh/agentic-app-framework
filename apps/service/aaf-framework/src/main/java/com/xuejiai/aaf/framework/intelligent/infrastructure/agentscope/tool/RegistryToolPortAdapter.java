@@ -1,5 +1,6 @@
 package com.xuejiai.aaf.framework.intelligent.infrastructure.agentscope.tool;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -41,6 +42,9 @@ public final class RegistryToolPortAdapter implements ToolCatalogPort, ToolInvoc
     private final ToolRegistry registry;
     private final ToolCatalogProvider catalog;
     private final ObjectProvider<ContextAwareToolHandler> handlers;
+
+    /** 内置处理器索引，首次使用时惰性构建。 */
+    private volatile Map<String, ContextAwareToolHandler> handlerIndex;
 
     public RegistryToolPortAdapter(
             ToolRegistry registry,
@@ -162,10 +166,26 @@ public final class RegistryToolPortAdapter implements ToolCatalogPort, ToolInvoc
     }
 
     private ContextAwareToolHandler handler(String toolName) {
-        return handlers.orderedStream()
-                .filter(candidate -> candidate.toolName().equals(toolName))
-                .findFirst()
-                .orElse(null);
+        if (toolName == null) {
+            return null;
+        }
+        return handlerIndex().get(toolName);
+    }
+
+    /**
+     * 首次使用时按 orderedStream 顺序构建 toolName → 处理器索引，同名保留第一个。
+     *
+     * <p>不在构造器里解析 ObjectProvider，避免循环依赖；并发首次访问可能重复构建，结果一致，以 volatile 发布。
+     */
+    private Map<String, ContextAwareToolHandler> handlerIndex() {
+        var index = handlerIndex;
+        if (index == null) {
+            var built = new LinkedHashMap<String, ContextAwareToolHandler>();
+            handlers.orderedStream().forEach(h -> built.putIfAbsent(h.toolName(), h));
+            index = Map.copyOf(built);
+            handlerIndex = index;
+        }
+        return index;
     }
 
     /** 目录元数据自洽性校验：启用状态、只读与可撤销互斥、Connector 写动作必须幂等。 */

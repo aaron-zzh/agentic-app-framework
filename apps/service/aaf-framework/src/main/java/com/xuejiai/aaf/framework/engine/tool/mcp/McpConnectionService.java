@@ -2,6 +2,7 @@ package com.xuejiai.aaf.framework.engine.tool.mcp;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.ai.tool.definition.DefaultToolDefinition;
@@ -32,6 +33,9 @@ public class McpConnectionService {
     /** serverName → McpClientWrapper */
     private final Map<String, McpClientWrapper> activeClients = new ConcurrentHashMap<>();
 
+    /** serverName → 该 Server 已注册进 ToolRegistry 的工具名集合 */
+    private final Map<String, Set<String>> serverTools = new ConcurrentHashMap<>();
+
     /**
      * 连接 MCP Server 并将其工具注册进 ToolRegistry。
      *
@@ -58,7 +62,9 @@ public class McpConnectionService {
             throw new RuntimeException("MCP Server 连接失败: " + e.getMessage(), e);
         }
 
-        // 拉取工具列表，适配为 ToolCallback 注册进 ToolRegistry
+        // 拉取工具列表，适配为 ToolCallback 注册进 ToolRegistry；先登记集合，注册中途失败也能在断开时清理
+        var registeredNames = ConcurrentHashMap.<String>newKeySet();
+        serverTools.put(serverName, registeredNames);
         var tools = client.listTools().block();
         if (tools != null) {
             for (var tool : tools) {
@@ -82,6 +88,7 @@ public class McpConnectionService {
                                 readOnly);
                 var callback = new McpToolCallback(mcpTool, client);
                 toolRegistry.register(callback, ToolRegistry.SOURCE_MCP);
+                registeredNames.add(tool.name());
             }
             log.info("MCP Server [{}] 注册 {} 个工具", serverName, tools.size());
         }
@@ -91,17 +98,13 @@ public class McpConnectionService {
 
     /** 断开 MCP Server 并注销其工具。 */
     public void disconnect(String serverName) {
+        // 按 connect 时登记的工具名注销，避免指向已关闭 client 的 callback 残留在注册中心
+        var toolNames = serverTools.remove(serverName);
+        if (toolNames != null) {
+            toolNames.forEach(toolRegistry::unregister);
+        }
         var client = activeClients.remove(serverName);
         if (client == null) return;
-        // 注销该 server 下注册的工具（来源标记为 SOURCE_MCP + serverName 前缀）
-        toolRegistry.listBySource(ToolRegistry.SOURCE_MCP).stream()
-                .filter(
-                        m ->
-                                m.description() != null
-                                        && m.description().contains("[" + serverName + "]"))
-                .map(m -> m.name())
-                .toList()
-                .forEach(toolRegistry::unregister);
         try {
             client.close();
         } catch (Exception ignored) {

@@ -1,7 +1,9 @@
 package com.xuejiai.aaf.framework.intelligent.infrastructure.agentscope.tool;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.beans.factory.ObjectProvider;
 
@@ -33,6 +35,9 @@ public final class AgentScopeToolkitFactory {
     private final ToolGatewayPort toolGateway;
     private final ToolResultEvidenceStore evidenceStore;
     private final ObjectProvider<ContextAwareToolHandler> builtinHandlers;
+
+    /** 内置处理器索引，首次使用时惰性构建。 */
+    private volatile Map<String, ContextAwareToolHandler> builtinHandlerIndex;
 
     public AgentScopeToolkitFactory(
             ToolCatalogPort toolCatalog,
@@ -97,10 +102,25 @@ public final class AgentScopeToolkitFactory {
     }
 
     private ContextAwareToolHandler findBuiltinHandler(String toolName) {
-        return builtinHandlers
-                .orderedStream()
-                .filter(handler -> handler.toolName().equals(toolName))
-                .findFirst()
-                .orElse(null);
+        if (toolName == null) {
+            return null;
+        }
+        return builtinHandlerIndex().get(toolName);
+    }
+
+    /**
+     * 首次使用时按 orderedStream 顺序构建 toolName → 处理器索引，同名保留第一个。
+     *
+     * <p>不在构造器里解析 ObjectProvider，避免循环依赖；并发首次访问可能重复构建，结果一致，以 volatile 发布。
+     */
+    private Map<String, ContextAwareToolHandler> builtinHandlerIndex() {
+        var index = builtinHandlerIndex;
+        if (index == null) {
+            var built = new LinkedHashMap<String, ContextAwareToolHandler>();
+            builtinHandlers.orderedStream().forEach(h -> built.putIfAbsent(h.toolName(), h));
+            index = Map.copyOf(built);
+            builtinHandlerIndex = index;
+        }
+        return index;
     }
 }

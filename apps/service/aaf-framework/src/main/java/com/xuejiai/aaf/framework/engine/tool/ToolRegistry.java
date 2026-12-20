@@ -144,13 +144,19 @@ public class ToolRegistry implements FunctionDefinition.ToolProvider, SmartIniti
         log.info("注册自定义工具: {} [{}]", definition.name(), source);
     }
 
-    /** 按 Role 白名单获取可用工具。 */
+    /**
+     * 按 Role 白名单获取可用工具（fail-closed）。
+     *
+     * <p>roleId 为 null 或角色白名单为空时返回空列表，不放行任何工具；白名单中未注册的工具名被忽略。
+     */
     public List<ToolCallback> resolveForRole(Long roleId) {
         if (roleId == null) {
             return List.of();
         }
         var allowed = roleStore.getToolWhitelist(roleId);
-        if (allowed.isEmpty()) return List.copyOf(callbacks.values());
+        if (allowed.isEmpty()) {
+            return List.of();
+        }
         return allowed.stream().map(callbacks::get).filter(Objects::nonNull).toList();
     }
 
