@@ -1,4 +1,4 @@
-﻿---
+---
 level: Practice
 layer: Model
 purpose: 文档引擎后端技术方案——engine.document 类结构、真理层与投影层分离的存储（内容寻址版本对象、PostgreSQL 表、动态字段、知识关联、Neo4j 关系投影）、版本保存、校验库，以及智能文档 sdoc.doc 的 GraphQL 接口、视频生成任务、分享与助理工具

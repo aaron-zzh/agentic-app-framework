@@ -1,4 +1,4 @@
-﻿package com.xuejiai.aaf.module.sdoc.doc.controller;
+package com.xuejiai.aaf.module.sdoc.doc.controller;
 
 import java.util.List;
 import java.util.Map;
