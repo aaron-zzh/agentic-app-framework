@@ -16,7 +16,7 @@
     "build": {
       "command": "next build",
       "options": { "cwd": "apps/webui" },
-      "dependsOn": ["copy-monaco", "copy-tldraw-assets"],
+      "dependsOn": ["^build", "copy-monaco", "copy-tldraw-assets"],
       "inputs": ["{projectRoot}/src/**/*", "{projectRoot}/next.config.ts", "{projectRoot}/tsconfig.json", "{projectRoot}/postcss.config.mjs"],
       "outputs": ["{projectRoot}/.next"]
     },

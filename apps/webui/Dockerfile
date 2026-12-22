@@ -10,6 +10,7 @@ COPY apps/webui/package.json ./apps/webui/
 COPY packages/tailwind-config/package.json ./packages/tailwind-config/
 COPY packages/core/package.json ./packages/core/
 COPY packages/hooks/package.json ./packages/hooks/
+COPY packages/knowledge-visualization/package.json ./packages/knowledge-visualization/
 
 RUN pnpm install --frozen-lockfile --filter @aaf/webui...
 
