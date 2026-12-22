@@ -16,7 +16,7 @@ changelog:
 
 **assistant-ui** 作为 AI 对话层的核心方案，通过 AG-UI 协议对接后端。
 
-例外：智能文档页的对话自建、不使用 assistant-ui，见 [Sense-UI 技术方案 · 智能文档页的对话](../../sdoc/sense-ui-tech.md#智能文档页的对话)；其他页面的 Chatter 仍按本方案实现。
+例外：智能文档页的对话自建、不使用 assistant-ui，见 [Sense-UI 技术方案 · 智能文档页的对话](../../../sdoc/sense-ui-tech.md)；其他页面的 Chatter 仍按本方案实现。
 
 ```text
 ┌─────────────────────────────────────────────────────────┐
