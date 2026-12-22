@@ -27,7 +27,8 @@ import com.xuejiai.aaf.module.sdoc.imports.PresentationLayouts.Design;
  *   <li>素材引用平台文件（sys.file），外部图片引用地址（url）；合并后不超过 100 页。
  * </ul>
  *
- * 新建时多个文件按顺序合并为一份演示；追加时新页插在 {@link SdocImportContext#position()} 页之后（为空时在末尾），新单元挂在根 section 末尾。
+ * 新建时多个文件按顺序合并为一份演示，课程设定写入根 section 的 {@code data.course}；追加时新页插在 {@link
+ * SdocImportContext#position()} 页之后（为空时在末尾），新单元挂在根 section 末尾，不改课程设定。
  */
 @Component
 public class PresentationImportHandler implements SdocImportHandler {
@@ -55,7 +56,19 @@ public class PresentationImportHandler implements SdocImportHandler {
         var pages = new ArrayList<Map<String, Object>>();
         assembleAll(context, design, units, rootChildren, pages);
         var root = newId();
-        units.add(unit(root, "section", obj("title", context.titleOrFirst()), rootChildren, null));
+        // 课程设定写在内容根单元（AAF-144 #14414），没有时不写
+        var course = context.course();
+        units.add(
+                unit(
+                        root,
+                        "section",
+                        obj(
+                                "title",
+                                context.titleOrFirst(),
+                                "course",
+                                course.isEmpty() ? null : course),
+                        rootChildren,
+                        null));
 
         var meta = new LinkedHashMap<String, Object>();
         meta.put("title", context.titleOrFirst());

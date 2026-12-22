@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 
 import com.xuejiai.aaf.common.exception.BusinessException;
 import com.xuejiai.aaf.common.exception.GlobalErrorCode;
+import com.xuejiai.aaf.common.util.JsonUtils;
 import com.xuejiai.aaf.framework.engine.document.DocHeadRow;
 import com.xuejiai.aaf.framework.engine.document.DocStore;
 import com.xuejiai.aaf.framework.security.OperatorContext;
@@ -19,6 +20,7 @@ import com.xuejiai.aaf.module.sdoc.doc.vo.SdocTypeVO;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobKind;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobRow;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobService;
+import com.xuejiai.aaf.module.sdoc.media.CourseSettings;
 import com.xuejiai.aaf.module.sdoc.media.SdocMediaService;
 import com.xuejiai.aaf.module.system.file.api.FileRecordApi;
 
@@ -111,16 +113,28 @@ public class SdocImportService {
         }
         job.put("ratio", ratio);
         job.put("files", files);
-        // 导入后自动串联讲稿、配音、数字人（AAF-144 #14406）
+        // 课程设定（AAF-144 #14414）：只用于新建演示，追加时忽略（沿用目标演示已有的设定）
+        var course = CourseSettings.EMPTY;
+        if (target == null && input.course() != null) {
+            course = input.course().sanitized();
+            if (!course.isEmpty() && !SdocMediaService.isPresentation(type)) {
+                throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "只有演示可以填写课程设定");
+            }
+            SdocMediaService.digitalHumanIdOf(course.digitalHumanId());
+            job.put("course", course.isEmpty() ? null : course.toMap());
+        }
+        // 导入后自动串联（AAF-144 #14406）；音色、语速与数字人由各任务从课程设定读取。一键生成带 autoApprove，只串联到讲稿（#14419）
         var chain =
                 SdocMediaService.chainOptions(
-                        input.next(),
-                        input.voice(),
-                        input.rate(),
-                        input.digitalHumanId(),
-                        input.idempotencyKey());
+                        input.next(), input.autoApprove(), input.idempotencyKey());
         if (!chain.isEmpty() && !SdocMediaService.isPresentation(type)) {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "只有演示可以在导入后自动生成讲稿、配音与数字人");
+        }
+        if (input.next() != null && input.next().contains(SdocJobKind.AVATAR)) {
+            var courseOfDoc = targetDocId == null ? course : courseOf(targetDocId);
+            if (courseOfDoc.digitalHumanId() == null) {
+                throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "生成数字人视频须在课程设定中选择讲解数字人");
+            }
         }
         job.putAll(chain);
         job.values().removeIf(value -> value == null);
@@ -196,6 +210,15 @@ public class SdocImportService {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "垃圾箱中的文档不能追加导入，请先恢复");
         }
         return head;
+    }
+
+    /** 追加目标演示已有的课程设定。 */
+    @SuppressWarnings("unchecked")
+    private CourseSettings courseOf(Long docId) {
+        return docStore.findSnapshotJson(docId)
+                .map(json -> (Map<String, Object>) JsonUtils.parseObject(json, Map.class))
+                .map(CourseSettings::read)
+                .orElse(CourseSettings.EMPTY);
     }
 
     private static Long parseFileId(String raw) {

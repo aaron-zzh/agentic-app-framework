@@ -4,7 +4,7 @@ shortCode: space
 kind: space
 typeName: 文件夹
 title: 空间
-icon: globe
+icon: orbit
 summary: 数字座舱的文档空间：我的文档、模板、示例，以及组件、模块、类型三类定义文档与数据文档
 tags: []
 views: [text]

@@ -216,6 +216,20 @@ extend type Query {
   sdocJob(uid: ID!): SdocJob
   "本人最近的异步任务，新的在前；kinds 为空时不限种类，active 为 true 时只列排队与处理中的；first 默认 20、至多 100"
   sdocJobs(kinds: [SdocJobKind!], active: Boolean = false, first: Int = 20): [SdocJob!]!
+  "扣费前预估（AAF-144 #14419）：所给页（为空时全部页，只计有讲稿的页）配音与数字人的预计时长与积分；reviewedOnly 默认 true 只计审核通过的页（「生成课程」），false 时不按审核筛选（AAF-145「更新配音与数字人」）；配音待更新（audioStale）的页句子音频都能复用时配音不计费，数字人按新时长计；须为本人可修改的演示"
+  estimateSdocCourse(target: String!, pages: [Int!], reviewedOnly: Boolean = true): SdocCourseEstimate!
+}
+
+"「生成课程」的预估：配音逐句计价、数字人按段计价，与实际结算同源同取整；已有有效配音、数字人的页不重复计费"
+type SdocCourseEstimate {
+  "计入的页数"
+  pages: Int!
+  "配音总时长（秒）：已配音的页取实际音频时长，其余按字数与语速估算"
+  narrationSeconds: Int!
+  "需生成数字人的时长（秒）"
+  avatarSeconds: Int!
+  "预计积分（配音 + 数字人）"
+  credits: Int!
 }
 
 extend type Mutation {
@@ -230,13 +244,13 @@ extend type Mutation {
   "取消排队或处理中的任务（处理中的在下一步之间结束）"
   cancelSdocJob(uid: ID!): SdocJob!
   """
-  提交演示的讲稿（TRANSCRIPT）、配音（NARRATION）或数字人口型视频（AVATAR）任务（AAF-144）：后端异步处理，结果保存为新版本（来源 AI），只改配音单元。
+  提交演示的课件大纲（OUTLINE）、讲稿（TRANSCRIPT）、配音（NARRATION）、数字人口型视频（AVATAR）或 AI 解读本页（INSIGHT，AAF-145 #14506）任务（AAF-144）：后端异步处理，结果保存为新版本（来源 AI）；大纲只改内容根 data.outline，解读只增改页 section 下 semantic = annotation、data.kind = insight 的子单元，其余只改配音单元。
   同一 idempotencyKey 重复提交返回同一任务
   """
   submitSdocMedia(input: SdocMediaInput!): SdocJob!
   """
   提交导出讲解视频任务（EXPORT，AAF-144 #14407）：后端用 ffmpeg 逐页合成（页面图 + 配音 + 数字人 + 字幕）后拼接为 MP4，存为平台文件。
-  成功结果 result：{ fileId, url, durationMs, versionNo, subtitleFileId? }；report 列出静音页、数字人缺失或过期的页、跳过的元素。
+  成功结果 result：{ fileId, url, durationMs, versionNo, pages: [{index, startMs}], subtitleFileId? }（pages 为每页在成片中的起点，AAF-148）；report 列出静音页、数字人缺失或过期的页、跳过的元素。
   本人可读即可（内置示例也可导出）；同一 idempotencyKey 重复提交返回同一任务
   """
   submitSdocExport(input: SdocExportInput!): SdocJob!
@@ -270,38 +284,60 @@ input SdocImportInput {
   position: Int
   "舞台比例：standard（默认，16:9 或 9:16）/ pdf（跟随 PDF 页面）"
   ratio: String
-  "导入成功后依次自动提交的任务，如 [TRANSCRIPT, NARRATION, AVATAR]；仅演示可用"
+  "导入成功后依次自动提交的任务：逐步审核为 [OUTLINE]，一键生成为 [OUTLINE, TRANSCRIPT]；仅演示可用；音色、语速与数字人取演示的课程设定"
   next: [SdocJobKind!]
-  "串联配音的音色；为空时用默认音色"
-  voice: String
-  "串联配音的语速 0.5～2.0"
-  rate: Float
-  "串联数字人一步所用的数字人 id；next 含 AVATAR 时必填"
-  digitalHumanId: ID
+  "课程设定（AAF-144）：只用于新建演示，写入内容根单元 data.course；追加时忽略"
+  course: SdocCourseSettingsInput
+  "一键生成（AAF-144 #14419）：随串联传给大纲、讲稿任务，大纲自动确认、无风险且不超时的页自动通过；next 不得含 NARRATION、AVATAR、EXPORT"
+  autoApprove: Boolean
   "幂等键，不超过 100 个字符"
   idempotencyKey: String!
 }
 
-"提交演示的讲稿、配音或数字人任务（AAF-144）"
+"演示的课程设定（AAF-144）：空值不写；文本去空白后截断，时长与语速限定在范围内"
+input SdocCourseSettingsInput {
+  "受众，如「初中生」「企业新员工」，至多 100 字"
+  audience: String
+  "单页目标时长（秒）10～600；不填按 40"
+  pageSeconds: Int
+  "风格，如「轻松口语」「严谨讲授」，至多 100 字"
+  style: String
+  "讲解数字人 id；串联数字人一步时必填，讲稿用其关联助理"
+  digitalHumanId: ID
+  "配音音色；为空时用默认音色"
+  voice: String
+  "配音语速 0.5～2.0；不填按 1.0"
+  rate: Float
+  "其他要求，至多 500 字"
+  instruction: String
+  "生成数字人（12-20，按需、默认关闭）：为 true 时「生成课程」串联数字人、导出叠加数字人；不影响讲稿"
+  avatarEnabled: Boolean
+}
+
+"提交演示的大纲、讲稿、配音或数字人任务（AAF-144）"
 input SdocMediaInput {
-  "TRANSCRIPT / NARRATION / AVATAR"
+  "OUTLINE / TRANSCRIPT / NARRATION / AVATAR / INSIGHT"
   kind: SdocJobKind!
   "演示的 uid 或短码；须为本人未进垃圾箱的非内置演示"
   target: String!
-  "页序（从 0 起，按分页视图）；为空时全部页"
+  "页序（从 0 起，按分页视图）；为空时全部页；OUTLINE 总是整份课件，忽略本项；INSIGHT 必填（通常一页）"
   pages: [Int!]
-  "忽略哈希强制重做（讲稿含手动改过的页）"
+  "忽略哈希强制重做（讲稿含手动改过的页；大纲为输入未变也重新生成；解读含人工改过的）"
   force: Boolean
-  "配音音色；为空时用默认音色"
+  "配音音色；为空时取课程设定，再无则用本页已有或默认音色"
   voice: String
-  "配音语速 0.5～2.0；为空时 1.0"
+  "配音语速 0.5～2.0；为空时取课程设定，再无则用本页已有或 1.0"
   rate: Float
-  "数字人 id（AVATAR 必填；TRANSCRIPT 时用其关联助理写讲稿，不传用本人默认助理）"
+  "数字人 id；为空时取课程设定中的讲解数字人（AVATAR 两者都没有时报错；TRANSCRIPT 用其关联助理写讲稿，都没有时用本人默认助理）"
   digitalHumanId: ID
-  "讲稿附加要求（仅 TRANSCRIPT，至多 500 字），如受众、时长、语气"
+  "附加要求（仅 TRANSCRIPT、OUTLINE，至多 500 字），如受众、时长、语气"
   instruction: String
-  "成功后依次自动提交的任务"
+  "成功后依次自动提交的任务；EXPORT 只能在最后（如生成课程配音之后为 [AVATAR, EXPORT]，未开启数字人时为 [EXPORT]；导出取默认选项，叠加数字人取课程设定 avatarEnabled）；INSIGHT 不能串联，也不能带后续任务"
   next: [SdocJobKind!]
+  "一键生成（#14419，仅 OUTLINE、TRANSCRIPT）：大纲写为已确认、无风险且不超时的讲稿页自动通过；next 不得含 NARRATION、AVATAR、EXPORT"
+  autoApprove: Boolean
+  "只处理审核通过的页（审核台「生成课程」，12-20 修订；仅 NARRATION、AVATAR）：随串联传给后续数字人与导出，所指定的页（为空时全部页）一页都未通过即拒绝；不带时不受审核门控（单页手动操作）"
+  reviewedOnly: Boolean
   "幂等键，不超过 100 个字符"
   idempotencyKey: String!
 }
@@ -309,10 +345,13 @@ input SdocMediaInput {
 "异步任务种类"
 enum SdocJobKind {
   IMPORT
+  OUTLINE
   TRANSCRIPT
   NARRATION
   AVATAR
   EXPORT
+  "AI 解读本页（AAF-145 #14506）"
+  INSIGHT
 }
 
 "异步任务状态"
@@ -335,11 +374,11 @@ type SdocJob {
   step: String
   "按种类的输入；导入为 {mode, typeName | target, title, position, ratio, files[{fileId, name, format}]}"
   input: JSON!
-  "按种类的结果；导出（EXPORT）成功时为 {fileId, url, durationMs, subtitleFileId?, versionNo}；没有时为 null"
+  "按种类的结果；导出（EXPORT）成功时为 {fileId, url, durationMs, subtitleFileId?, versionNo, pages: [{index, startMs}]}（pages 为每页在成片中的起点，AAF-148）；没有时为 null"
   result: JSON
   "结果或追加的文档；新建尚未成功或无权读取时为 null"
   targetDoc: SdocDoc
-  "报告：跳过、截断、近似的内容；导入为 {warnings, files[{name, format, pages, textlessPages}]}"
+  "报告：跳过、截断、近似的内容；导入为 {warnings, files[{name, format, pages, textlessPages}]}；串联下一步提交被拒时另有 chainStopped: {kind, reason}"
   report: JSON
   "失败原因（中文）"
   failureMessage: String
@@ -347,4 +386,66 @@ type SdocJob {
   createdAt: String!
   "更新时间（ISO-8601）"
   updatedAt: String!
+}
+
+# ---------------------------------------------------------------- 视频视图（AAF-148）
+
+extend type Query {
+  "文档的视频，按播放顺序：先本人对该文档成功的导出成片（新的在前，至多 10 条，第一条为主视频），再内容里的视频单元（按内容顺序）；本人可读即可，不存在或无权读取时报错"
+  sdocDocVideos(target: String!): [SdocDocVideo!]!
+  "文档所在系列：容器为包含本文档的文档（类型「课程」优先，其次「文件夹」，再次空间，否则第一个），条目为容器包含且本人可读的文档，按包含顺序；没有容器时 container 为 null、items 只有本文档"
+  sdocDocSeries(target: String!): SdocDocSeries!
+}
+
+"文档中的一个视频（AAF-148）"
+type SdocDocVideo {
+  "来源：content（内容里的视频单元）或 export（演示导出的成片）"
+  source: String!
+  "视频单元 id；成片为 null"
+  unitId: String
+  "平台文件 id；外部地址时为 null"
+  fileId: ID
+  "播放地址：平台文件为 /api/system/files/{id}/content，外部素材为原地址"
+  url: String!
+  title: String!
+  "时长（毫秒）；未知时为 null"
+  durationMs: Int
+  "成片对应的文档版本；内容视频为 null"
+  versionNo: Int
+  "成片是否由文档当前版本导出；内容视频恒为 true"
+  current: Boolean!
+  "成片每页起点；内容视频与 AAF-148 之前的成片为 null 或空"
+  pages: [SdocVideoPage!]
+}
+
+"成片中一页的起点"
+type SdocVideoPage {
+  "页序（从 0 起）"
+  index: Int!
+  "起点（毫秒，整帧换算）"
+  startMs: Int!
+}
+
+"文档所在系列（AAF-148）"
+type SdocDocSeries {
+  container: SdocSeriesContainer
+  items: [SdocSeriesItem!]!
+}
+
+"系列容器（课程、文件夹等包含本文档的文档）"
+type SdocSeriesContainer {
+  uid: ID!
+  title: String!
+  typeName: String
+}
+
+"系列中的一份文档"
+type SdocSeriesItem {
+  uid: ID!
+  title: String!
+  typeName: String
+  "有视频：本人有成功导出的成片，或内容里有视频单元"
+  hasVideo: Boolean!
+  "是否为本文档"
+  current: Boolean!
 }

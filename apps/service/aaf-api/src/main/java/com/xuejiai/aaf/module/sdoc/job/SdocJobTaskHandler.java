@@ -22,7 +22,9 @@ import lombok.extern.slf4j.Slf4j;
  * <p>失败不交给队列重试（入队时重试次数为 0），而是记为 FAILED，由用户在任务列表中重试；业务异常的 message 原样作为失败说明，其他异常只给通用说明并记日志。 执行中被取消时保持
  * CANCELLED。已结束或已被领取的任务直接跳过（队列重复投递时幂等）。
  *
- * <p>成功后若输入带 {@code next}，以同一所有者身份交给 {@link SdocJobSuccessor} 提交下一种任务（AAF-144 #14406）；提交失败只记日志。
+ * <p>成功后若输入带 {@code next}，以同一所有者身份交给 {@link SdocJobSuccessor} 提交下一种任务（AAF-144
+ * #14406）；提交被拒时由串联记入本任务报告 {@code chainStopped}（#14419），其余异常只记日志。重试失败的任务时输入原样保留（含 {@code
+ * next}），重试成功后照常继续串联。
  */
 @Slf4j
 @Component

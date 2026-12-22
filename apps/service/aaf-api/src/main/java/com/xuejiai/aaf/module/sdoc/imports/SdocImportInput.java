@@ -2,6 +2,8 @@ package com.xuejiai.aaf.module.sdoc.imports;
 
 import java.util.List;
 
+import com.xuejiai.aaf.module.sdoc.media.CourseSettings;
+
 /**
  * 提交导入（GraphQL {@code SdocImportInput}）。
  *
@@ -11,10 +13,9 @@ import java.util.List;
  * @param title 新建的标题；为空时取第一个文件名
  * @param position 追加位置：演示插在第几页之后（0 为最前）；为空时在末尾
  * @param ratio 舞台比例：standard（默认）/ pdf（跟随 PDF 页面）
- * @param next 导入成功后依次自动提交的任务（AAF-144，如 TRANSCRIPT、NARRATION、AVATAR）；为空时不串联
- * @param voice 串联配音的音色
- * @param rate 串联配音的语速
- * @param digitalHumanId 串联数字人一步的数字人 id
+ * @param next 导入成功后依次自动提交的任务（AAF-144，逐步审核为 OUTLINE，一键生成为 OUTLINE、TRANSCRIPT）；为空时不串联
+ * @param course 课程设定（AAF-144 #14414）：只用于新建演示，写入内容根单元 {@code data.course}；追加时忽略
+ * @param autoApprove 一键生成（AAF-144 #14419）：随串联传给大纲、讲稿任务，大纲自动确认、无风险且不超时的页自动通过；串联不得含配音、数字人、导出
  * @param idempotencyKey 幂等键，同一次提交重复调用返回同一任务
  */
 public record SdocImportInput(
@@ -25,7 +26,6 @@ public record SdocImportInput(
         Integer position,
         String ratio,
         List<String> next,
-        String voice,
-        Double rate,
-        String digitalHumanId,
+        CourseSettings course,
+        Boolean autoApprove,
         String idempotencyKey) {}

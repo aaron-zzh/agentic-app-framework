@@ -33,7 +33,13 @@ import lombok.extern.slf4j.Slf4j;
  * cues（startMs/endMs 累计，words 按句起点偏移为相对整页）、audio、audioHash、voice、{@code timing = audio}；数字人依据的
  * audioHash 与新的不同则标过期。
  *
- * <p>音色优先取任务输入，其次本页已有的 voice，最后为系统默认音色；语速同理，默认 1.0。整页音频哈希由各句 hash 与停顿得出，配音未变的页不重写。
+ * <p>末句的 {@code pauseMs} 是页尾停顿（AAF-145，默认 500 毫秒，由导出计入页时长），不插入整页 WAV；写入时移除「配音待更新」标记 {@code
+ * audioStale}。
+ *
+ * <p>音色优先取任务输入，其次演示课程设定（#14414）、本页已有的 voice，最后为系统默认音色；语速同理，默认 1.0。整页音频哈希由各句 hash 与停顿得出，配音未变的页不重写。
+ *
+ * <p>审核门控（#14417）：批量生成（任务输入 {@code reviewedOnly}）时只配审核通过的页，其余页记入报告 {@code unreviewed}，force
+ * 不绕过；单页手动配音不受门控。
  */
 @Slf4j
 @Component
@@ -90,8 +96,10 @@ public class NarrationRunner implements SdocJobRunner {
         var docRef = String.valueOf(input.get("target"));
         var warnings = new ArrayList<String>();
         var snapshot = writer.snapshot(context);
-        var selected =
-                SdocMediaWriter.selectedPages(PresentationPages.read(snapshot), input, warnings);
+        // 审核门控（#14417）：批量生成（reviewedOnly）只配审核通过的页，force 不绕过
+        var gated = SdocMediaWriter.reviewedPages(snapshot, input, warnings);
+        var selected = gated.kept();
+        var course = CourseSettings.read(snapshot);
 
         var model = configCacheManager.getAiModelByModelId(SpeechService.REALTIME_TTS_MODEL_ID);
         if (model == null) {
@@ -124,14 +132,17 @@ public class NarrationRunner implements SdocJobRunner {
             var voice =
                     firstNonBlank(
                             stringOf(input.get("voice")),
+                            course.voice(),
                             stringOf(oldVoice.get("voice")),
                             defaultVoice);
             var rate =
                     input.get("rate") instanceof Number inputRate
                             ? inputRate.doubleValue()
-                            : oldVoice.get("rate") instanceof Number oldRate
-                                    ? oldRate.doubleValue()
-                                    : 1.0;
+                            : course.rate() != null
+                                    ? course.rate()
+                                    : oldVoice.get("rate") instanceof Number oldRate
+                                            ? oldRate.doubleValue()
+                                            : CourseSettings.DEFAULT_RATE;
             var audio =
                     narrate(
                             context,
@@ -175,7 +186,7 @@ public class NarrationRunner implements SdocJobRunner {
             result.put("versionNo", written.versionNo());
         }
         log.info("配音完成 job={} 页数={} 版本={}", job.uid(), results.size(), written.versionNo());
-        return new SdocJobOutcome(written.docId(), result, Map.of("warnings", warnings));
+        return new SdocJobOutcome(written.docId(), result, SdocMediaWriter.report(warnings, gated));
     }
 
     /**
@@ -227,6 +238,7 @@ public class NarrationRunner implements SdocJobRunner {
                     old != null && old.get("pauseMs") instanceof Number number
                             ? number.longValue()
                             : DEFAULT_PAUSE_MS;
+            // 停顿只在旧 cue 有时写回；末句的停顿是页尾停顿（AAF-145），同样保留，导出计入页时长但不插入整页 WAV
             if (old != null && old.get("pauseMs") != null) {
                 cue.put("pauseMs", pauseMs);
             }
@@ -282,7 +294,10 @@ public class NarrationRunner implements SdocJobRunner {
                 sentence = new Sentence(cue, pcm, pauseMs, words);
             }
             hashParts.add(hash);
-            hashParts.add(pauseMs);
+            // 末句之后的停顿是页尾停顿，不在整页 WAV 里，不计入整页音频哈希：只改页尾停顿时数字人不过期
+            if (i < texts.size() - 1) {
+                hashParts.add(pauseMs);
+            }
             sentences.add(sentence);
             done[0]++;
         }
@@ -354,6 +369,8 @@ public class NarrationRunner implements SdocJobRunner {
         data.put("audioHash", audio.audioHash());
         data.put("voice", audio.voice());
         data.put("timing", "audio");
+        // 重新配音后音频与停顿一致，去掉「配音待更新」（AAF-145）
+        data.remove(PresentationPages.AUDIO_STALE);
         if (data.get("avatar") instanceof Map<?, ?> avatar
                 && !audio.audioHash().equals(avatar.get("audioHash"))) {
             var copy = PresentationPages.copy(avatar);
@@ -372,14 +389,10 @@ public class NarrationRunner implements SdocJobRunner {
      * @return 复用结果；不可复用（无音频、hash 不同、文件读取失败）时为空
      */
     private Reused reuse(Map<String, Object> old, String hash, Map<String, Object> data) {
-        if (old == null
-                || !(old.get("audio") instanceof Map<?, ?> audio)
-                || !hash.equals(audio.get("hash"))) {
+        if (!sameSentenceAudio(old, hash)) {
             return null;
         }
-        if (!(audio.get("fileId") instanceof Number fileId)) {
-            return null;
-        }
+        var fileId = (Number) ((Map<?, ?>) old.get("audio")).get("fileId");
         byte[] pcm;
         try {
             var stored = fileStorage.get(fileId.longValue());
@@ -408,8 +421,16 @@ public class NarrationRunner implements SdocJobRunner {
         return new Reused(pcm, words);
     }
 
+    /** 旧 cue 的句子音频可按 hash 复用：有句子音频、hash 相同且为平台文件（预估 {@link CourseEstimate} 同一规则；文件能否读出在复用时才知道）。 */
+    static boolean sameSentenceAudio(Map<String, Object> old, String hash) {
+        return old != null
+                && old.get("audio") instanceof Map<?, ?> audio
+                && hash.equals(audio.get("hash"))
+                && audio.get("fileId") instanceof Number;
+    }
+
     /** 第一个未用的同文本旧 cue；没有时为空。 */
-    private static Map<String, Object> matchCue(
+    static Map<String, Object> matchCue(
             List<Map<String, Object>> oldCues, boolean[] used, String text) {
         for (var i = 0; i < oldCues.size(); i++) {
             if (!used[i] && text.equals(stringOf(oldCues.get(i).get("text")))) {

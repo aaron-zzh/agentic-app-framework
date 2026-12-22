@@ -5,16 +5,16 @@ kind: widget
 typeName: 模块
 title: 命令行
 icon: shapes
-summary: 主区域左下角的一级组件，Magic 文本输入投递到焦点画板
+summary: 顶栏左侧的命令按钮（Ctrl/⌘+K）打开居中命令窗，Magic 文本输入投递到焦点画板
 tags: []
 views: [text, source]
 defaultView: text
-revision: 1
+revision: 2
 ---
 
 # 命令行
 
-主区域左下角的一级组件，Magic 文本输入投递到焦点画板
+顶栏左侧的命令按钮（Ctrl/⌘+K）打开居中命令窗，Magic 文本输入投递到焦点画板
 
 ## 内容
 
@@ -30,7 +30,17 @@ revision: 1
     "properties": {
       "placeholder": {
         "default": "",
-        "description": "命令行提示",
+        "description": "命令窗输入框的提示",
+        "type": "string"
+      },
+      "label": {
+        "default": "命令",
+        "description": "顶栏命令按钮上的文字",
+        "type": "string"
+      },
+      "shortcut": {
+        "default": "mod+k",
+        "description": "打开命令窗的快捷键，如 mod+k（mod 在 Mac 上为 ⌘，其他平台为 Ctrl）",
         "type": "string"
       }
     }

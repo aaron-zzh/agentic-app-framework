@@ -1,6 +1,6 @@
 /**
  * 数字座舱顶栏模块：导航区的子槽，布局与收起方式同 Studio 顶栏（品牌在导航顶部，顶栏不再显示）。
- * 左侧是首页、后退、前进：首页在焦点画板打开首页文档，后退、前进走浏览器历史（打开过的文档逐条记在历史中，见 use-doc-url）。
+ * 左侧是首页、后退、前进：首页在焦点画板打开首页文档，后退、前进走浏览器历史（打开过的文档逐条记在历史中，见 use-doc-url）；其后挂左侧模块（如命令按钮）。
  * 右侧先挂模块（如工具箱图标），再是操作按钮：
  * 布局切换、日历、联系人、通知（有进行中的任务时带圆点，点击开合底栏监控区）、助理、属性区开关、亮暗切换、主题设置与「我的」（账号菜单，见 MeMenu）。
  * 日历尚未接入，点击显示占位；联系人复用全站联系人面板。
@@ -64,6 +64,8 @@ export interface CockpitTopbarProps {
   history?: TopbarHistoryAction[]
   /** 首页按钮打开的文档；不写时回到工作区 /sdoc */
   homeDocUid?: string
+  /** 挂在左侧历史导航之后的模块节点（如命令按钮），由结构文档注入 */
+  startModules?: ModuleNode[]
   /** 挂在右侧操作之前的模块节点（如工具箱），由结构文档注入 */
   modules?: ModuleNode[]
   actions: TopbarAction[]
@@ -72,6 +74,7 @@ export interface CockpitTopbarProps {
 export function CockpitTopbar({
   history = [],
   homeDocUid,
+  startModules = [],
   modules = [],
   actions
 }: CockpitTopbarProps) {
@@ -163,6 +166,13 @@ export function CockpitTopbar({
                 }
               })}
             </div>
+          )}
+          {startModules.length > 0 && (
+            <span className="flex shrink-0 items-center gap-1">
+              {startModules.map((node) => (
+                <ModuleOutlet key={node.id} node={node} />
+              ))}
+            </span>
           )}
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {modules.length > 0 && (

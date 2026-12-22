@@ -48,8 +48,15 @@ export interface SdocVersionPage {
   total: number
 }
 
-/** 异步任务种类：导入、起草讲稿、配音、数字人、导出视频 */
-export type SdocJobKind = "IMPORT" | "TRANSCRIPT" | "NARRATION" | "AVATAR" | "EXPORT"
+/** 异步任务种类：导入、课件大纲、起草讲稿、配音、数字人、导出视频、AI 解读本页（AAF-145 #14506） */
+export type SdocJobKind =
+  | "IMPORT"
+  | "OUTLINE"
+  | "TRANSCRIPT"
+  | "NARRATION"
+  | "AVATAR"
+  | "EXPORT"
+  | "INSIGHT"
 
 /** 异步任务状态：排队、处理中、成功、失败、已取消 */
 export type SdocJobStatus = "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED"
@@ -93,20 +100,53 @@ export interface SdocImportRequest {
   /** 追加位置：演示插在第几页之后（0 为最前）；为空时在末尾 */
   position?: number
   ratio?: SdocImportRatio
-  /** 导入成功后依次自动提交的任务（AAF-144），如 ["TRANSCRIPT", "NARRATION", "AVATAR"]；仅演示可用 */
+  /** 导入成功后依次自动提交的任务（AAF-144）：逐步审核为 ["OUTLINE"]，一键生成为 ["OUTLINE", "TRANSCRIPT"]（见 import/import-chain.ts）；仅演示可用 */
   next?: SdocMediaKind[]
-  /** 串联配音的音色；为空时后端用默认音色 */
-  voice?: string
-  /** 串联配音的语速 0.5～2.0 */
-  rate?: number
-  /** 串联数字人一步所用的数字人 ID；next 含 AVATAR 时必填 */
-  digitalHumanId?: string
+  /** 一键生成（#14419）：大纲自动确认、无风险且不超时的讲稿页自动通过；串联不得含配音、数字人 */
+  autoApprove?: boolean
+  /** 课程设定（AAF-144 #14414）：只用于新建演示，写入内容根 data.course；追加时后端忽略 */
+  course?: SdocCourseSettingsInput
   /** 幂等键：每次提交新生成，同一键重复提交返回同一任务 */
   idempotencyKey: string
 }
 
-/** 演示的媒体任务种类：起草讲稿、配音、数字人口型视频（AAF-144） */
+/** 课程设定（后端 SdocCourseSettingsInput）：空值不传；后端去空白、截断并限定范围 */
+export interface SdocCourseSettingsInput {
+  /** 受众，如「初中生」 */
+  audience?: string
+  /** 单页目标时长（秒）10～600；不填按 40 */
+  pageSeconds?: number
+  /** 风格，如「轻松口语」 */
+  style?: string
+  /** 讲解数字人 ID；串联数字人一步时必填 */
+  digitalHumanId?: string
+  /** 配音音色 */
+  voice?: string
+  /** 配音语速 0.5～2.0 */
+  rate?: number
+  /** 其他要求，至多 500 字 */
+  instruction?: string
+  /** 生成数字人（12-20，按需、默认关闭） */
+  avatarEnabled?: boolean
+}
+
+/** 演示的媒体任务种类：课件大纲（#14415）、起草讲稿、配音、数字人口型视频（AAF-144）、AI 解读本页（AAF-145 #14506，须指定页） */
 export type SdocMediaKind = Exclude<SdocJobKind, "IMPORT" | "EXPORT">
+
+/** 可串联的后续任务：媒体任务与导出（#14419，导出只能在最后）；AI 解读不能串联 */
+export type SdocChainKind = Exclude<SdocJobKind, "IMPORT" | "INSIGHT">
+
+/** 「生成视频」扣费前预估（后端 SdocCourseEstimate，#14419）；配音逐句、数字人按段计价，与实际结算同源 */
+export interface SdocCourseEstimate {
+  /** 计入的页数（审核通过且有讲稿） */
+  pages: number
+  /** 配音总时长（秒） */
+  narrationSeconds: number
+  /** 需生成数字人的时长（秒） */
+  avatarSeconds: number
+  /** 预计积分（配音 + 数字人） */
+  credits: number
+}
 
 /** 导出视频的分辨率 */
 export type SdocExportResolution = "1080p" | "720p"
@@ -180,16 +220,72 @@ export interface SdocMediaRequest {
   rate?: number
   /** 数字人 ID（AVATAR 必填；TRANSCRIPT 可选，用其关联的助理写讲稿，为空时用本人默认助理） */
   digitalHumanId?: string
-  /** 讲稿的附加要求（TRANSCRIPT，最多 500 字） */
+  /** 讲稿或大纲的附加要求（TRANSCRIPT、OUTLINE，最多 500 字） */
   instruction?: string
-  /** 成功后依次自动提交的任务 */
-  next?: SdocMediaKind[]
+  /** 成功后依次自动提交的任务；EXPORT 只能在最后（生成视频开启数字人时为 ["AVATAR", "EXPORT"]，否则为 ["EXPORT"]） */
+  next?: SdocChainKind[]
+  /** 一键生成（#14419，仅 OUTLINE、TRANSCRIPT）：大纲自动确认、无风险且不超时的页自动通过 */
+  autoApprove?: boolean
+  /** 只处理审核通过的页（审核台「生成视频」，12-20 修订；仅 NARRATION、AVATAR，随串联传递）；单页手动操作不带 */
+  reviewedOnly?: boolean
   /** 幂等键：每次提交新生成 */
   idempotencyKey: string
 }
 
 /** 讲稿附加要求的最大字数（与后端 SdocMediaInput.instruction 一致） */
 export const TRANSCRIPT_INSTRUCTION_MAX = 500
+
+/** 文档视频的来源：内容中的视频单元、演示导出的成片（AAF-148） */
+export type SdocDocVideoSource = "content" | "export"
+
+/** 导出成片中一页的起点：页序（从 0 起）与在视频中的开始时间 */
+export interface SdocVideoPage {
+  index: number
+  startMs: number
+}
+
+/** 文档里的一个视频（后端 sdocDocVideos，按播放顺序，导出成片新的在前） */
+export interface SdocDocVideo {
+  source: SdocDocVideoSource
+  /** 内容中的视频单元 ID（source 为 content 时） */
+  unitId?: string
+  /** 平台文件 ID；有时经鉴权取 blob 播放 */
+  fileId?: string
+  /** 地址；平台文件的受控地址同样要鉴权 */
+  url: string
+  title: string
+  durationMs?: number
+  /** 导出时文档的版本号（source 为 export 时） */
+  versionNo?: number
+  /** 是否对应文档当前版本；导出后文档又改过时为 false（不是最新） */
+  current: boolean
+  /** 导出成片每页的起点，用于章节刻度 */
+  pages?: SdocVideoPage[]
+}
+
+/** 系列：所在课程或文件夹 */
+export interface SdocDocSeriesContainer {
+  uid: string
+  title: string
+  typeName: string
+}
+
+/** 系列中的一份文档 */
+export interface SdocDocSeriesItem {
+  uid: string
+  title: string
+  typeName: string
+  /** 是否有可播放的视频；没有的在目录中置灰、连播时跳过 */
+  hasVideo: boolean
+  /** 是否为所查的文档本身 */
+  current: boolean
+}
+
+/** 文档所在系列（后端 sdocDocSeries）：条目按包含顺序，无权读取的文档不返回；不在任何系列中时 container 为 null */
+export interface SdocDocSeries {
+  container: SdocDocSeriesContainer | null
+  items: SdocDocSeriesItem[]
+}
 
 /** 列出任务的筛选 */
 export interface ListJobsOptions {
@@ -288,6 +384,16 @@ export interface DocResolver {
    */
   submitMedia(request: SdocMediaRequest): Promise<SdocJob>
   /**
+   * 扣费前预估（#14419）：所给页（为空时全部页）配音与数字人的预计时长与积分；
+   * reviewedOnly 缺省为 true（「生成视频」，只计审核通过且有讲稿的页）；false 时不按审核筛选（剪辑「更新配音与数字人」，AAF-145）。
+   * 须为本人可修改的演示，否则 reject，带后端说明
+   */
+  estimateCourse(
+    target: string,
+    pages?: number[],
+    reviewedOnly?: boolean
+  ): Promise<SdocCourseEstimate>
+  /**
    * 提交导出讲解视频任务（AAF-144 #14407）：后端逐帧渲染分页画面、混入配音、按选项烧录字幕与叠加数字人，
    * 合成 MP4 存为平台文件；不改文档。进度与结果经事件 sdoc.job.* 通知，结果见 exportResultOf
    */
@@ -300,6 +406,10 @@ export interface DocResolver {
   getJob(uid: string): Promise<SdocJob | null>
   /** 本人最近的任务，新的在前 */
   listJobs(options?: ListJobsOptions): Promise<SdocJob[]>
+  /** 文档里的视频（AAF-148）：内容中的视频单元与导出成片，按播放顺序；无权读取时为空 */
+  listDocVideos(target: string): Promise<SdocDocVideo[]>
+  /** 文档所在系列（AAF-148）：所在课程或文件夹及其中的文档，按包含顺序 */
+  getDocSeries(target: string): Promise<SdocDocSeries>
 }
 
 /**

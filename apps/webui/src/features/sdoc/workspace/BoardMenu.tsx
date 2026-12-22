@@ -1,6 +1,6 @@
 /**
  * 画板的「更多」菜单（头部末尾的三个点）：所有画板都支持的操作。
- * - 视图：文档注册的视图，带图标；头部宽度不够、图标切换隐藏时在这里切换；
+ * - 视图：文档注册的视图，带图标；头部宽度不够、图标切换隐藏时在这里切换；当前为视频视图时另有视频设置（连播、模式、倍速，本地偏好）；
  * - 模式：浏览（预览）与编辑，交给渲染引擎；
  * - 刷新（重取该文档、其类型、父文档与版本列表，定义类文档连同定义查询，见 useRefreshSdocDoc）、
  *   版本历史（右侧抽屉，只读查看与比较，见 history/VersionHistorySheet；内置文档与垃圾箱中的文档也可查看）、
@@ -64,6 +64,7 @@ import { VersionHistorySheet } from "../history/VersionHistorySheet"
 import { isOfType, SDOC_TYPE_CODES } from "../runtime/doc-types"
 import { getSdocIcon } from "../runtime/icons"
 import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
+import { VideoSettingsMenu } from "../video/VideoSettingsMenu"
 import { useOpenDoc } from "./use-open-doc"
 import { docPath } from "./workspace-path"
 
@@ -193,6 +194,12 @@ export function BoardMenu({
                     })}
                   </DropdownMenuRadioGroup>
                 </DropdownMenuGroup>
+              )}
+              {currentView === "video" && (
+                <>
+                  <DropdownMenuSeparator />
+                  <VideoSettingsMenu />
+                </>
               )}
               <DropdownMenuSeparator />
               <DropdownMenuGroup>

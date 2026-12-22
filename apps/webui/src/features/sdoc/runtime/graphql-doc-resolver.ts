@@ -20,6 +20,7 @@
  * 版本历史：列表经 sdocVersions（不取版本内容 doc），单个版本的整份文档经 sdocVersion（较重，按版本读取）。
  * 异步任务：提交导入经 submitSdocImport，提交讲稿、配音、数字人经 submitSdocMedia，提交导出视频经 submitSdocExport，重试、取消经 retrySdocJob / cancelSdocJob，读取经 sdocJob / sdocJobs；
  * 任务的结果文档只取摘要字段。
+ * 视频视图（AAF-148）：文档里的视频经 sdocDocVideos，所在系列经 sdocDocSeries。
  * 内置文档只读，修改须先创建副本（后端 FORBIDDEN）。
  *
  * @example
@@ -45,12 +46,16 @@ import { isOfType, SDOC_TYPE_CODES } from "./doc-types"
 import {
   type DocResolver,
   SdocConflictError,
+  type SdocCourseEstimate,
+  type SdocDocSeries,
+  type SdocDocVideo,
   type SdocJob,
   type SdocJobKind,
   type SdocJobStatus,
   type SdocVersionAuthorType,
   type SdocVersionSource,
-  type SdocVersionSummary
+  type SdocVersionSummary,
+  type SdocVideoPage
 } from "./resolvers"
 import {
   isAppStructureContent,
@@ -329,6 +334,17 @@ const SUBMIT_MEDIA_MUTATION = `
   ${JOB_FIELDS}
 `
 
+const ESTIMATE_COURSE_QUERY = `
+  query EstimateSdocCourse($target: String!, $pages: [Int!], $reviewedOnly: Boolean) {
+    estimateSdocCourse(target: $target, pages: $pages, reviewedOnly: $reviewedOnly) {
+      pages
+      narrationSeconds
+      avatarSeconds
+      credits
+    }
+  }
+`
+
 const SUBMIT_EXPORT_MUTATION = `
   mutation SubmitSdocExport($input: SdocExportInput!) {
     submitSdocExport(input: $input) { ...SdocJobFields }
@@ -363,6 +379,85 @@ const JOBS_QUERY = `
   }
   ${JOB_FIELDS}
 `
+
+const DOC_VIDEOS_QUERY = `
+  query SdocDocVideos($target: String!) {
+    sdocDocVideos(target: $target) {
+      source
+      unitId
+      fileId
+      url
+      title
+      durationMs
+      versionNo
+      current
+      pages { index startMs }
+    }
+  }
+`
+
+const DOC_SERIES_QUERY = `
+  query SdocDocSeries($target: String!) {
+    sdocDocSeries(target: $target) {
+      container { uid title typeName }
+      items { uid title typeName hasVideo current }
+    }
+  }
+`
+
+/** 后端 SdocDocVideo */
+interface SdocDocVideoNode {
+  source: string
+  unitId: string | null
+  fileId: string | number | null
+  url: string | null
+  title: string | null
+  durationMs: number | null
+  versionNo: number | null
+  current: boolean
+  pages: SdocVideoPage[] | null
+}
+
+/** 后端 SdocDocSeries */
+interface SdocDocSeriesNode {
+  container: { uid: string; title: string; typeName: string | null } | null
+  items: {
+    uid: string
+    title: string
+    typeName: string | null
+    hasVideo: boolean
+    current: boolean
+  }[]
+}
+
+function toDocVideo(node: SdocDocVideoNode): SdocDocVideo {
+  const fileId = typeof node.fileId === "number" ? String(node.fileId) : (node.fileId ?? undefined)
+  return {
+    // 来源按小写比较（GraphQL 枚举可能为大写）
+    source: node.source.toLowerCase() === "export" ? "export" : "content",
+    unitId: node.unitId ?? undefined,
+    fileId: fileId || undefined,
+    url: node.url ?? "",
+    title: node.title ?? "",
+    durationMs: node.durationMs ?? undefined,
+    versionNo: node.versionNo ?? undefined,
+    current: node.current,
+    pages: node.pages ?? undefined
+  }
+}
+
+function toDocSeries(node: SdocDocSeriesNode): SdocDocSeries {
+  return {
+    container: node.container
+      ? {
+          uid: node.container.uid,
+          title: node.container.title,
+          typeName: node.container.typeName ?? ""
+        }
+      : null,
+    items: node.items.map((item) => ({ ...item, typeName: item.typeName ?? "" }))
+  }
+}
 
 /** 后端 SdocJob */
 interface SdocJobNode {
@@ -883,9 +978,8 @@ export const graphqlDocResolver: DocResolver = {
         position: request.position ?? null,
         ratio: request.ratio ?? null,
         next: request.next?.length ? request.next : null,
-        voice: request.voice ?? null,
-        rate: request.rate ?? null,
-        digitalHumanId: request.digitalHumanId ?? null,
+        course: request.course ?? null,
+        autoApprove: request.autoApprove ?? null,
         idempotencyKey: request.idempotencyKey
       }
     })
@@ -903,10 +997,20 @@ export const graphqlDocResolver: DocResolver = {
         digitalHumanId: request.digitalHumanId ?? null,
         instruction: request.instruction?.trim() || null,
         next: request.next?.length ? request.next : null,
+        autoApprove: request.autoApprove ?? null,
+        reviewedOnly: request.reviewedOnly ?? null,
         idempotencyKey: request.idempotencyKey
       }
     })
     return toJob(data.submitSdocMedia)
+  },
+  async estimateCourse(target, pages, reviewedOnly) {
+    const data = await graphqlRequest<{ estimateSdocCourse: SdocCourseEstimate }>(
+      ESTIMATE_COURSE_QUERY,
+      // reviewedOnly 未给时不传，后端按默认 true（只计审核通过的页）
+      { target, pages: pages?.length ? pages : null, reviewedOnly }
+    )
+    return data.estimateSdocCourse
   },
   async submitExport(request) {
     const data = await graphqlRequest<{ submitSdocExport: SdocJobNode }>(SUBMIT_EXPORT_MUTATION, {
@@ -939,5 +1043,17 @@ export const graphqlDocResolver: DocResolver = {
       first: options?.first ?? 20
     })
     return data.sdocJobs.map(toJob)
+  },
+  async listDocVideos(target) {
+    const data = await graphqlRequest<{ sdocDocVideos: SdocDocVideoNode[] }>(DOC_VIDEOS_QUERY, {
+      target
+    })
+    return data.sdocDocVideos.map(toDocVideo)
+  },
+  async getDocSeries(target) {
+    const data = await graphqlRequest<{ sdocDocSeries: SdocDocSeriesNode }>(DOC_SERIES_QUERY, {
+      target
+    })
+    return toDocSeries(data.sdocDocSeries)
   }
 }

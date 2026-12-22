@@ -46,7 +46,7 @@ aaf:
   demo:
     enabled: true  # dev 环境开启演示模式，暴露 /api/system/demo/load 和 /clean
   flyway:
-    clean-on-start: false # ⚠ 仅 dev：true 时启动清库重建（清 PostgreSQL、Neo4j 投影与 Redis 任务键）
+    clean-on-start: true # ⚠ 仅 dev：true 时启动清库重建（清 PostgreSQL、Neo4j 投影与 Redis 任务键）
   prompt:
     source-sync:
       mode: DEV_PUBLISH # 开发：MD 新版本直接成为当前 PUBLISHED 版本

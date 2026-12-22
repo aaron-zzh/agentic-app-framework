@@ -62,7 +62,8 @@ export const SDOC_MODULE_DOCS: SdocDocSummary[] = [
     uid: "0193f000-0000-7000-8000-00000000d001",
     key: "sdoc.topbar",
     title: "顶栏",
-    summary: "导航区的子槽，可收起：右侧工具箱、日历、联系人、通知、属性区、主题、设置与我的",
+    summary:
+      "导航区的子槽，可收起：左侧命令按钮，右侧工具箱、日历、联系人、通知、属性区、主题、设置与我的",
     part: "导航区",
     props: propsSchema(topbarProps)
   }),
@@ -113,7 +114,7 @@ export const SDOC_MODULE_DOCS: SdocDocSummary[] = [
     uid: "0193f000-0000-7000-8000-00000000d010",
     key: "sdoc.command-line",
     title: "命令行",
-    summary: "主区域左下角的一级组件，Magic 文本输入投递到焦点画板",
+    summary: "顶栏左侧的命令按钮（Ctrl/⌘+K）打开居中命令窗，Magic 文本输入投递到焦点画板",
     part: "命令行",
     props: propsSchema(commandLineProps)
   }),
@@ -163,9 +164,9 @@ export const SDOC_MODULE_DOCS: SdocDocSummary[] = [
   moduleDoc({
     uid: "0193f000-0000-7000-8000-00000000d012",
     key: "sdoc.presentation-timeline",
-    title: "时间线面板",
+    title: "时间线",
     summary:
-      "剪辑插件的模块：演示在编辑模式下显示于播放器下方，按页排列时间条与句子；选中一页可改讲稿、按句配音",
+      "剪辑插件的模块：演示的时间线，挂在监控区「剪辑」页签；编辑模式下按页、讲稿、配音（及开启时的数字人）轨道调时长与停顿，浏览模式下为页缩略图与播放控制",
     part: "工作区",
     props: propsSchema(emptyProps),
     commands: ["presentation.set-transcript", "presentation.narrate"]

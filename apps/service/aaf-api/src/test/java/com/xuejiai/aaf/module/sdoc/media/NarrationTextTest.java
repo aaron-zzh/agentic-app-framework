@@ -2,10 +2,14 @@ package com.xuejiai.aaf.module.sdoc.media;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 讲稿分句与按字数估算时间单元测试（与前端 paged-timeline 一致）。 */
+/** 讲稿分句、按字数估算时间与讲稿哈希单元测试（与前端 paged-timeline、presentation/review 一致）。 */
 class NarrationTextTest {
 
     @Test
@@ -48,5 +52,36 @@ class NarrationTextTest {
         assertThat(NarrationText.hash("a", "b")).isEqualTo(NarrationText.hash("a", "b"));
         assertThat(NarrationText.hash("ab", "")).isNotEqualTo(NarrationText.hash("a", "b"));
         assertThat(NarrationText.hash("a")).hasSize(32);
+    }
+
+    @Test
+    @DisplayName("Given 讲稿 When 计算讲稿哈希 Then 为去首尾空白后 UTF-8 的完整 SHA-256，与平台摘要一致")
+    void should_hash_transcript_when_given() throws Exception {
+        // 断言：公共测试向量（前端 review.test.ts 同一组）
+        assertThat(NarrationText.transcriptHash("abc"))
+                .isEqualTo("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assertThat(NarrationText.transcriptHash(" \n abc\u3000\t"))
+                .isEqualTo(NarrationText.transcriptHash("abc"));
+        var chinese = "你好，世界。";
+        var expected =
+                HexFormat.of()
+                        .formatHex(
+                                MessageDigest.getInstance("SHA-256")
+                                        .digest(chinese.getBytes(StandardCharsets.UTF_8)));
+        assertThat(NarrationText.transcriptHash(chinese))
+                .isEqualTo(expected)
+                .isEqualTo("6ac5565122a5e33aa2289d893a24f2aafe9ab98a42f5128e736dbce6c6e6de8c");
+        assertThat(NarrationText.transcriptHash(null)).isEqualTo(NarrationText.transcriptHash(""));
+    }
+
+    @Test
+    @DisplayName("Given 讲稿与语速 When 估算朗读秒数 Then 非空白字符 × 250 毫秒 ÷ 语速")
+    void should_estimate_seconds_when_transcript_given() {
+        // 8 个非空白字符（含标点），空格与换行不计
+        assertThat(NarrationText.estimateSeconds("你好， 世界。\n再见", 1.0)).isEqualTo(2.0);
+        assertThat(NarrationText.estimateSeconds("你好， 世界。\n再见", 2.0)).isEqualTo(1.0);
+        assertThat(NarrationText.estimateSeconds("你好， 世界。\n再见", 0)).isEqualTo(2.0);
+        assertThat(NarrationText.estimateSeconds("", 1.0)).isZero();
+        assertThat(NarrationText.estimateSeconds(null, 1.0)).isZero();
     }
 }

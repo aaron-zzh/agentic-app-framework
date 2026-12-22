@@ -22,6 +22,9 @@ final class NarrationText {
     static final int CHARS_PER_SECOND = 4;
     static final int MIN_CUE_MS = 1500;
 
+    /** 每字朗读毫秒数（= 1000 / {@link #CHARS_PER_SECOND}），与导出按字数估算的静音时长同值。 */
+    static final long MS_PER_CHAR = 250;
+
     /** 与前端 {@code /(?<=[。！？!?；;])|\n+/} 一致。 */
     private static final Pattern SENTENCE_END = Pattern.compile("(?<=[。！？!?；;])|\\n+");
 
@@ -75,6 +78,72 @@ final class NarrationText {
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException(impossible);
         }
+    }
+
+    /**
+     * 讲稿哈希（AAF-144 #14416，审核通过绑定的讲稿版本）：讲稿按 JS {@code String.prototype.trim()} 去首尾空白后，UTF-8 字节的
+     * SHA-256，小写十六进制完整 64 位；空讲稿按空串计算。与前端 {@code presentation/review.ts} 的 {@code transcriptHash}
+     * 一致。
+     */
+    static String transcriptHash(String transcript) {
+        try {
+            var digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of()
+                    .formatHex(
+                            digest.digest(
+                                    jsTrim(transcript == null ? "" : transcript)
+                                            .getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    /**
+     * 按讲稿字数估算朗读秒数（AAF-144 #14416）：非空白字符数（按码点）× {@value #MS_PER_CHAR} 毫秒 ÷ 语速 ÷ 1000；语速不是正数时按
+     * 1.0。与前端 {@code presentation/review.ts} 的 {@code estimateSeconds} 一致。
+     */
+    static double estimateSeconds(String transcript, double rate) {
+        if (transcript == null || transcript.isEmpty()) {
+            return 0;
+        }
+        var chars = transcript.codePoints().filter(c -> !isJsWhitespace(c)).count();
+        var effectiveRate = rate > 0 && Double.isFinite(rate) ? rate : 1.0;
+        return chars * MS_PER_CHAR / effectiveRate / 1000.0;
+    }
+
+    /** 与 JS {@code trim()} 一致地去掉首尾空白（Java 的 trim / strip 覆盖的字符与 JS 不同）。 */
+    static String jsTrim(String value) {
+        var start = 0;
+        var end = value.length();
+        while (start < end && isJsWhitespace(value.charAt(start))) {
+            start++;
+        }
+        while (end > start && isJsWhitespace(value.charAt(end - 1))) {
+            end--;
+        }
+        return value.substring(start, end);
+    }
+
+    /** JS 正则 {@code \s} 与 {@code trim()} 的空白：WhiteSpace（含 Zs 类、U+00A0、U+FEFF）与行终止符。 */
+    static boolean isJsWhitespace(int c) {
+        return switch (c) {
+            case '\t',
+                    '\n',
+                    0x0B,
+                    '\f',
+                    '\r',
+                    ' ',
+                    0xA0,
+                    0x1680,
+                    0x2028,
+                    0x2029,
+                    0x202F,
+                    0x205F,
+                    0x3000,
+                    0xFEFF ->
+                    true;
+            default -> c >= 0x2000 && c <= 0x200A;
+        };
     }
 
     /** 字节内容的哈希。 */

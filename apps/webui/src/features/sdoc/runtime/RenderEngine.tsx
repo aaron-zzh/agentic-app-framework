@@ -24,9 +24,23 @@ export interface RenderEngineProps {
   lastCommand?: SdocCommand | null
 }
 
-/** 文档可用的视图：就是文档注册的视图（doc.views），画板不追加 */
+/**
+ * 类型级视图：类型文档的 views 声明了它们时，该类型的全部文档都可切换到这些视图，不必逐份写进 doc.views。
+ * 视频视图（AAF-148）播放文档里的视频与导出成片，演示与文档类型声明了它。
+ */
+const TYPE_LEVEL_VIEWS = ["video"] as const
+
+/**
+ * 文档可用的视图：文档注册的视图（doc.views），加上类型声明的类型级视图（插在纯文本、源码之前）
+ */
 export function viewsOf(doc: SdocDocSummary): string[] {
-  return doc.views
+  const extra = TYPE_LEVEL_VIEWS.filter(
+    (view) => doc.type?.views.includes(view) && !doc.views.includes(view)
+  )
+  if (extra.length === 0) return doc.views
+  const tail = doc.views.findIndex((view) => view === "text" || view === "source")
+  const at = tail < 0 ? doc.views.length : tail
+  return [...doc.views.slice(0, at), ...extra, ...doc.views.slice(at)]
 }
 
 /** 打开文档时的视图：文档设置的默认视图，不在注册的视图内时用第一个 */

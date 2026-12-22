@@ -33,6 +33,13 @@ const content: AppStructureContent = {
         props: {
           history: ["home", "back", "forward"],
           homeDocUid: WELCOME_DOC_UID,
+          startModules: [
+            {
+              id: "command-line",
+              module: "sdoc.command-line",
+              props: { placeholder: "输入 / 查看命令" }
+            }
+          ],
           modules: [
             {
               id: "toolbox",
@@ -141,9 +148,9 @@ const content: AppStructureContent = {
                             },
                             {
                               anchor: "command-line",
-                              text: "输入 / 试试",
+                              text: "按 Ctrl+K 输入命令",
                               icon: "terminal",
-                              placement: "top",
+                              placement: "bottom",
                               ttl: 8000
                             },
                             {
@@ -196,14 +203,7 @@ const content: AppStructureContent = {
       }
     ],
     navPanel: [{ id: "nav-panel", module: "sdoc.nav-panel" }],
-    main: [
-      { id: "workspace", module: "sdoc.workspace", props: { source: WORKSPACE_DOC_UID } },
-      {
-        id: "command-line",
-        module: "sdoc.command-line",
-        props: { placeholder: "输入 / 查看命令" }
-      }
-    ],
+    main: [{ id: "workspace", module: "sdoc.workspace", props: { source: WORKSPACE_DOC_UID } }],
     aside: [{ id: "properties", module: "sdoc.properties" }],
     panel: [{ id: "monitor", module: "sdoc.monitor" }],
     overlay: [

@@ -9,7 +9,7 @@ summary: 在线演示的示例：「智能体在教学与学习中的应用」PD
 tags: [示例]
 views: [paged, outline, text, source]
 defaultView: paged
-revision: 3
+revision: 4
 ---
 
 # 智能体在教学与学习中的应用
@@ -140,7 +140,12 @@ revision: 3
     "s-root": {
       "id": "s-root",
       "data": {
-        "title": "智能体在教学与学习中的应用"
+        "title": "智能体在教学与学习中的应用",
+        "course": {
+          "avatarEnabled": true,
+          "digitalHumanId": "1",
+          "pageSeconds": 40
+        }
       },
       "children": [
         "s-pdf",

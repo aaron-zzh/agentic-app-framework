@@ -4,7 +4,7 @@ shortCode: fifth-world
 kind: template
 typeName: 应用
 title: 第五世界
-icon: orbit
+icon: globe
 summary: 与助理一起探索中心城与五座子城，生成知识地图
 tags: []
 views: [card, text]

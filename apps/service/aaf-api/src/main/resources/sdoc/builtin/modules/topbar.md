@@ -5,16 +5,16 @@ kind: widget
 typeName: 模块
 title: 顶栏
 icon: shapes
-summary: 导航区的子槽，可收起：右侧工具箱、日历、联系人、通知、属性区、主题、设置与我的
+summary: 导航区的子槽，可收起：左侧命令按钮，右侧工具箱、日历、联系人、通知、属性区、主题、设置与我的
 tags: []
 views: [text, source]
 defaultView: text
-revision: 1
+revision: 2
 ---
 
 # 顶栏
 
-导航区的子槽，可收起：右侧工具箱、日历、联系人、通知、属性区、主题、设置与我的
+导航区的子槽，可收起：左侧命令按钮，右侧工具箱、日历、联系人、通知、属性区、主题、设置与我的
 
 ## 内容
 
@@ -45,6 +45,12 @@ revision: 1
         "type": "string",
         "format": "doc-ref",
         "description": "首页按钮打开的文档；不写时回到工作区 /sdoc"
+      },
+      "startModules": {
+        "default": [],
+        "description": "左侧历史导航之后挂载的模块节点",
+        "type": "array",
+        "items": {}
       },
       "modules": {
         "default": [],

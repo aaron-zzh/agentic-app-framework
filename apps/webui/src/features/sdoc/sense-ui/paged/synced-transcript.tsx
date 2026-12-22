@@ -14,8 +14,8 @@
 import { ArrowDown, ArrowUp } from "lucide-react"
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { cn } from "../core/cn"
+import { type TimelineClock, useClockTime } from "../core/timeline/clock"
 import { cueWords, type PagedTimeline } from "../core/timeline/paged-timeline"
-import type { RealtimeClock } from "./use-realtime-clock"
 
 /** 一个字词：全片开始时刻与全文序号 */
 interface Word {
@@ -81,7 +81,7 @@ const Paragraph = memo(function Paragraph({ words, active }: { words: Word[]; ac
 
 export interface SyncedTranscriptProps {
   timeline: PagedTimeline
-  clock: RealtimeClock
+  clock: TimelineClock
   /** 各页段首的标题，按页序；不给时为「第 N 页」 */
   titles?: (string | undefined)[]
   className?: string
@@ -96,11 +96,12 @@ export function SyncedTranscript({ timeline, clock, titles, className }: SyncedT
   const contentRef = useRef<HTMLDivElement>(null)
   const markRef = useRef<HTMLDivElement>(null)
   const lastTop = useRef<number | null>(null)
+  const now = useClockTime(clock)
 
   // 最后一个已开始的字；当前时刻在某句之外（句间停顿、页尾）时仍停在上一个字
   let active = -1
   for (const word of flat) {
-    if (word.start <= clock.t) active = word.index
+    if (word.start <= now) active = word.index
     else break
   }
   const activeSegment = segments.findIndex((segment) =>

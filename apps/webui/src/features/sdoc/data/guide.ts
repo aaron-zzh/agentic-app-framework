@@ -41,8 +41,8 @@ const content: z.input<typeof guideContentSchema> = {
       anchor: "command-line",
       icon: "terminal",
       title: "命令行",
-      body: "输入 / 查看命令，也可以直接向焦点画板下指令；粘贴截图会先在上方预览。",
-      placement: "top"
+      body: "点这里或按 Ctrl+K 打开命令窗：输入 / 查看命令，也可以直接向焦点画板下指令；粘贴截图会先在输入框上方预览。",
+      placement: "bottom"
     },
     {
       anchor: "topbar.modules",

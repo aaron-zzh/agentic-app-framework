@@ -6,7 +6,10 @@
  * - 上段选文件（拖入、点击、粘贴，sense.file-upload，可多选、可混合格式），选中即逐个上传为平台文件（每行进度，失败可重试）；
  *   合并顺序默认按文件名自然排序，可上下移动；新建时可改标题、选舞台比例；全部上传完点「导入」提交（每次新幂等键）；
  * - 下段列出本人最近的任务（ImportJobList，含讲稿、配音、数字人任务）；关闭窗口不影响任务，再打开恢复列表。
- * - 演示可勾选「导入后：起草讲稿 → 配音 → 生成数字人」（AAF-144，后一个依赖前一个），提交时带 next；勾数字人须选数字人，按秒计费。
+ * - 新建演示时选串联模式（AAF-144 #14419，见 import-chain.ts）：「逐步审核」（默认）导入后只生成大纲；「一键生成」生成大纲（自动确认）
+ *   并起草讲稿，无风险的页自动通过；两种模式都在配音、数字人（扣积分）前停在审核台。追加时不串联。
+ * - 新建演示时填「课程设定」（AAF-144 #14414：受众、单页时长、风格、生成数字人（默认关闭）与讲解数字人、其他要求），提交为 course，后端写入内容根 data.course；
+ *   讲稿、配音、数字人任务从中读取。追加时不填，沿用目标演示已有的设定。
  * 任务事件 sdoc.job.* 在本模块常驻订阅（useSdocJobEvents），成功时失效目标文档，追加的画板自动刷新。
  * 上限：一次至多 20 个文件；PDF ≤ 50 MB、图片 ≤ 10 MB、Markdown ≤ 1 MB。
  *
@@ -19,7 +22,6 @@ import { ArrowDown, ArrowUp } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
@@ -30,6 +32,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Separator } from "@/components/ui/separator"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { uploadFile } from "@/lib/hooks/use-file-upload"
@@ -41,16 +44,28 @@ import {
   useSdocJobEvents,
   useSubmitSdocImport
 } from "../data/queries"
+import {
+  type CourseForm,
+  CourseSettingsFields,
+  courseInputOf,
+  EMPTY_COURSE
+} from "../presentation/CourseSettingsFields"
 import { useCurrentPageStore } from "../presentation/current-page-store"
-import { DigitalHumanSelect, useDigitalHumanChoice } from "../presentation/DigitalHumanSelect"
+import { useDigitalHumanChoice } from "../presentation/use-digital-human-choice"
 import { pluginContentSchema } from "../runtime/content-schemas"
 import { isOfType, SDOC_TYPE_CODES } from "../runtime/doc-types"
-import type { SdocImportRatio, SdocImportRequest, SdocMediaKind } from "../runtime/resolvers"
+import type { SdocImportRatio, SdocImportRequest } from "../runtime/resolvers"
 import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
 import { type FileError, FileUpload } from "../sense-ui/widgets/file-upload"
 import { useFocusedDoc } from "../workspace/use-focused-doc"
 import { useOpenDoc } from "../workspace/use-open-doc"
 import { ImportJobList } from "./ImportJobList"
+import {
+  IMPORT_CHAIN_MODES,
+  type ImportChainMode,
+  importChainOf,
+  isImportChainMode
+} from "./import-chain"
 import {
   acceptOf,
   baseNameOf,
@@ -79,13 +94,6 @@ const RATIO_OPTIONS: { value: SdocImportRatio; label: string; hint: string }[] =
     hint: "16:9 或 9:16，录成标准视频；PDF 浏览时按原页比例，录制时留深色边"
   },
   { value: "pdf", label: "跟随原文件", hint: "录出的视频与 PDF 第一页或第一张图同比例" }
-]
-
-/** 导入后可串联的任务，依次执行（AAF-144）；后一个依赖前一个 */
-const CHAIN_STEPS: { kind: SdocMediaKind; label: string }[] = [
-  { kind: "TRANSCRIPT", label: "起草讲稿" },
-  { kind: "NARRATION", label: "配音" },
-  { kind: "AVATAR", label: "生成数字人" }
 ]
 
 /** 导入模式：追加到已有文档，或新建（reason 为不能追加的原因） */
@@ -158,9 +166,11 @@ export function ImportDialog() {
   const [ratio, setRatio] = useState<SdocImportRatio>("standard")
   /** 用户在窗口里选的新建类型；未选时按文件格式定 */
   const [pickedType, setPickedType] = useState<NewType | null>(null)
-  /** 导入后串联的步数（0～3，按 CHAIN_STEPS 顺序取前几个）；只对演示生效 */
-  const [chainDepth, setChainDepth] = useState(0)
+  /** 新建演示导入后的串联模式（#14419）：逐步审核（默认）或一键生成 */
+  const [chainMode, setChainMode] = useState<ImportChainMode>("review")
   const digitalHuman = useDigitalHumanChoice()
+  /** 新建演示的课程设定 */
+  const [course, setCourse] = useState<CourseForm>(EMPTY_COURSE)
   /** 已上传的平台文件 ID */
   const uploaded = useRef(new Map<File, string>())
   const latestFocused = useRef(focusedUid)
@@ -180,7 +190,8 @@ export function ImportDialog() {
     setPending(0)
     setTitle("")
     setPickedType(null)
-    setChainDepth(0)
+    setChainMode("review")
+    setCourse(EMPTY_COURSE)
     setSession((n) => n + 1)
   }, [])
 
@@ -207,12 +218,9 @@ export function ImportDialog() {
     newType === "演示" &&
     formatsOf(order).some((format) => format === "pdf" || format === "image")
   const defaultTitle = order[0] ? baseNameOf(order[0].name) : "导入"
-  // 串联只对演示可用（追加到演示或新建演示）
-  const chainAvailable =
-    (mode.kind === "append" && mode.typeCode === SDOC_TYPE_CODES.presentation) ||
-    (mode.kind === "new" && newType === "演示")
-  const chainNext = CHAIN_STEPS.slice(0, chainDepth).map((step) => step.kind)
-  const needsDigitalHuman = chainAvailable && chainNext.includes("AVATAR")
+  // 课程设定与串联模式只在新建演示时选择；追加时沿用目标演示已有的设定、不串联（#14419）
+  const courseAvailable = mode.kind === "new" && newType === "演示"
+  const chainAvailable = courseAvailable
 
   const validateFile = (file: File): FileError | null => {
     const message = importFileError(file, formats)
@@ -265,14 +273,9 @@ export function ImportDialog() {
   const startImport = () => {
     const fileIds = order.flatMap((file) => uploaded.current.get(file) ?? [])
     if (fileIds.length === 0 || mode.kind === "pending") return
-    const chain = chainAvailable ? chainNext : []
-    const chainFields: Pick<SdocImportRequest, "next" | "digitalHumanId"> =
-      chain.length > 0
-        ? {
-            next: chain,
-            digitalHumanId: chain.includes("AVATAR") ? (digitalHuman.id ?? undefined) : undefined
-          }
-        : {}
+    const chainFields: Pick<SdocImportRequest, "next" | "autoApprove"> = chainAvailable
+      ? importChainOf(chainMode)
+      : {}
     const request: SdocImportRequest =
       mode.kind === "append"
         ? {
@@ -283,7 +286,6 @@ export function ImportDialog() {
               mode.typeCode === "t-presentation" && currentPage !== undefined
                 ? currentPage + 1
                 : undefined,
-            ...chainFields,
             idempotencyKey: crypto.randomUUID()
           }
         : {
@@ -291,6 +293,7 @@ export function ImportDialog() {
             fileIds,
             title: title.trim() || undefined,
             ratio: ratioMatters ? ratio : undefined,
+            course: courseAvailable ? courseInputOf(course, digitalHuman.id) : undefined,
             ...chainFields,
             idempotencyKey: crypto.randomUUID()
           }
@@ -303,12 +306,7 @@ export function ImportDialog() {
     })
   }
 
-  const ready =
-    order.length > 0 &&
-    pending === 0 &&
-    mode.kind !== "pending" &&
-    !submit.isPending &&
-    (!needsDigitalHuman || digitalHuman.id !== null)
+  const ready = order.length > 0 && pending === 0 && mode.kind !== "pending" && !submit.isPending
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -376,36 +374,45 @@ export function ImportDialog() {
           </div>
         )}
 
+        {courseAvailable && (
+          <div className="space-y-2">
+            <span className="text-muted-foreground text-xs">课程设定</span>
+            <CourseSettingsFields
+              idPrefix={`sdoc-import-${session}`}
+              value={course}
+              onChange={setCourse}
+              digitalHuman={digitalHuman}
+            />
+          </div>
+        )}
+
         {chainAvailable && (
           <div className="space-y-1.5">
             <span className="text-muted-foreground text-xs">导入后</span>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              {CHAIN_STEPS.map((step, index) => {
-                const id = `sdoc-import-chain-${session}-${step.kind}`
+            <RadioGroup
+              value={chainMode}
+              onValueChange={(value) => {
+                if (isImportChainMode(value)) setChainMode(value)
+              }}
+              aria-label="导入后"
+              className="flex flex-wrap items-center gap-x-4 gap-y-2"
+            >
+              {IMPORT_CHAIN_MODES.map((option) => {
+                const id = `sdoc-import-chain-${session}-${option.value}`
                 return (
-                  <div key={step.kind} className="flex items-center gap-1.5">
-                    <Checkbox
-                      id={id}
-                      checked={chainDepth > index}
-                      // 后一步依赖前一步：前一步未勾时不可勾
-                      disabled={chainDepth < index}
-                      onCheckedChange={(checked) => setChainDepth(checked ? index + 1 : index)}
-                    />
+                  <div key={option.value} className="flex items-center gap-1.5">
+                    <RadioGroupItem value={option.value} id={id} />
                     <Label htmlFor={id} className="font-normal text-sm">
-                      {step.label}
+                      {option.label}
+                      {option.value === "review" ? "（默认）" : ""}
                     </Label>
                   </div>
                 )
               })}
-            </div>
-            {needsDigitalHuman && (
-              <div className="flex flex-wrap items-center gap-2">
-                <DigitalHumanSelect choice={digitalHuman} />
-                <span className="text-muted-foreground text-xs">
-                  数字人按生成时长计费（按秒），积分以实际生成时长为准
-                </span>
-              </div>
-            )}
+            </RadioGroup>
+            <p className="text-muted-foreground text-xs">
+              {IMPORT_CHAIN_MODES.find((option) => option.value === chainMode)?.hint}
+            </p>
           </div>
         )}
 

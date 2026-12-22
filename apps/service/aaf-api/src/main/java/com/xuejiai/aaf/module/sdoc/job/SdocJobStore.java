@@ -3,9 +3,11 @@ package com.xuejiai.aaf.module.sdoc.job;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -98,6 +100,45 @@ public class SdocJobStore {
         return jdbcTemplate.query(sql.toString(), params, SdocJobStore::mapRow);
     }
 
+    /**
+     * 本人对该文档成功的导出任务（AAF-148 视频视图），新的在前；只取结果中有 fileId 的。
+     *
+     * @param ownerId 任务所有者（成片是所有者的平台文件，他人读不到）
+     */
+    public List<SdocJobRow> listSucceededExports(long ownerId, long targetDocId, int limit) {
+        return jdbcTemplate.query(
+                SELECT
+                        + " WHERE j.owner_id = :ownerId AND j.target_doc_id = :docId"
+                        + " AND j.kind = :kind AND j.status = 'SUCCEEDED'"
+                        + " AND j.result ->> 'fileId' IS NOT NULL"
+                        + " ORDER BY j.create_time DESC, j.id DESC LIMIT :limit",
+                new MapSqlParameterSource()
+                        .addValue("ownerId", ownerId)
+                        .addValue("docId", targetDocId)
+                        .addValue("kind", SdocJobKind.EXPORT)
+                        .addValue("limit", limit),
+                SdocJobStore::mapRow);
+    }
+
+    /** 这些文档中本人有成功导出成片的（AAF-148 系列目录判断「有视频」）。 */
+    public Set<Long> docIdsWithSucceededExport(long ownerId, Collection<Long> docIds) {
+        if (docIds.isEmpty()) {
+            return Set.of();
+        }
+        return new HashSet<>(
+                jdbcTemplate.queryForList(
+                        """
+                        SELECT DISTINCT target_doc_id FROM sdoc_job
+                        WHERE owner_id = :ownerId AND target_doc_id IN (:docIds)
+                          AND kind = :kind AND status = 'SUCCEEDED' AND result ->> 'fileId' IS NOT NULL
+                        """,
+                        new MapSqlParameterSource()
+                                .addValue("ownerId", ownerId)
+                                .addValue("docIds", docIds)
+                                .addValue("kind", SdocJobKind.EXPORT),
+                        Long.class));
+    }
+
     public String status(long id) {
         return jdbcTemplate.queryForObject(
                 "SELECT status FROM sdoc_job WHERE id = :id",
@@ -139,6 +180,22 @@ public class SdocJobStore {
                         .addValue("targetDocId", outcome.targetDocId())
                         .addValue("result", json(outcome.result()))
                         .addValue("report", json(outcome.report())));
+    }
+
+    /**
+     * 向已成功任务的报告合并键值（AAF-144 #14419，如串联停止 {@code chainStopped}）：报告不是对象时按空对象合并；不发事件。
+     *
+     * @return 是否更新（任务不是成功状态时为 false）
+     */
+    public boolean mergeReport(long id, Map<String, Object> patch) {
+        return transition(
+                id,
+                """
+                report = (CASE WHEN jsonb_typeof(report) = 'object' THEN report ELSE '{}'::jsonb END)
+                         || CAST(:patch AS JSONB)\
+                """,
+                "status = 'SUCCEEDED'",
+                new MapSqlParameterSource().addValue("patch", json(patch)));
     }
 
     /** 执行中保存了中间结果（如已写入的版本号），重试时据此跳过已完成的步骤。 */

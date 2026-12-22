@@ -22,6 +22,7 @@ export const topbarProps = z.object({
     .default([])
     .describe("左侧的首页、后退、前进按钮及顺序"),
   homeDocUid: docRef("首页按钮打开的文档；不写时回到工作区 /sdoc").optional(),
+  startModules: z.array(z.unknown()).default([]).describe("左侧历史导航之后挂载的模块节点"),
   modules: z.array(z.unknown()).default([]).describe("右侧操作前挂载的模块节点"),
   actions: z.array(z.string()).default([]).describe("显示的操作及顺序")
 })
@@ -46,7 +47,12 @@ export const toolboxProps = z.object({
 })
 
 export const commandLineProps = z.object({
-  placeholder: z.string().default("").describe("命令行提示")
+  placeholder: z.string().default("").describe("命令窗输入框的提示"),
+  label: z.string().default("命令").describe("顶栏命令按钮上的文字"),
+  shortcut: z
+    .string()
+    .default("mod+k")
+    .describe("打开命令窗的快捷键，如 mod+k（mod 在 Mac 上为 ⌘，其他平台为 Ctrl）")
 })
 
 export const appLauncherProps = z.object({

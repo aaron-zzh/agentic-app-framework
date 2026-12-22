@@ -51,7 +51,81 @@ export const captionCueSchema = z.object({
   pauseMs: z.number().nonnegative().optional().describe("本句之后的停顿")
 })
 
-export const sectionDataSchema = z.object({ title: z.string().optional() })
+/** 课程设定（AAF-144 #14414）：存在演示内容根 section 的 data.course，后端规范化后写入；空值不写 */
+export const courseSettingsSchema = z.object({
+  audience: z.string().optional().describe("受众"),
+  pageSeconds: z.number().int().optional().describe("单页目标时长（秒），未设按 40"),
+  style: z.string().optional().describe("风格"),
+  digitalHumanId: z.string().optional().describe("讲解数字人 id"),
+  voice: z.string().optional().describe("配音音色"),
+  rate: z.number().optional().describe("配音语速 0.5～2.0，未设按 1.0"),
+  instruction: z.string().optional().describe("其他要求，至多 500 字"),
+  avatarEnabled: z
+    .boolean()
+    .optional()
+    .describe(
+      "生成数字人（12-20，按需、默认关闭）：true 时「生成视频」串联数字人、界面显示数字人；不影响讲稿"
+    )
+})
+
+/** 课件大纲（AAF-144 #14415）：存在演示内容根 section 的 data.outline，由大纲任务生成；页序从 0 起 */
+export const outlineSchema = z.object({
+  status: z
+    .enum(["draft", "approved"])
+    .describe("draft 为待确认，approved 为老师已确认；改任何一项回到 draft"),
+  inputHash: z
+    .string()
+    .optional()
+    .describe("生成时的输入哈希：页文字 + 课程设定 + 技能版本 + 附加要求"),
+  chapters: z
+    .array(z.object({ title: z.string(), pages: z.array(z.number().int().nonnegative()) }))
+    .describe("章节，每页恰好属于一个章节"),
+  pages: z
+    .array(
+      z.object({
+        index: z.number().int().nonnegative(),
+        goal: z.string().describe("本页目标，至多 40 字；可为空"),
+        points: z.array(z.string()).describe("要点，至多 4 条"),
+        seconds: z.number().int().positive().describe("建议时长（秒）")
+      })
+    )
+    .describe("每页的目标、要点与建议时长")
+})
+
+/** 讲稿风险中由 AI 标记的四类（AAF-144 #14416）；超时 OVERTIME 不存储，读时按字数推算（见 presentation/review.ts） */
+export const TRANSCRIPT_RISK_CODES = ["FABRICATION", "UNREADABLE", "JARGON", "ABRUPT"] as const
+
+export const transcriptRiskSchema = z.object({
+  code: z
+    .enum(TRANSCRIPT_RISK_CODES)
+    .describe("FABRICATION 疑似编造，UNREADABLE 页面不清，JARGON 术语未解释，ABRUPT 衔接突兀"),
+  note: z.string().describe("风险说明，至多 40 字")
+})
+
+/** 讲稿审核状态（AAF-144 #14416）：通过绑定当时的讲稿哈希，讲稿改了即视为未通过；AI 重新生成讲稿后回到 pending */
+export const transcriptReviewSchema = z.object({
+  status: z.enum(["pending", "approved"]),
+  transcriptHash: z
+    .string()
+    .optional()
+    .describe("通过时讲稿的哈希：去首尾空白后 UTF-8 的 SHA-256，小写十六进制 64 位"),
+  by: fileIdSchema
+    .optional()
+    .describe("通过人的用户 id；一键生成自动通过时为字符串 auto（AAF-144 #14419）"),
+  at: z.string().optional().describe("通过时间，ISO 8601")
+})
+
+export const sectionDataSchema = z.object({
+  title: z.string().optional(),
+  course: courseSettingsSchema
+    .optional()
+    .catch(undefined)
+    .describe("课程设定，只在内容根上；形状不合法时视为未设，不影响整份文档"),
+  outline: outlineSchema
+    .optional()
+    .catch(undefined)
+    .describe("课件大纲，只在内容根上；形状不合法时视为没有大纲，不影响整份文档")
+})
 const pageSizeSchema = z.object({ width: z.number().positive(), height: z.number().positive() })
 export const pdfDataSchema = z.object({
   asset: assetRefSchema,
@@ -83,11 +157,26 @@ export const narrationDataSchema = z.object({
     .object({
       source: z.enum(["ai", "manual"]),
       inputHash: z.string().optional(),
-      promptVersion: z.string().optional()
+      promptVersion: z.string().optional(),
+      risks: z
+        .array(transcriptRiskSchema)
+        .optional()
+        .catch(undefined)
+        .describe("AI 自检标记的风险；形状不合法时视为没有")
     })
     .optional()
     .describe("讲稿来源：ai 为起草任务生成，manual 为用户手改（不被自动覆盖）"),
+  review: transcriptReviewSchema
+    .optional()
+    .catch(undefined)
+    .describe("讲稿审核状态；形状不合法时视为未审核，不影响整份文档"),
   audioHash: z.string().optional().describe("整页音频的哈希"),
+  audioStale: z
+    .boolean()
+    .optional()
+    .describe(
+      "整页配音待更新（AAF-145，12-20 确认）：时间线改了停顿或尾部停顿后置 true，画板仍播旧音频；重新配音后去掉"
+    ),
   voice: z
     .object({ voice: z.string(), rate: z.number(), model: z.string() })
     .optional()
@@ -110,6 +199,43 @@ export const narrationDataSchema = z.object({
     })
     .optional()
     .describe("数字人口型视频：按生成时的整页音频分段；配音变了即过期")
+})
+
+/** 逐项校验的数组：不是数组时为空，只丢弃不合法的项，不因一项不合法清空整个数组 */
+function tolerantArray<T extends z.ZodType>(item: T) {
+  return z
+    .array(z.unknown())
+    .catch([])
+    .transform((items) =>
+      items.flatMap((value) => {
+        const parsed = item.safeParse(value)
+        return parsed.success ? [parsed.data] : []
+      })
+    )
+}
+
+/**
+ * AI 解读本页（AAF-145 #14506）：页 section 下 semantic = annotation、data.kind = insight 的子单元，由解读任务生成或老师改写；
+ * 不是页上内容，不参与页文字、导出与字幕。各字段形状不合法时取默认值（要点、术语逐项丢弃不合法的项），不影响整份文档；
+ * 未登记到 UNIT_DATA_SCHEMAS，读取时用 unitData(layer, id, pageInsightSchema)。
+ */
+export const pageInsightSchema = z.object({
+  kind: z.literal("insight"),
+  source: z
+    .enum(["ai", "manual"])
+    .catch("ai")
+    .describe("ai 为解读任务生成；manual 为老师改过（任务不再自动覆盖，除非强制）"),
+  summary: z.string().catch("").describe("本页讲了什么，至多 120 字"),
+  points: tolerantArray(z.string()).describe("要点，至多 5 条，每条至多 30 字"),
+  terms: tolerantArray(z.object({ term: z.string(), explain: z.string() })).describe(
+    "术语与解释，至多 5 个，解释至多 40 字"
+  ),
+  inputHash: z
+    .string()
+    .optional()
+    .catch(undefined)
+    .describe("生成时的输入哈希：页文字 + 讲稿 + 课程设定 + 本页大纲 + 技能版本"),
+  generatedAt: z.string().optional().catch(undefined).describe("生成时间，ISO 8601")
 })
 
 /** 语义类型 → data 的 zod；未登记的语义不校验 data */
@@ -153,6 +279,12 @@ export type PdfData = z.output<typeof pdfDataSchema>
 export type TextData = z.output<typeof textDataSchema>
 export type HeadingData = z.output<typeof headingDataSchema>
 export type ImageData = z.output<typeof imageDataSchema>
+export type CourseSettings = z.output<typeof courseSettingsSchema>
+export type CourseOutline = z.output<typeof outlineSchema>
+export type TranscriptRisk = z.output<typeof transcriptRiskSchema>
+export type TranscriptRiskCode = (typeof TRANSCRIPT_RISK_CODES)[number]
+export type TranscriptReview = z.output<typeof transcriptReviewSchema>
+export type PageInsight = z.output<typeof pageInsightSchema>
 
 /** 按语义取单元的 data，形状不合法时为 null */
 export function unitData<T>(

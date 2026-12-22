@@ -3,7 +3,8 @@
  * 一排可用鼠标甩动的卡片。松手时按速度推算落点，弹簧吸附到最近的卡片，两端有橡皮筋回弹；
  * 滚动位置驱动卡片的纵深倾斜与正中卡片的副标题（CSS 滚动驱动动画，不支持的浏览器显示平面卡片）。
  * - 选中：传入 active 时高亮该卡片并转到正中，点卡片回调 onSelect；左右键逐张，Home / End 到两端；
- * - 封面：图片地址，或宿主传入画好的封面节点（cover），如分页播放器的页缩略图。
+ * - 封面：图片地址，或宿主传入画好的封面节点（cover），如分页播放器的页缩略图；
+ * - 头部：默认为标题、计数与前后箭头；宿主可传 header 取代（如多页预览的翻页与显示方式）。
  * 与原版的区别：去掉内置插画、收藏与价格，加选中与自定义封面，文案改中文，配色用主题色。
  *
  * @author AaronZZH & Kiro
@@ -33,6 +34,8 @@ export interface CarouselCard {
   image?: string
   /** 宿主画好的封面，优先于 image */
   cover?: ReactNode
+  /** 所属分组（如文档标题）：相邻同组的卡片连成一组，组首卡片上方显示分组名并与前一组留出间隔 */
+  group?: string
 }
 
 export interface CarouselCardsProps {
@@ -41,6 +44,8 @@ export interface CarouselCardsProps {
   active?: number
   onSelect?: (index: number) => void
   title?: string
+  /** 宿主自定义的头部，传入时取代默认头部（标题、计数与前后箭头） */
+  header?: ReactNode
   /** 卡片宽（像素） */
   cardWidth?: number
   /** 封面宽高比 */
@@ -85,17 +90,33 @@ function RailCard({
   index,
   selected,
   aspect,
+  groupStart,
+  grouped,
   onSelect
 }: {
   item: CarouselCard
   index: number
   selected: boolean
   aspect: number
+  /** 本卡片是否为一组的第一张（显示分组名、与前一组留出间隔） */
+  groupStart: boolean
+  /** 轨道中是否有分组：有时每张卡片上方留出分组名一行，保持封面对齐 */
+  grouped: boolean
   onSelect?: (index: number) => void
 }) {
   return (
-    <li className="sense-rail-card w-(--rail-card) flex-none snap-center">
+    <li
+      className={cn(
+        "sense-rail-card w-(--rail-card) flex-none snap-center",
+        groupStart && index > 0 && "ml-6"
+      )}
+    >
       <div className="sense-rail-tilt group/rail-card relative">
+        {grouped && (
+          <p className="h-4 truncate px-0.5 text-[11px] text-muted-foreground">
+            {groupStart ? item.group : ""}
+          </p>
+        )}
         <div
           className={cn(
             "relative overflow-hidden rounded-xl bg-muted ring-offset-2 ring-offset-background group-has-[[data-rail-link]:focus-visible]/rail-card:ring-2 group-has-[[data-rail-link]:focus-visible]/rail-card:ring-ring",
@@ -452,12 +473,14 @@ export function CarouselCards({
   active,
   onSelect,
   title,
+  header,
   cardWidth = 176,
   aspect = 16 / 9,
   className
 }: CarouselCardsProps) {
   const scrollerRef = useRef<HTMLElement>(null)
   const trackRef = useRef<HTMLUListElement>(null)
+  const grouped = items.some((item) => item.group !== undefined)
   const [centered, setCentered] = useState(active ?? 0)
   const { goTo, currentIndex } = useMomentumRail(scrollerRef, trackRef, setCentered)
 
@@ -496,35 +519,37 @@ export function CarouselCards({
       className={cn("@container/rail w-full py-2", className)}
       style={{ "--rail-card": `${cardWidth}px` } as CSSProperties}
     >
-      <div className="flex items-center justify-between gap-4 px-3">
-        <h2 className="truncate font-medium text-foreground text-sm">{title}</h2>
-        <div className="flex shrink-0 items-center gap-2">
-          <span aria-live="polite" className="mr-1 text-muted-foreground text-xs tabular-nums">
-            {String(centered + 1).padStart(2, "0")}
-            <span aria-hidden="true"> / </span>
-            <span className="sr-only">共</span>
-            {String(items.length).padStart(2, "0")}
-          </span>
-          <button
-            type="button"
-            aria-disabled={centered === 0}
-            aria-label="向前"
-            className={ARROW_CLASS}
-            onClick={() => step(-1)}
-          >
-            <ChevronLeft aria-hidden="true" className="size-4" />
-          </button>
-          <button
-            type="button"
-            aria-disabled={centered === items.length - 1}
-            aria-label="向后"
-            className={ARROW_CLASS}
-            onClick={() => step(1)}
-          >
-            <ChevronRight aria-hidden="true" className="size-4" />
-          </button>
+      {header ?? (
+        <div className="flex items-center justify-between gap-4 px-3">
+          <h2 className="truncate font-medium text-foreground text-sm">{title}</h2>
+          <div className="flex shrink-0 items-center gap-2">
+            <span aria-live="polite" className="mr-1 text-muted-foreground text-xs tabular-nums">
+              {String(centered + 1).padStart(2, "0")}
+              <span aria-hidden="true"> / </span>
+              <span className="sr-only">共</span>
+              {String(items.length).padStart(2, "0")}
+            </span>
+            <button
+              type="button"
+              aria-disabled={centered === 0}
+              aria-label="向前"
+              className={ARROW_CLASS}
+              onClick={() => step(-1)}
+            >
+              <ChevronLeft aria-hidden="true" className="size-4" />
+            </button>
+            <button
+              type="button"
+              aria-disabled={centered === items.length - 1}
+              aria-label="向后"
+              className={ARROW_CLASS}
+              onClick={() => step(1)}
+            >
+              <ChevronRight aria-hidden="true" className="size-4" />
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       <section
         ref={scrollerRef}
@@ -545,6 +570,8 @@ export function CarouselCards({
               index={index}
               selected={index === active}
               aspect={aspect}
+              groupStart={item.group !== undefined && item.group !== items[index - 1]?.group}
+              grouped={grouped}
               onSelect={onSelect}
             />
           ))}

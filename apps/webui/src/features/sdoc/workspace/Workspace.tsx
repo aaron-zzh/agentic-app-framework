@@ -60,7 +60,7 @@ export function Workspace({ source }: WorkspaceProps) {
   const anchorRef = useGuideAnchor<HTMLDivElement>("workspace")
 
   return (
-    <div ref={anchorRef} className="absolute inset-0 p-3 pb-20">
+    <div ref={anchorRef} className="absolute inset-0 p-3">
       {view === "bento" ? <BentoWorkspace /> : <WorkspaceGrid />}
     </div>
   )

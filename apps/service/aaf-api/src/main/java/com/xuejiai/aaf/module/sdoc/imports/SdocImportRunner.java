@@ -20,6 +20,7 @@ import com.xuejiai.aaf.module.sdoc.job.SdocJobContext;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobKind;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobOutcome;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobRunner;
+import com.xuejiai.aaf.module.sdoc.media.CourseSettings;
 import com.xuejiai.aaf.module.system.file.api.FileStoragePort;
 
 import lombok.RequiredArgsConstructor;
@@ -28,8 +29,8 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 导入任务执行器（{@link SdocJobKind#IMPORT}）：读文件 → 读取器 → 处理器 → 保存版本（AAF-143 design.md「保存与并发」）。
  *
- * <p>输入见 {@link SdocImportService}：{@code {mode, typeName, target, title, position, ratio,
- * files[{fileId, name, format}]}}。结果：{@code {mode, handlerKey, docUid, versionNo}}。
+ * <p>输入见 {@link SdocImportService}：{@code {mode, typeName, target, title, position, ratio, course,
+ * files[{fileId, name, format}]}}（course 只用于新建演示）。结果：{@code {mode, handlerKey, docUid, versionNo}}。
  *
  * <p>幂等：结果里已有 versionNo 时说明版本已写过，直接返回；新建的文档 uid 首次生成后先记入结果，重试沿用同一 uid；版本幂等键为任务 uid，保存时已有该键的版本即不再写。
  */
@@ -135,6 +136,9 @@ public class SdocImportRunner implements SdocJobRunner {
                         stringOf(input.get("title")),
                         input.get("position") instanceof Number number ? number.intValue() : null,
                         stringOf(input.get("ratio")),
+                        MODE_CREATE.equals(mode)
+                                ? CourseSettings.of(input.get("course")).toMap()
+                                : null,
                         entries,
                         (done, count, step) ->
                                 context.progress(

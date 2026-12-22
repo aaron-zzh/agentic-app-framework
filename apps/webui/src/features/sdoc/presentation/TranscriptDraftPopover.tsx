@@ -1,5 +1,5 @@
 /**
- * 起草讲稿弹层（AAF-144 #14410）：时间线面板「起草讲稿」入口，本页与批量共用。
+ * 起草讲稿弹层（AAF-144 #14410）：监控区「剪辑」工具栏的「起草讲稿…」入口（AAF-145 由原时间线面板迁来），本页与批量共用。
  * 弹层内勾选页（默认当前页，可全选 / 清空），填写附加要求（最多 500 字），确认后交给调用方提交一个 TRANSCRIPT 任务。
  * 提交范围由 transcriptScope 计算：只选一页且该页是手动讲稿时 force 重写；多页不 force，手动页由后端跳过。
  *
@@ -75,6 +75,8 @@ interface TranscriptDraftPopoverProps {
   /** 当前选中页，打开时默认勾选 */
   current: number
   disabled?: boolean
+  /** 整份还没有讲稿时用主按钮样式 */
+  primary?: boolean
   onConfirm: (request: { scope: TranscriptScope; instruction: string }) => void
 }
 
@@ -82,6 +84,7 @@ export function TranscriptDraftPopover({
   pages,
   current,
   disabled,
+  primary = false,
   onConfirm
 }: TranscriptDraftPopoverProps) {
   const uid = useId()
@@ -112,10 +115,15 @@ export function TranscriptDraftPopover({
     <Popover open={open.value} onOpenChange={onOpenChange}>
       <PopoverTrigger
         render={
-          <Button size="sm" variant="outline" className="h-6 px-2 text-xs" disabled={disabled} />
+          <Button
+            size="sm"
+            variant={primary ? "default" : "outline"}
+            className="h-7 px-2 text-xs"
+            disabled={disabled}
+          />
         }
       >
-        选页起草…
+        起草讲稿…
       </PopoverTrigger>
       <PopoverContent align="end" side="top" className="w-80">
         <div className="flex items-center justify-between">

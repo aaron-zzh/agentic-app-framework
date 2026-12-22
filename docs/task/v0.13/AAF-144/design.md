@@ -45,6 +45,24 @@ author: AaronZZH & Kiro
 - 计费走统一 AI 积分结算：`ai_model` 登记 `qwen:wan2.2-s2v`（480P 按秒 0.5 元，quota_type=2），每段 `settleIdempotently`（幂等键含任务 uid、执行次数、页与段）；原固定公式 `DigitalHumanCreditService` 已删除（12-20）；供应商先只接阿里云，模型（图 + 音频驱动视频）与价格接入前调研核实。现有 adapter 的阿里云调用仍为占位，本故事补齐。
 - 播放器的数字人节点按画板时钟播放视频；录制（AAF-139）叠加同一视频。
 
+## 导出讲解视频 EXPORT
+
+12-20 经人类确认（选方案 B，新增 `sdoc_render_cache`）。目标是让导出端直接服务后续的剪辑插件（AAF-145）：演示、课程、AIGC 视频初剪共用一套渲染与缓存，只是「把文档展开成合成描述」这一步按类型不同。
+
+```text
+文档 ──展开（按类型）──▶ Composition ──CompositionRenderer──▶ 成片 MP4
+        演示：ExportRunner           逐段：算缓存键 → 命中下载 / 未命中 ffmpeg 合成并入缓存
+        课程、视频初剪：以后各加一个   整片：画面 concat 流复制 + 音轨按段帧数整片编码一次 AAC
+```
+
+- **合成描述 `Composition`**：输出尺寸 + 有序片段列表；每段是一份画面描述（背景、数字人方框与各段、字幕文件、帧数）与本段配音（没有时静音）。画面与音频分开：画面逐段缓存，音频整片一次编码，避免逐段 AAC 累积偏移。
+- **缓存键**：编码参数版本 + 输出尺寸 + 帧数 + 数字人方框 + 每个输入文件的 SHA-256（背景 PNG、ASS、数字人段视频）+ 各段起止与 `offsetMs`。只看内容，不看文档与页号；同一页出现在课程里也能命中。配音不进键。
+- **索引表 `sdoc_render_cache`**：`(owner_id, hash)` 唯一 → `file_id`；按所有者隔离，片段文件经 `FileStoragePort.retain` 登记引用（`refType = sdoc_render_cache`）。命中但文件已读不到时删掉这条记录、按未命中重做。
+- **命中时**：不跑 ffmpeg，下载缓存片段；数字人段与背景仍要读取以算哈希（片段小，换取键只依赖内容）。
+- **报告**：结果记 `cache: {hit, miss}`，便于确认改一页只重合成一页。
+- 编码参数（帧率、编码器、CRF、像素格式）或滤镜图变化时，升 `CompositionRenderer.ENCODING_VERSION`，旧缓存自然失效。
+- 回收：本期不做定时清理；以后按 `create_time` 与引用统一回收。
+
 ## 调整
 
 | 调整 | 是否重新合成 |
@@ -55,7 +73,7 @@ author: AaronZZH & Kiro
 
 ## 数据
 
-不新增表：句子音频与数字人视频是平台文件，复用所需的哈希记在配音单元的 `data` 里（同一文档内复用，跨文档不复用）。配音单元（`semantic: "narration"`）的 `data`：
+生成步骤不新增表：句子音频与数字人视频是平台文件，复用所需的哈希记在配音单元的 `data` 里（同一文档内复用，跨文档不复用）；导出的片段缓存例外，见上节 `sdoc_render_cache`。配音单元（`semantic: "narration"`）的 `data`：
 
 ```jsonc
 {
@@ -77,7 +95,7 @@ author: AaronZZH & Kiro
     "digitalHumanId": 7,
     "audioHash": "…",                                                                        // 生成时依据的整页音频
     "stale": false,                                                                          // 配音变了即为 true
-    "segments": [{ "fileId": 789, "startMs": 0, "endMs": 18200 }]                             // 超 20 秒按句边界切段，不拼接
+    "segments": [{ "video": { "source": "sys.file", "id": "789", "hint": { "mediaType": "video" } }, "startMs": 0, "endMs": 18200, "offsetMs": 180 }]  // 超 20 秒按句边界切段，不拼接；offsetMs 见 AvatarSync
   }
 }
 ```

@@ -27,10 +27,12 @@ import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
 /** 任务种类的中文 */
 export const JOB_KIND_LABELS: Record<SdocJobKind, string> = {
   IMPORT: "导入",
+  OUTLINE: "大纲",
   TRANSCRIPT: "讲稿",
   NARRATION: "配音",
   AVATAR: "数字人",
-  EXPORT: "导出"
+  EXPORT: "导出",
+  INSIGHT: "解读"
 }
 
 const STATUS_LABELS: Record<SdocJobStatus, string> = {
@@ -70,12 +72,41 @@ function modeLabel(job: SdocJob): string | null {
   return job.input.mode === "append" ? "追加" : null
 }
 
-/** 报告中的提醒（跳过、截断、近似的内容） */
+function isJobKind(value: unknown): value is SdocJobKind {
+  return typeof value === "string" && value in JOB_KIND_LABELS
+}
+
+/** 串联停止（#14419）：本任务成功但下一步提交被拒时，报告 chainStopped = {kind, reason}，记为「已停止串联：配音 — 原因」 */
+function chainStoppedOf(job: SdocJob): string | null {
+  const stopped = job.report?.chainStopped
+  if (!isRecord(stopped)) return null
+  const kind = stopped.kind
+  const label = isJobKind(kind) ? JOB_KIND_LABELS[kind] : typeof kind === "string" ? kind : "下一步"
+  const reason = typeof stopped.reason === "string" && stopped.reason ? stopped.reason : "提交失败"
+  return `已停止串联：${label} — ${reason}`
+}
+
+/**
+ * 报告中的提醒（跳过、截断、近似的内容）；配音、数字人因审核门控跳过的页（#14417）记为「未审核：第 2 页、第 5 页」；
+ * 串联停止（#14419）追加在最后
+ */
 function warningsOf(job: SdocJob): string[] {
   const warnings = job.report?.warnings
-  return Array.isArray(warnings)
+  const list = Array.isArray(warnings)
     ? warnings.filter((item): item is string => typeof item === "string")
     : []
+  const unreviewed = job.report?.unreviewed
+  const labels = Array.isArray(unreviewed)
+    ? unreviewed
+        .map((item) => (isRecord(item) && typeof item.label === "string" ? item.label : null))
+        .filter((label): label is string => label !== null)
+    : []
+  const stopped = chainStoppedOf(job)
+  return [
+    ...list,
+    ...(labels.length > 0 ? [`未审核：${labels.join("、")}`] : []),
+    ...(stopped ? [stopped] : [])
+  ]
 }
 
 /** 导出任务：新标签页打开结果视频（平台文件优先，需鉴权取 blob；没有文件时用直接地址） */

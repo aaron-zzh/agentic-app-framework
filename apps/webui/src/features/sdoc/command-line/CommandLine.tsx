@@ -1,15 +1,15 @@
 /**
- * 命令行：一级组件，以嵌入方式浮在主区域左下角，无边框，只有一层淡底色，独立于工具箱。
- * 末尾的展开图标切换为多行输入：展开后横向铺满主区域（右侧让出助理按钮），Shift+Enter 换行。
- * 遵循 Magic 文本输入约定（/ ? @ # :），回车经命令总线投递到焦点画板，解析与执行待画板引擎接入。
+ * 命令行：顶栏左侧的命令按钮（CommandButton，快捷键默认 Ctrl/⌘+K）打开居中的命令窗，输入框在窗口顶部。
+ * 末尾的展开图标切换为多行输入，Shift+Enter 换行。
+ * 遵循 Magic 文本输入约定（/ ? @ # :），回车经命令总线投递到焦点画板并关闭命令窗，解析与执行待画板引擎接入。
  * 输入提示：
- * - 行首输入 / 时在上方弹出命令面板（CommandPalette），按 / 后的文字模糊匹配命令名称，
+ * - 行首输入 / 时在输入框下方列出命令面板（CommandPalette），按 / 后的文字模糊匹配命令名称，
  *   也匹配命令键、命令名与分组（不加粗），命中的字符加粗；命令取自工具箱条目（见 use-command-catalog）；
  *   只输入 / 时先列最近使用的 3 条，再按分组列全部命令，最后是输入语法，选中语法即换成该前缀；
- *   方向键选择，Enter 或 Tab 执行，执行后行尾闪过对勾再收起，Esc 清空；
- * - 行首是 ? @ # : 时在上方提示它的含义。
+ *   方向键选择，Enter 或 Tab 执行，执行后行尾闪过对勾再关闭命令窗；面板打开时 Esc 清空，否则关闭命令窗；
+ * - 行首是 ? @ # : 时在输入框下方提示它的含义。
  * 粘贴截图等图片时，缩略图列在输入框上方（可移除、点开放大），只在本地预览不上传；回车时随 magic.input 指令交给焦点画板。
- * 输入框是组合框：焦点始终在输入框，面板的选中行经 aria-activedescendant 告知读屏。提示文字由应用结构文档注入。
+ * 输入框是组合框：焦点始终在输入框，面板的选中行经 aria-activedescendant 告知读屏。提示文字、按钮文字与快捷键由应用结构文档注入。
  *
  * @author AaronZZH & Kiro
  */
@@ -19,6 +19,8 @@
 import { Maximize2, Minimize2, Terminal } from "lucide-react"
 import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { CommandButton } from "@/components/ui/command-button"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -34,7 +36,12 @@ import { type CommandEntry, useCommandCatalog } from "./use-command-catalog"
 import { usePastedImages } from "./use-pasted-images"
 
 export interface CommandLineProps {
+  /** 输入框的提示文字 */
   placeholder: string
+  /** 顶栏按钮上的文字 */
+  label?: string
+  /** 打开命令窗的快捷键（见 CommandButton） */
+  shortcut?: string
 }
 
 /** 嵌入输入框：去掉边框、底色与聚焦描边 */
@@ -150,9 +157,10 @@ function toPaletteSections(sections: OptionSection[]): PaletteSection[] {
   }))
 }
 
-export function CommandLine({ placeholder }: CommandLineProps) {
+export function CommandLine({ placeholder, label = "命令", shortcut = "mod+k" }: CommandLineProps) {
   const inputId = useId()
   const listId = useId()
+  const [dialogOpen, setDialogOpen] = useState(false)
   const [text, setText] = useState("")
   const [expanded, setExpanded] = useState(false)
   const [active, setActive] = useState<string>()
@@ -162,7 +170,7 @@ export function CommandLine({ placeholder }: CommandLineProps) {
   const { commands } = useSdocRuntime()
   const catalog = useCommandCatalog()
   const pasted = usePastedImages()
-  const anchorRef = useGuideAnchor<HTMLDivElement>("command-line")
+  const anchorRef = useGuideAnchor<HTMLSpanElement>("command-line")
 
   const sections = useMemo(() => sectionsFor(text, catalog, recent), [text, catalog, recent])
   const options = useMemo(() => (sections ?? []).flatMap((section) => section.options), [sections])
@@ -189,6 +197,7 @@ export function CommandLine({ placeholder }: CommandLineProps) {
     })
     setText("")
     pasted.clear()
+    setDialogOpen(false)
   }
 
   const choose = (option: Option) => {
@@ -207,6 +216,7 @@ export function CommandLine({ placeholder }: CommandLineProps) {
     doneTimer.current = window.setTimeout(() => {
       setDone(undefined)
       changeText("")
+      setDialogOpen(false)
     }, DONE_HOLD)
   }
 
@@ -231,7 +241,9 @@ export function CommandLine({ placeholder }: CommandLineProps) {
           if (activeOption) choose(activeOption)
           return
         case "Escape":
+          // 只清空输入，不关闭命令窗
           e.preventDefault()
+          e.stopPropagation()
           changeText("")
           return
       }
@@ -264,76 +276,74 @@ export function CommandLine({ placeholder }: CommandLineProps) {
   } as const
 
   return (
-    <div
-      ref={anchorRef}
-      className={cn(
-        "pointer-events-none absolute bottom-4 left-4 flex",
-        // 展开时右侧让出助理按钮（48px + 间距）
-        expanded && "right-20"
-      )}
-    >
-      <div
-        className={cn(
-          "pointer-events-auto relative rounded-xl bg-muted/50 px-2 py-1 text-foreground backdrop-blur-sm",
-          expanded && "w-full"
-        )}
-      >
-        {open && (
-          <CommandPalette
-            id={listId}
-            sections={paletteSections}
-            activeKey={activeOption?.key}
-            doneKey={done}
-            query={text.slice(1)}
-            onHover={setActive}
-            onChoose={(key) => {
-              const option = options.find((item) => item.key === key)
-              if (option) choose(option)
-            }}
-          />
-        )}
-        {hint && (
-          <p className="absolute bottom-full left-0 mb-2 rounded-lg border bg-popover px-2.5 py-1.5 text-muted-foreground text-xs shadow-sm">
-            {hint}
-          </p>
-        )}
-
-        <PastedImages images={pasted.images} onRemove={pasted.remove} />
-        <div className={cn("flex gap-1", expanded ? "w-full items-start" : "items-center")}>
-          <label htmlFor={inputId} className="sr-only">
-            命令行
-          </label>
-          <Terminal className={cn("size-4 shrink-0 text-muted-foreground", expanded && "mt-2.5")} />
-          {expanded ? (
-            <Textarea
-              {...combobox}
-              rows={4}
-              autoFocus
-              className={cn("min-h-24 flex-1 resize-none", EMBEDDED)}
+    <>
+      <span ref={anchorRef} className="inline-flex">
+        <CommandButton
+          shortcut={shortcut}
+          aria-label={`${label}（${placeholder}）`}
+          onClick={() => setDialogOpen(true)}
+        >
+          <Terminal className="size-3.5" />
+          {label}
+        </CommandButton>
+      </span>
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent showCloseButton={false} className="gap-0 p-0 sm:max-w-xl">
+          <DialogTitle className="sr-only">{label}</DialogTitle>
+          <PastedImages images={pasted.images} onRemove={pasted.remove} />
+          <div className={cn("flex gap-1 px-3 py-2", expanded ? "items-start" : "items-center")}>
+            <label htmlFor={inputId} className="sr-only">
+              命令行
+            </label>
+            <Terminal
+              className={cn("size-4 shrink-0 text-muted-foreground", expanded && "mt-2.5")}
             />
-          ) : (
-            <Input {...combobox} className={cn("h-8 w-96", EMBEDDED)} />
+            {expanded ? (
+              <Textarea
+                {...combobox}
+                rows={4}
+                autoFocus
+                className={cn("min-h-24 flex-1 resize-none", EMBEDDED)}
+              />
+            ) : (
+              <Input {...combobox} autoFocus className={cn("h-9 flex-1", EMBEDDED)} />
+            )}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={toggleLabel}
+                    aria-expanded={expanded}
+                    aria-controls={inputId}
+                    onClick={() => setExpanded((current) => !current)}
+                    className="shrink-0 text-muted-foreground"
+                  />
+                }
+              >
+                {expanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+              </TooltipTrigger>
+              <TooltipContent>{toggleLabel}</TooltipContent>
+            </Tooltip>
+          </div>
+          {open && (
+            <CommandPalette
+              id={listId}
+              sections={paletteSections}
+              activeKey={activeOption?.key}
+              doneKey={done}
+              query={text.slice(1)}
+              onHover={setActive}
+              onChoose={(key) => {
+                const option = options.find((item) => item.key === key)
+                if (option) choose(option)
+              }}
+            />
           )}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={toggleLabel}
-                  aria-expanded={expanded}
-                  aria-controls={inputId}
-                  onClick={() => setExpanded((current) => !current)}
-                  className="shrink-0 text-muted-foreground"
-                />
-              }
-            >
-              {expanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
-            </TooltipTrigger>
-            <TooltipContent>{toggleLabel}</TooltipContent>
-          </Tooltip>
-        </div>
-      </div>
-    </div>
+          {hint && <p className="border-t px-4 py-2 text-muted-foreground text-xs">{hint}</p>}
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }

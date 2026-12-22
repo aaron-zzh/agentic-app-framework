@@ -43,6 +43,34 @@ class ExportRunnerTest {
     }
 
     @Test
+    @DisplayName("Given 有配音页 When 计算页时长 Then 取音频时长与末句终点加页尾停顿的较大者，至少 1 秒")
+    void should_add_tail_pause_to_page_duration() {
+        assertThat(ExportRunner.pageDurationMs(3_000, 3_000, 500)).isEqualTo(3_500);
+        assertThat(ExportRunner.pageDurationMs(4_000, 3_000, 500)).isEqualTo(4_000);
+        assertThat(ExportRunner.pageDurationMs(0, 0, 0)).isEqualTo(1_000);
+    }
+
+    @Test
+    @DisplayName("Given 句子停顿 When 取页尾停顿 Then 取末句 pauseMs，未设时 500 毫秒，没有句子时为 0")
+    void should_read_tail_pause_from_last_cue() {
+        // 准备参数：首句停顿不影响页尾
+        var withPause =
+                Map.<String, Object>of(
+                        "cues",
+                        List.of(
+                                Map.of("text", "一", "pauseMs", 900),
+                                Map.of("text", "二", "pauseMs", 1_200)));
+        var withoutPause =
+                Map.<String, Object>of(
+                        "cues", List.of(Map.of("text", "一", "pauseMs", 900), Map.of("text", "二")));
+
+        // 调用 + 断言
+        assertThat(ExportRunner.tailPauseMs(withPause)).isEqualTo(1_200);
+        assertThat(ExportRunner.tailPauseMs(withoutPause)).isEqualTo(500);
+        assertThat(ExportRunner.tailPauseMs(Map.of())).isZero();
+    }
+
+    @Test
     @DisplayName("Given 数字人数据 When 判断能否叠加 Then 未生成、过期、配音不一致都给出原因")
     void should_tell_avatar_missing_reason() {
         var segments =
@@ -101,6 +129,29 @@ class ExportRunnerTest {
         assertThat(ExportRunner.avatarFrameOf(tracks))
                 .isEqualTo(new ExportGeometry.Frame(1, 2, 3, 4));
         assertThat(ExportRunner.avatarFrameOf(null)).isNull();
+    }
+
+    @Test
+    @DisplayName("Given 三页时长 When 按整帧排时间轴 Then 每页起点为此前帧数之和换算的毫秒")
+    void should_record_frame_exact_page_starts() {
+        // 准备参数：30 fps；1010 毫秒向上取整为 31 帧
+        var timeline = new ExportRunner.Timeline();
+
+        // 调用
+        timeline.begin(0);
+        timeline.advance(1_000);
+        timeline.begin(1);
+        timeline.advance(1_010);
+        timeline.begin(2);
+        timeline.advance(500);
+
+        // 断言：30 帧 → 1000，61 帧 → 2033，76 帧 → 2533
+        assertThat(timeline.pages())
+                .containsExactly(
+                        Map.of("index", 0, "startMs", 0L),
+                        Map.of("index", 1, "startMs", 1_000L),
+                        Map.of("index", 2, "startMs", 2_033L));
+        assertThat(timeline.offsetMs()).isEqualTo(2_533);
     }
 
     private static byte[] wavHeader(int byteRate, int dataSize) {

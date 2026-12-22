@@ -34,8 +34,9 @@ import lombok.extern.slf4j.Slf4j;
  * {@code avatar = {digitalHumanId, audioHash, stale: false, segments[{video: {source, id}, startMs,
  * endMs, offsetMs}]}}（video 为素材引用，生成的段为平台文件；offsetMs 为视频相对配音的偏移，见 AvatarSync），不拼接视频。
  *
- * <p>跳过：没有配音（{@code timing != audio} 或无整页音频）的页记入报告；数字人与 audioHash 未变且未过期的页（除非 force）。形象图由数字人模块按 id
- * 读取。
+ * <p>跳过：没有配音（{@code timing != audio} 或无整页音频）的页与配音待更新（{@code audioStale = true}，AAF-145）的页记入报告；数字人与
+ * audioHash 未变且未过期的页（除非 force）；批量生成（任务输入 {@code reviewedOnly}）时审核未通过的页记入报告 {@code
+ * unreviewed}（#14417，force 不绕过）。数字人取任务输入，未给时取演示课程设定中的讲解数字人（#14414）；形象图由数字人模块按 id 读取。
  *
  * <p>开始前按估算时长预检积分；每段完成后把已生成的段记入任务结果，失败重试时同一页同一音频的已完成段不再生成、不再扣费。
  */
@@ -83,15 +84,22 @@ public class AvatarRunner implements SdocJobRunner {
         var input = context.input();
         var force = Boolean.TRUE.equals(input.get("force"));
         var docRef = String.valueOf(input.get("target"));
-        var digitalHumanId =
+        var warnings = new ArrayList<String>();
+        var snapshot = writer.snapshot(context);
+        // 数字人：任务输入优先，其次演示课程设定中的讲解数字人（#14414）
+        var inputDigitalHumanId =
                 SdocMediaService.digitalHumanIdOf(stringOf(input.get("digitalHumanId")));
+        var digitalHumanId =
+                inputDigitalHumanId != null
+                        ? inputDigitalHumanId
+                        : SdocMediaService.digitalHumanIdOf(
+                                CourseSettings.read(snapshot).digitalHumanId());
         if (digitalHumanId == null) {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "生成数字人视频须选择数字人");
         }
-        var warnings = new ArrayList<String>();
-        var snapshot = writer.snapshot(context);
-        var selected =
-                SdocMediaWriter.selectedPages(PresentationPages.read(snapshot), input, warnings);
+        // 审核门控（#14417）：批量生成（reviewedOnly）只为审核通过的页生成，force 不绕过；改稿后哈希不同即视为未通过
+        var gated = SdocMediaWriter.reviewedPages(snapshot, input, warnings);
+        var selected = gated.kept();
 
         // 计划
         var plans = new ArrayList<Plan>();
@@ -103,6 +111,11 @@ public class AvatarRunner implements SdocJobRunner {
                     || audio.get("id") == null
                     || audioHash.isBlank()) {
                 warnings.add(SdocMediaWriter.label(page) + "还没有配音，已跳过");
+                continue;
+            }
+            // 时间线改了停顿（AAF-145）：须先重新配音，force 不绕过
+            if (PresentationPages.audioStale(data)) {
+                warnings.add(SdocMediaWriter.label(page) + "配音待更新，已跳过");
                 continue;
             }
             var avatar = TranscriptRunner.mapOf(data.get("avatar"));
@@ -138,7 +151,9 @@ public class AvatarRunner implements SdocJobRunner {
         }
         if (plans.isEmpty()) {
             return new SdocJobOutcome(
-                    job.targetDocId(), new LinkedHashMap<>(previous), Map.of("warnings", warnings));
+                    job.targetDocId(),
+                    new LinkedHashMap<>(previous),
+                    SdocMediaWriter.report(warnings, gated));
         }
 
         // 形象图与积分预检
@@ -232,7 +247,7 @@ public class AvatarRunner implements SdocJobRunner {
             result.put("versionNo", written.versionNo());
         }
         log.info("数字人视频完成 job={} 页数={} 版本={}", job.uid(), results.size(), written.versionNo());
-        return new SdocJobOutcome(written.docId(), result, Map.of("warnings", warnings));
+        return new SdocJobOutcome(written.docId(), result, SdocMediaWriter.report(warnings, gated));
     }
 
     /** 生成一段：拼 WAV、上传、取公网地址、生成、转存、扣费。 */
@@ -309,12 +324,7 @@ public class AvatarRunner implements SdocJobRunner {
             var clipPcm = ffmpeg.decodePcm(in.readAllBytes(), context::checkCancelled);
             var measured = AvatarSync.offsetMs(WavAudio.pcmOf(wav), clipPcm);
             var offset = AvatarSync.delayMs(measured);
-            log.info(
-                    "数字人视频段偏移 {} 第 {} 段 实测 {}ms 推迟 {}ms",
-                    label,
-                    index + 1,
-                    measured,
-                    offset);
+            log.info("数字人视频段偏移 {} 第 {} 段 实测 {}ms 推迟 {}ms", label, index + 1, measured, offset);
             return offset;
         } catch (java.io.IOException | BusinessException unavailable) {
             log.warn(

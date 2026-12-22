@@ -1,5 +1,5 @@
 /**
- * 命令行上方的命令面板：分组列出可选项，命中的字符加粗，选中行高亮，末尾显示快捷输入或执行结果；
+ * 命令窗输入框下方的命令面板：分组列出可选项，命中的字符加粗，选中行高亮，末尾显示快捷输入或执行结果；
  * 内容变化时高度弹性过渡，选中行始终滚动在可见范围内；底部是按键提示。
  * 外观与交互参考 Kokonut UI Action Search Bar（MIT），按本项目主题色自行实现。
  * 只管呈现：焦点留在命令行输入框（组合框 + aria-activedescendant），方向键与回车由命令行处理。
@@ -139,7 +139,7 @@ export function CommandPalette({
     <div
       role="presentation"
       onPointerDown={(e) => e.preventDefault()}
-      className="absolute bottom-full left-0 mb-2 w-80 overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-[0_16px_40px_-16px_rgb(0_0_0/0.25)]"
+      className="w-full overflow-hidden border-t text-popover-foreground"
     >
       <div ref={bodyRef} className="overflow-hidden">
         <div ref={contentRef}>

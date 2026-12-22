@@ -9,7 +9,7 @@ summary: 数字座舱应用：外壳各插槽挂载的模块与可调整区域�
 tags: []
 views: [text, source]
 contains: [0193f000-0000-7000-8000-00000000c002, 0193f000-0000-7000-8000-00000000c003, 0193f000-0000-7000-8000-00000000c004]
-revision: 2
+revision: 3
 ---
 
 # 数字座舱
@@ -32,6 +32,15 @@ revision: 2
             "forward"
           ],
           "homeDocUid": "0193f000-0000-7000-8000-000000000001",
+          "startModules": [
+            {
+              "id": "command-line",
+              "module": "sdoc.command-line",
+              "props": {
+                "placeholder": "输入 / 查看命令"
+              }
+            }
+          ],
           "modules": [
             {
               "id": "toolbox",
@@ -223,9 +232,9 @@ revision: 2
                             },
                             {
                               "anchor": "command-line",
-                              "text": "输入 / 试试",
+                              "text": "按 Ctrl+K 输入命令",
                               "icon": "terminal",
-                              "placement": "top",
+                              "placement": "bottom",
                               "ttl": 8000
                             },
                             {
@@ -325,13 +334,6 @@ revision: 2
         "module": "sdoc.workspace",
         "props": {
           "source": "0193f000-0000-7000-8000-00000000c003"
-        }
-      },
-      {
-        "id": "command-line",
-        "module": "sdoc.command-line",
-        "props": {
-          "placeholder": "输入 / 查看命令"
         }
       }
     ],

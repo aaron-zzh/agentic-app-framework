@@ -206,3 +206,13 @@ author: AaronZZH & Kiro
 - ✅ 单页提交数字人即强制重做（时间轴单页、编辑态重新生成），全部页仍跳过已生成；导出对话框按 versionNo 提示视频非最新（2026-12-20）
 - ✅ 导出音画累积偏移修复：页片段只出画面（整帧截断），成片音轨按页帧数裁剪补齐后整片编码 AAC；原逐页 AAC 流复制拼接每页累积约 30ms，第 7 页音频落后 189ms（2026-12-20）
 - ✅ 口型推迟量 = 实测偏移 − 10ms（AvatarSync.delayMs，补偿 16fps 画面保持与听感），样片对比定 180；示例 7 段改 180，revision 3（2026-12-20）
+- ✅ #14413 导出片段缓存：拆出 Composition 与 CompositionRenderer，缓存键只看内容（编码版本、尺寸、帧数、输入文件 SHA-256），v700 增 sdoc_render_cache，片段 retain 登记引用，报告记命中数（2026-12-20）
+- ✅ #14414 课程设定：CourseSettings 读写内容根 data.course；导入改传 course（替代 voice/rate/digitalHumanId），新建演示写入根单元；讲稿拼「课程设定」段落并入输入哈希，配音、数字人、讲稿助理按 任务输入 > 课程设定 取值；导入窗口加课程设定栏（2026-12-20）
+
+- ✅ #14415 大纲 OUTLINE：新增任务种类 OUTLINE（v700 约束、GraphQL、前端标签）与技能 builtin-sdoc-outline；OutlineRunner 每 20 页一批带前批章节续写，校正缺页/未知页序/时长 5～600 后写内容根 data.outline（draft），输入哈希未变跳过；SdocMediaWriter 增 saveRoot；讲稿每页带章节、目标、要点与 targetSeconds 并入输入哈希（2026-12-20）
+- ✅ #14416 讲稿自检与审核状态：技能 v3 输出 risks（四类，去重、截断 40 字）存 transcriptMeta.risks，AI 重写的页 review 回到 pending；OVERTIME 读时推算不存储（字数 × 250ms ÷ 语速 > 目标 × 1.3，目标 大纲 > 课程设定 > 40）；讲稿哈希 = trim 后 UTF-8 的完整 SHA-256，后端 NarrationText/ReviewState 与前端 presentation/review.ts 同规则同测试向量（2026-12-20）
+- ✅ #14417 审核门控：ReviewState.gate 设了 course 只留 review 通过的页，force 不绕过；配音、数字人经 SdocMediaWriter.reviewedPages 取页，报告加 unreviewed[{page,label}]，全未通过时说明「所选页都未通过审核」；提交时指定页全未通过即拒绝；时间线单页、编辑态重新生成前用 blockedByReview 提示「先在审核台通过本页」；任务列表显示「未审核：第 N 页」（2026-12-20）
+- ✅ #14418 审核台：编辑会话 editing/editing-session-store（页签、选中页、筛选，Zustand 只存界面状态）；监控区分「审核」「任务」页签，审核页签为工具栏 + 页卡条（roving tabindex、←/→/Home/End/Enter/A/Esc）；属性区选中页显示本页审核（讲稿、风险、通过/撤销、按要求重写、播放本页），否则课程设定与大纲编辑器；纯逻辑 review/review-rows（+测试）；讲稿保存抽为 presentation/use-save-transcript、课程设定字段抽为 CourseSettingsFields 与时间线面板、导入窗口共用；演示视图订阅选中页定位并执行 presentation.play-page（2026-12-20）
+- ✅ #14419 一键生成课程：导入两种模式（逐步审核 [OUTLINE] / 一键生成 [OUTLINE, TRANSCRIPT] + autoApprove）；大纲自动确认、无风险不超时页 review.by=auto；estimateSdocCourse 预估（TTS 逐句同预检公式、数字人按段 ceil 秒）入工具栏与确认框；生成课程串联 [AVATAR, EXPORT]，串联被拒记 report.chainStopped；重试保留 next 照常续串（2026-12-20）
+
+- ✅ #14417 修订 门控只用于生成课程：任务输入 reviewedOnly（GraphQL、SdocMediaInput、串联传给 AVATAR）开启 ReviewState.gate，与 course 无关，导出不门控；单页与时间线「全部页」手动操作不拦，删前端 blockedByReview/reviewGated；审核台对所有演示开放；追加 course.avatarEnabled（默认关）决定串联数字人、导出叠加、预估计数字人与界面显示，示例 sample-agent-education 开启（revision 4）（2026-12-20）

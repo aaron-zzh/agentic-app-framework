@@ -5,6 +5,7 @@
  * 分区：导航区（顶栏、导航、导航二级面板）、主区域、右栏（aside）、底栏（panel）、浮层。
  * 导航二级面板是从导航右侧弹出的滚动列表，不占布局；右栏、底栏可拖动分隔条调整大小，双击分隔条恢复默认，拖到最小以下收起；
  * 大小与范围取自结构文档的 regions，未写的用外壳默认值；拖动后的布局本地保存。
+ * 剪辑编辑（AAF-145 12-20 修订）：外壳 store 的 clipEditing 请求经面板句柄应用——进入时记下右栏、底栏状态并展开、右栏宽设为 300px、按请求设底栏高度，退出时恢复。
  * 没有挂模块的区域不渲染；右栏与底栏默认收起，底栏收起后在主区域底部留展开把手，切换画板时在把手上方临时显示当前文档名称。导航与顶栏的布局、收起方式同 Studio。右栏宽度与底栏高度写入 CSS 变量，供浮层（助理按钮）避让。
  * 底栏上方居中常驻全局任务岛（JobIsland），显示智能文档异步任务。
  * 右栏与底栏以容器组件 SenseContainer 承载，右击按 region:aside、region:panel 上下文弹出环形工具菜单。
@@ -18,7 +19,12 @@
 
 import { Activity } from "lucide-react"
 import { type RefObject, useCallback, useEffect, useRef } from "react"
-import { type PanelSize, useDefaultLayout, usePanelRef } from "react-resizable-panels"
+import {
+  type PanelImperativeHandle,
+  type PanelSize,
+  useDefaultLayout,
+  usePanelRef
+} from "react-resizable-panels"
 import { CollapseHandle } from "@/components/common/CollapseHandle"
 import { SplashScreen } from "@/components/common/SplashScreen"
 import { Button } from "@/components/ui/button"
@@ -40,7 +46,7 @@ import { setBackendScope } from "@/lib/api/rest/backend-client"
 import { useAuth } from "@/lib/auth/use-auth"
 import { useHydrated } from "@/lib/hooks/use-hydrated"
 import { useOrgStore } from "@/lib/store/org-store"
-import { useCockpitStore } from "../../features/sdoc/shell/store"
+import { type ClipEditingRequest, useCockpitStore } from "../../features/sdoc/shell/store"
 import { CockpitEntryGate } from "./CockpitEntryGate"
 import { CockpitShellCommands } from "./CockpitShellCommands"
 import { cockpitModules } from "./cockpit-modules"
@@ -54,6 +60,8 @@ const REGION_DEFAULTS: Record<ResizableRegionKey, RegionSize> = {
 
 /** 主区域至少保留的宽高 */
 const MAIN_MIN_SIZE = "40%"
+/** MAIN_MIN_SIZE 的比例值，用于计算剪辑时底栏的可用高度 */
+const MAIN_MIN_RATIO = 0.4
 
 /**
  * 可收起区域：开合状态与面板同步。
@@ -86,6 +94,85 @@ function useRegion(
   return { panelRef, onResize }
 }
 
+/** 一个区域进入剪辑前的状态：是否展开与像素大小 */
+interface RegionSnapshot {
+  open: boolean
+  sizePx: number
+}
+
+/** 剪辑时底栏的高度范围（像素）；上限之外还受底栏 maxSize 与主区域最小高度约束（由面板库校验） */
+const CLIP_PANEL_MIN_PX = 160
+const CLIP_PANEL_MAX_PX = 480
+/** 剪辑时右栏的宽度（像素，12-20 修订三）；仍受右栏 minSize / maxSize 约束（由面板库校验） */
+const CLIP_ASIDE_PX = 300
+
+function snapshotOf(panel: PanelImperativeHandle | null): RegionSnapshot | null {
+  if (!panel) return null
+  return { open: !panel.isCollapsed(), sizePx: panel.getSize().inPixels }
+}
+
+function restoreRegion(panel: PanelImperativeHandle | null, saved: RegionSnapshot | null) {
+  if (!panel || !saved) return
+  if (saved.open) panel.resize(saved.sizePx)
+  else if (!panel.isCollapsed()) panel.collapse()
+}
+
+/**
+ * 剪辑编辑的外壳重置与恢复（AAF-145 12-20 修订）：
+ * 请求由空变为非空时记下右栏与底栏当前的开合与大小，展开右栏并设为 CLIP_ASIDE_PX 宽、展开底栏并设为请求高度（按范围与可用高度收紧）；
+ * 请求期间高度变化（如开关数字人轨道）再设一次；请求变回空时恢复进入前的状态。
+ * 开合状态经各面板的 onResize 回写外壳 store，不另行写入。
+ */
+function useClipEditingShell(
+  request: ClipEditingRequest | null,
+  asideRef: RefObject<PanelImperativeHandle | null>,
+  panelRef: RefObject<PanelImperativeHandle | null>,
+  mainRef: RefObject<HTMLElement | null>
+) {
+  const saved = useRef<{ aside: RegionSnapshot | null; panel: RegionSnapshot | null } | null>(null)
+  // 右栏宽度待重置：进入时置位，下一帧应用后清除；效果重跑（含开发模式的双调用）取消上一帧时不丢失
+  const asidePending = useRef(false)
+  useEffect(() => {
+    const aside = asideRef.current
+    const panel = panelRef.current
+    if (!request) {
+      const previous = saved.current
+      saved.current = null
+      asidePending.current = false
+      if (!previous) return
+      restoreRegion(aside, previous.aside)
+      restoreRegion(panel, previous.panel)
+      return
+    }
+    const entering = !saved.current
+    if (entering) {
+      saved.current = { aside: snapshotOf(aside), panel: snapshotOf(panel) }
+      asidePending.current = true
+    }
+    const asideCollapsed = aside?.isCollapsed() ?? false
+    const panelCollapsed = panel?.isCollapsed() ?? false
+    if (asideCollapsed) aside?.expand()
+    if (panelCollapsed) panel?.expand()
+    if (!panel) return
+    // 可用高度：主区域与底栏所在列的高度减去主区域至少保留的部分
+    const columnPx = (mainRef.current?.clientHeight ?? 0) + panel.getSize().inPixels
+    const availablePx = columnPx > 0 ? columnPx * (1 - MAIN_MIN_RATIO) : CLIP_PANEL_MAX_PX
+    const target = Math.round(
+      Math.min(Math.max(request.panelHeight, CLIP_PANEL_MIN_PX), CLIP_PANEL_MAX_PX, availablePx)
+    )
+    // 刚展开的面板在下一帧才完成布局，展开后立即 resize 会被展开时恢复的旧尺寸覆盖，故统一放到下一帧
+    const frame = window.requestAnimationFrame(() => {
+      // 进入剪辑时右栏宽度也重置（12-20 修订三）；剪辑期间只随轨道数重设底栏，不再动右栏
+      if (asidePending.current && aside) {
+        aside.resize(CLIP_ASIDE_PX)
+        asidePending.current = false
+      }
+      panel.resize(target)
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [request, asideRef, panelRef, mainRef])
+}
+
 function CockpitRegions({ children }: { children: React.ReactNode }) {
   const rootRef = useRef<HTMLDivElement>(null)
   const { data: structure } = useAppStructure()
@@ -102,6 +189,9 @@ function CockpitRegions({ children }: { children: React.ReactNode }) {
 
   const aside = useRegion(asideOpen, setAsideOpen, rootRef, "--cockpit-aside-width")
   const panel = useRegion(panelOpen, setPanelOpen, rootRef, "--cockpit-panel-height")
+  const mainRef = useRef<HTMLElement>(null)
+  const clipEditing = useCockpitStore((s) => s.clipEditing)
+  useClipEditingShell(clipEditing, aside.panelRef, panel.panelRef, mainRef)
 
   const rowIds = ["main", ...(has("aside") ? ["aside"] : [])]
   const columnIds = ["body", ...(has("panel") ? ["panel"] : [])]
@@ -135,7 +225,7 @@ function CockpitRegions({ children }: { children: React.ReactNode }) {
               onLayoutChanged={column.onLayoutChanged}
             >
               <ResizablePanel id="body" minSize={MAIN_MIN_SIZE}>
-                <main className="relative h-full min-w-0">
+                <main ref={mainRef} className="relative h-full min-w-0">
                   {children}
                   {/* 底栏收起后在主区域底部留一个展开把手，有进行中的任务时带圆点 */}
                   {has("panel") && !panelOpen && <FocusDocNotice />}

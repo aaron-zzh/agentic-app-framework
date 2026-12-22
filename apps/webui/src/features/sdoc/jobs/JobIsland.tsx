@@ -16,12 +16,24 @@ import { toast } from "sonner"
 import { type IslandTask, StatusIsland } from "@/components/ui/status-island"
 import { isJobFinished, useRetrySdocJob, useSdocJobs } from "../data/queries"
 import { JOB_KIND_LABELS, jobLabel, openExportedVideo } from "../import/ImportJobList"
+import { INSIGHT_SKIP_TEXT, insightSkipOf } from "../insight/insight"
 import type { SdocJob } from "../runtime/resolvers"
 import { useSdocRuntime } from "../runtime/SdocRuntimeProvider"
 import { useOpenDoc } from "../workspace/use-open-doc"
 
 /** 结束的任务在岛上停留的时长（完成的另由状态岛在 4 秒后淡出） */
 const RECENT_MS = 60_000
+
+/** 成功任务的说明：单页 AI 解读被跳过时说明原因（内容未变 / 已人工修改），不只写「已完成」 */
+function succeededDetail(job: SdocJob): string {
+  const pages = job.input.pages
+  if (job.kind === "INSIGHT" && Array.isArray(pages) && pages.length === 1) {
+    const page = pages[0]
+    const reason = typeof page === "number" ? insightSkipOf(job, page) : null
+    if (reason) return INSIGHT_SKIP_TEXT[reason]
+  }
+  return "已完成"
+}
 
 export function JobIsland() {
   const { data: jobs } = useSdocJobs()
@@ -64,7 +76,7 @@ export function JobIsland() {
           : job.kind === "IMPORT" && docUid
             ? { label: "打开", onClick: () => openDoc(docUid) }
             : undefined
-      return { id: job.uid, label: title, detail: "已完成", status: "done", action }
+      return { id: job.uid, label: title, detail: succeededDetail(job), status: "done", action }
     }
     return {
       id: job.uid,

@@ -3,7 +3,7 @@
  * - 应用「在线演示」的组成（PRESENTATION_APP_DETAILS，并入 fixtures 的应用文档）；
  * - 演示模板：封面、PDF 页、图文三个版式，视图级轨道放数字人；
  * - 插件：导入、剪辑、录制；
- * - 视图定义：分页、大纲；
+ * - 视图定义：分页、大纲、视频（AAF-148，演示与文档共用）；
  * - 示例演示：封面 + 图文 + 两页三维渲染（旋转方块、飞鸟）+ 图集 + 示例 PDF（public/assets/docs/sample.pdf）4 页，每页一段讲稿。
  * 内置文档的单元、页、节点 ID 用可读的固定值（便于源码视图阅读）；用户文档的 ID 为 UUIDv7。
  * 同一类页由同一个版式函数生成，模板与示例共用，保证示例就是套用模板的结果。
@@ -32,7 +32,9 @@ export const PRESENTATION_UIDS = {
   pluginRecord: "0193f000-0000-7000-8000-0000000d1004",
   viewPaged: "0193f000-0000-7000-8000-0000000d1005",
   viewOutline: "0193f000-0000-7000-8000-0000000d1006",
-  sample: "0193f000-0000-7000-8000-0000000d1007"
+  sample: "0193f000-0000-7000-8000-0000000d1007",
+  /** 通用视频视图（AAF-148），演示与文档共用 */
+  viewVideo: "0193f000-0000-7000-8000-0000000d1009"
 } as const
 
 /** 应用「在线演示」除应用键外的组成 */
@@ -796,7 +798,7 @@ export const PRESENTATION_PLUGIN_DOCS: SdocDocSummary[] = [
     PRESENTATION_UIDS.pluginClip,
     "p-clip",
     "剪辑",
-    "编辑模式下的时间线面板：按页排列时间条与句子，改讲稿、按句配音",
+    "监控区「剪辑」页签的时间线：编辑模式下调页时长与句间停顿、选中页或句在属性区改讲稿与配音；浏览模式下为页缩略图与播放控制",
     {
       key: "presentation.clip",
       modules: ["sdoc.presentation-timeline"],
@@ -884,6 +886,24 @@ export const PRESENTATION_VIEW_DOCS: SdocDocSummary[] = [
       renderer: "PresentationOutlineView",
       timeline: false,
       widgets: []
+    }
+  ),
+  viewDoc(
+    PRESENTATION_UIDS.viewVideo,
+    "视频视图",
+    "自动投影：播放文档里的视频（内容中的视频单元与演示导出的成片），播完接下一个，本文档播完切到系列中的下一份；舞台手势切视频，底部视频列表；不存布局",
+    {
+      key: "video",
+      category: "projected",
+      renderer: "VideoView",
+      timeline: false,
+      widgets: [],
+      // 手势控制：向左挥下一个视频、向右挥上一个，张开手掌停一下切换播放与暂停
+      gestures: {
+        "swipe-left": "video.next",
+        "swipe-right": "video.prev",
+        "open-palm": "video.toggle-play"
+      }
     }
   )
 ]

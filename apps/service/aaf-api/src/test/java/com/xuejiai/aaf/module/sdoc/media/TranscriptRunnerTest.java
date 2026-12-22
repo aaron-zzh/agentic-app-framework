@@ -22,7 +22,37 @@ class TranscriptRunnerTest {
                                 + "{\"index\":2,\"transcript\":\"\"},{\"transcript\":\"缺页序\"}]}\n```");
 
         // 断言
-        assertThat(drafts).containsOnly(Map.entry(0, "第一页。"));
+        assertThat(drafts).containsOnlyKeys(0);
+        assertThat(drafts.get(0).transcript()).isEqualTo("第一页。");
+        assertThat(drafts.get(0).risks()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Given 带风险的技能输出 When 解析 Then 忽略未知与超时代码、按代码去重并截断说明")
+    void should_parse_risks_when_output_has_risks() {
+        // 准备参数
+        var longNote = "很".repeat(50);
+
+        // 调用
+        var drafts =
+                TranscriptRunner.parseDrafts(
+                        "{\"pages\":[{\"index\":1,\"transcript\":\"讲稿。\",\"risks\":["
+                                + "{\"code\":\"FABRICATION\",\"note\":\" 页面没有 80% 的出处 \"},"
+                                + "{\"code\":\"FABRICATION\",\"note\":\"重复\"},"
+                                + "{\"code\":\"OVERTIME\",\"note\":\"AI 不该标\"},"
+                                + "{\"code\":\"UNKNOWN\"},"
+                                + "{\"code\":\"JARGON\",\"note\":\""
+                                + longNote
+                                + "\"},"
+                                + "{\"code\":\"ABRUPT\"}]}]}");
+
+        // 断言
+        var risks = drafts.get(1).risks();
+        assertThat(risks.stream().map(risk -> risk.get("code")).toList())
+                .containsExactly("FABRICATION", "JARGON", "ABRUPT");
+        assertThat(risks.get(0)).containsEntry("note", "页面没有 80% 的出处");
+        assertThat((String) risks.get(1).get("note")).hasSize(TranscriptRunner.MAX_RISK_NOTE);
+        assertThat(risks.get(2)).containsEntry("note", "");
     }
 
     @Test
@@ -34,19 +64,23 @@ class TranscriptRunnerTest {
     }
 
     @Test
-    @DisplayName("Given 讲稿与元数据 When 写入 Then 记技能与助理，整页音频作废、数字人标过期")
+    @DisplayName("Given 讲稿与元数据 When 写入 Then 记技能、助理与风险，审核回到待审核，整页音频作废、数字人标过期")
     void should_record_skill_and_assistant_when_apply_transcript() {
         // 准备参数
         var data = new LinkedHashMap<String, Object>();
         data.put("audio", Map.of("fileId", 1));
         data.put("audioHash", "h");
         data.put("avatar", Map.of("stale", false));
+        data.put(
+                "review",
+                Map.of("status", "approved", "transcriptHash", "old", "by", 1, "at", "2026-12-20"));
+        var risks = List.<Map<String, Object>>of(Map.of("code", "JARGON", "note", "RAG 未解释"));
         var meta =
                 new TranscriptRunner.DraftMeta(
                         TranscriptRunner.SKILL_KEY, 2, "user.assistant.default.1", 7);
 
         // 调用
-        var result = TranscriptRunner.applyTranscript(data, "第一句。", "hash-1", meta, "n1");
+        var result = TranscriptRunner.applyTranscript(data, "第一句。", risks, "hash-1", meta, "n1");
 
         // 断言
         assertThat(result.get("transcriptMeta"))
@@ -63,7 +97,10 @@ class TranscriptRunnerTest {
                                 "assistantId",
                                 "user.assistant.default.1",
                                 "assistantRevision",
-                                7L));
+                                7L,
+                                "risks",
+                                risks));
+        assertThat(result.get("review")).isEqualTo(Map.of("status", "pending"));
         assertThat(result)
                 .doesNotContainKeys("audio", "audioHash")
                 .containsEntry("timing", "estimated");

@@ -9,7 +9,7 @@ summary: 一份可播放的分页演示：内容层是章节、PDF、文字与�
 tags: []
 views: [text, source]
 defaultView: text
-revision: 1
+revision: 2
 ---
 
 # 演示
@@ -92,6 +92,7 @@ revision: 1
   "views": [
     "paged",
     "outline",
+    "video",
     "text",
     "source"
   ],

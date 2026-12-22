@@ -118,7 +118,7 @@ const TYPE_DEFS: TypeDef[] = [
     summary:
       "一份可播放的分页演示：内容层是章节、PDF、文字与讲稿配音单元，视图层 layouts.paged 是分页数据（页、图层、节点、时间与动效），如导入的 PDF 课件",
     baseKind: "document",
-    views: ["paged", "outline", "text", "source"],
+    views: ["paged", "outline", "video", "text", "source"],
     schemas: { content: presentationContentSchema, layouts: presentationLayoutsSchema }
   },
   {

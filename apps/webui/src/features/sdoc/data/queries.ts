@@ -9,6 +9,7 @@
  * 写入：保存类修改（useSaveSdocDocSource、useUpdateSdocDocContent）以完整文档缓存为基线，成功后写回返回的文档并只失效
  * 该文档相关的查询（含版本列表）、各分区列表与定义查询（定义类文档）；冲突时提示刷新，不自动覆盖。新建、垃圾箱、收藏与收集箱各有 hook。
  * 异步任务：useSdocJobs 列本人任务，提交导入、媒体、导出视频、重试、取消各有 hook；任务事件 sdoc.job.* 由 useSdocJobEvents 合进缓存。
+ * 视频视图（AAF-148）：useSdocDocVideos / useSdocDocVideosOf 取文档里的视频，useSdocDocSeries 取所在系列。
  *
  * @example
  * const { data: docs } = useSdocDocs({ section: "recent" })
@@ -36,6 +37,7 @@ import {
   type QueryKey,
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient
 } from "@tanstack/react-query"
@@ -111,7 +113,30 @@ export const sdocQueryKeys = {
   tags: () => ["sdoc", "tags"] as const,
   /** 本人的异步任务列表；按前缀 ["sdoc", "jobs"] 可整体失效 */
   jobs: (active = false, kinds?: readonly SdocJobKind[]) =>
-    ["sdoc", "jobs", active ? "active" : "recent", kinds?.join(",") ?? "all"] as const
+    ["sdoc", "jobs", active ? "active" : "recent", kinds?.join(",") ?? "all"] as const,
+  /** 扣费前预估：按文档版本、页序与是否只计审核通过的页缓存，文档改了（版本号变）即重新取 */
+  courseEstimate: (
+    uid: string,
+    versionNo: number,
+    pages: readonly number[],
+    reviewedOnly: boolean
+  ) =>
+    [
+      "sdoc",
+      "course-estimate",
+      uid,
+      versionNo,
+      pages.join(","),
+      reviewedOnly ? "reviewed" : "all"
+    ] as const,
+  /** 整页配音的波形峰值（AAF-145）：按音频素材缓存，素材不可变，永不过期 */
+  waveform: (source: string, id: string) => ["sdoc", "waveform", source, id] as const,
+  /** 文档里的视频（AAF-148）：保存新版本（是否最新）与导出成功后失效 */
+  docVideos: (uid: string) => ["sdoc", "doc-videos", uid] as const,
+  /** 文档所在系列（AAF-148） */
+  docSeries: (uid: string) => ["sdoc", "doc-series", uid] as const,
+  /** 视频的可播放地址（平台文件经鉴权取 blob 的 objectURL），按来源缓存，不过期 */
+  videoSrc: (kind: string, id: string) => ["sdoc", "video-src", kind, id] as const
 }
 
 /**
@@ -288,7 +313,7 @@ export function useSdocVersionDoc(uid: string | null, versionNo: number | null) 
 }
 
 /**
- * 文档本身的查询键：完整文档、摘要（按 uid 与短码）、按短码的完整文档与父文档。
+ * 文档本身的查询键：完整文档、摘要（按 uid 与短码）、按短码的完整文档、父文档与文档里的视频（版本变了，成片是否最新随之变）。
  * withDoc 为 false 时不含完整文档（保存后已用 setQueryData 写回）。
  */
 function docOwnKeys(doc: SdocDocSummary, withDoc = true): QueryKey[] {
@@ -296,7 +321,8 @@ function docOwnKeys(doc: SdocDocSummary, withDoc = true): QueryKey[] {
     sdocQueryKeys.summary(doc.uid),
     sdocQueryKeys.summary(doc.shortCode),
     sdocQueryKeys.shortCode(doc.shortCode),
-    sdocQueryKeys.parents(doc.uid)
+    sdocQueryKeys.parents(doc.uid),
+    sdocQueryKeys.docVideos(doc.uid)
   ]
   return withDoc ? [sdocQueryKeys.doc(doc.uid), ...keys] : keys
 }
@@ -542,6 +568,9 @@ const SDOC_JOB_EVENT_PREFIX = "sdoc.job."
 /** 任务列表的公共前缀 */
 const JOBS_KEY: QueryKey = ["sdoc", "jobs"]
 
+/** 文档视频的公共前缀 */
+const DOC_VIDEOS_KEY: QueryKey = ["sdoc", "doc-videos"]
+
 const JOB_STATUSES: ReadonlySet<string> = new Set<SdocJobStatus>([
   "PENDING",
   "RUNNING",
@@ -610,7 +639,12 @@ function invalidateJobTarget(queryClient: QueryClient, docUid: string) {
     queryClient.getQueryData<SdocDocSummary | null>(sdocQueryKeys.summary(docUid))
   const keys: QueryKey[] = cached
     ? docOwnKeys(cached)
-    : [sdocQueryKeys.doc(docUid), sdocQueryKeys.summary(docUid), sdocQueryKeys.parents(docUid)]
+    : [
+        sdocQueryKeys.doc(docUid),
+        sdocQueryKeys.summary(docUid),
+        sdocQueryKeys.parents(docUid),
+        sdocQueryKeys.docVideos(docUid)
+      ]
   return invalidateAll(queryClient, [
     ...keys,
     sdocQueryKeys.versions(docUid),
@@ -639,6 +673,10 @@ export function useSdocJobEvents() {
     }
     if (change.status === "SUCCEEDED" && change.docUid) {
       void invalidateJobTarget(queryClient, change.docUid)
+    }
+    // 导出成功后成片出现在文档视频中（AAF-148）；事件不一定带 docUid，按前缀失效
+    if (change.status === "SUCCEEDED") {
+      void queryClient.invalidateQueries({ queryKey: DOC_VIDEOS_KEY })
     }
   })
 }
@@ -698,6 +736,34 @@ export function useSubmitSdocMedia() {
   })
 }
 
+/**
+ * 扣费前预估（AAF-144 #14419）：所给页的配音、数字人预计时长与积分；pages 为空或 enabled 为 false 时不查询。
+ * reviewedOnly 缺省（「生成视频」）只计审核通过的页；剪辑「更新配音与数字人」传 false（AAF-145）。
+ * 按文档版本号缓存，文档改了（讲稿、审核状态、配音）即重新取；取不到时由调用方省略积分。
+ */
+export function useSdocCourseEstimate({
+  uid,
+  versionNo,
+  pages,
+  reviewedOnly,
+  enabled = true
+}: {
+  uid: string
+  versionNo: number | undefined
+  pages: readonly number[]
+  reviewedOnly?: boolean
+  enabled?: boolean
+}) {
+  const { docs } = useSdocRuntime()
+  return useQuery({
+    queryKey: sdocQueryKeys.courseEstimate(uid, versionNo ?? 0, pages, reviewedOnly ?? true),
+    queryFn: () => docs.estimateCourse(uid, [...pages], reviewedOnly),
+    enabled: enabled && pages.length > 0,
+    staleTime: USER_STALE_MS,
+    retry: false
+  })
+}
+
 /** 提交导出讲解视频任务（AAF-144 #14407）；幂等键由调用方每次提交新生成，进度与结果由 useSdocJobEvents 合进任务列表 */
 export function useSubmitSdocExport() {
   const { docs } = useSdocRuntime()
@@ -725,5 +791,37 @@ export function useCancelSdocJob() {
   return useMutation({
     mutationFn: (uid: string) => docs.cancelJob(uid),
     onSuccess: written
+  })
+}
+
+/** 文档里的视频的查询选项：单篇与多篇（视频列表跨文档）共用同一查询键 */
+function docVideosQuery(docs: DocResolver, uid: string) {
+  return {
+    queryKey: sdocQueryKeys.docVideos(uid),
+    queryFn: () => docs.listDocVideos(uid),
+    ...USER_CACHE
+  }
+}
+
+/** 文档里的视频（AAF-148，后端 sdocDocVideos）：最新成片、内容视频单元、其余旧成片；uid 为空时不查询 */
+export function useSdocDocVideos(uid: string | null) {
+  const { docs } = useSdocRuntime()
+  return useQuery({ ...docVideosQuery(docs, uid ?? ""), enabled: uid !== null })
+}
+
+/** 多份文档里的视频，按 uids 顺序返回各自的查询结果（视频列表跨文档取邻近文档的视频） */
+export function useSdocDocVideosOf(uids: readonly string[]) {
+  const { docs } = useSdocRuntime()
+  return useQueries({ queries: uids.map((uid) => docVideosQuery(docs, uid)) })
+}
+
+/** 文档所在系列（AAF-148，后端 sdocDocSeries）：按包含顺序；uid 为空时不查询 */
+export function useSdocDocSeries(uid: string | null) {
+  const { docs } = useSdocRuntime()
+  return useQuery({
+    queryKey: sdocQueryKeys.docSeries(uid ?? ""),
+    queryFn: () => (uid ? docs.getDocSeries(uid) : { container: null, items: [] }),
+    enabled: uid !== null,
+    ...USER_CACHE
   })
 }

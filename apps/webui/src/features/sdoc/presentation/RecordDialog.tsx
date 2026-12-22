@@ -3,6 +3,7 @@
  * 对焦点画板中的演示提交导出任务（AAF-144 #14407，submitSdocExport）：后端逐帧渲染分页画面，混入配音，
  * 按选项烧录字幕、叠加已生成的数字人视频，合成 MP4 存为平台文件（见 docs/design/sdoc/presentation.md「录制与视频导出」）。
  * 提交前提示就绪情况（已配音页数、数字人可用页数），不阻止导出：无配音页按估算时长静音导出。
+ * 「叠加数字人」默认取课程设定的 avatarEnabled（12-20，数字人按需、默认关闭），每次打开时重置。
  * 打开时显示本演示最近一次导出（进度、或成功后的在线预览与下载、或失败重试），「重新导出」回到设置后可再次导出（新任务、新文件，旧视频保留）。
  * 关闭窗口不影响任务；任务也出现在导入窗口的任务列表中。
  *
@@ -52,6 +53,7 @@ import {
 import { pagedViewSchema } from "../sense-ui/core/model/paged-view.schema"
 import { compilePaged } from "../sense-ui/core/timeline/paged-timeline"
 import { useFocusedDoc } from "../workspace/use-focused-doc"
+import { courseOf } from "./review"
 
 /** 只列导出任务；模块常量，查询键稳定 */
 const EXPORT_KINDS: SdocJobKind[] = ["EXPORT"]
@@ -61,12 +63,13 @@ const RESOLUTIONS: { value: SdocExportResolution; label: string }[] = [
   { value: "720p", label: "720p" }
 ]
 
-/** 演示的就绪情况：总页数、已配音页数、数字人可用页数与预计时长 */
+/** 演示的就绪情况：总页数、已配音页数、数字人可用页数、预计时长与课程设定是否开启数字人 */
 interface Readiness {
   total: number
   voiced: number
   avatars: number
   durationMs: number
+  avatarEnabled: boolean
 }
 
 /** 按分页视图逐页统计配音单元；内容层或分页视图不合法时为 null */
@@ -86,7 +89,8 @@ function readinessOf(doc: SdocDocSummary): Readiness | null {
     total: view.data.pages.length,
     voiced,
     avatars,
-    durationMs: compilePaged(view.data, content.data).durationMs
+    durationMs: compilePaged(view.data, content.data).durationMs,
+    avatarEnabled: courseOf(content.data)?.avatarEnabled === true
   }
 }
 
@@ -139,8 +143,14 @@ export function RecordDialog() {
 
   const [resolution, setResolution] = useState<SdocExportResolution>("1080p")
   const subtitles = useBoolean(true)
-  const avatar = useBoolean(true)
+  const avatarEnabled = readiness?.avatarEnabled === true
+  const avatar = useBoolean(avatarEnabled)
+  const setAvatar = avatar.setValue
   const avatarAvailable = (readiness?.avatars ?? 0) > 0
+  // 「叠加数字人」默认跟随课程设定：打开窗口或设定变化时重置
+  useEffect(() => {
+    if (open) setAvatar(avatarEnabled)
+  }, [open, avatarEnabled, setAvatar])
 
   // 显示哪个任务：undefined 跟随本演示最近一次导出，null 显示设置表单（点「重新导出」后），字符串为指定任务（刚提交或重试）
   const [jobUid, setJobUid] = useState<string | null | undefined>(undefined)
@@ -206,10 +216,7 @@ export function RecordDialog() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>导出视频</DialogTitle>
-            <DialogDescription>
-              把焦点画板中的演示导出为
-              MP4：后端逐帧渲染分页画面，混入配音，可烧录字幕并叠加数字人讲解。
-            </DialogDescription>
+            <DialogDescription>把画板中的演示导出为视频</DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3 text-sm">

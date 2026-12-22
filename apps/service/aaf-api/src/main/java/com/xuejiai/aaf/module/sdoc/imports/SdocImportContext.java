@@ -1,10 +1,12 @@
 package com.xuejiai.aaf.module.sdoc.imports;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
-/** 处理器拿到的导入上下文：任务、所有者、已读取的文件（按合并顺序）、追加位置、新建标题与舞台比例，以及进度、取消检查与报告收集。 */
+/** 处理器拿到的导入上下文：任务、所有者、已读取的文件（按合并顺序）、追加位置、新建标题、舞台比例与课程设定，以及进度、取消检查与报告收集。 */
 public final class SdocImportContext {
 
     /** 舞台比例：标准（16:9 或 9:16）。 */
@@ -18,6 +20,7 @@ public final class SdocImportContext {
     private final String title;
     private final Integer position;
     private final String ratio;
+    private final Map<String, Object> course;
     private final List<Entry> entries;
     private final DeckReader.Progress progress;
     private final Runnable cancelCheck;
@@ -29,6 +32,7 @@ public final class SdocImportContext {
      * @param title 新建的标题；为空时取第一个文件的标题
      * @param position 追加位置（演示：插在第几页之后，从 1 开始；0 为最前）；为空时追加到末尾
      * @param ratio 舞台比例，见 {@link #RATIO_STANDARD}、{@link #RATIO_PDF}；为空时为标准
+     * @param course 新建演示的课程设定（AAF-144 #14414，已规范化）；为空时不写
      * @param entries 已读取的文件，按合并顺序
      * @param progress 进度回调
      * @param cancelCheck 取消检查，已取消时抛异常
@@ -39,6 +43,7 @@ public final class SdocImportContext {
             String title,
             Integer position,
             String ratio,
+            Map<String, Object> course,
             List<Entry> entries,
             DeckReader.Progress progress,
             Runnable cancelCheck) {
@@ -47,6 +52,7 @@ public final class SdocImportContext {
         this.title = title;
         this.position = position;
         this.ratio = ratio == null || ratio.isBlank() ? RATIO_STANDARD : ratio;
+        this.course = course == null ? Map.of() : new LinkedHashMap<>(course);
         this.entries = List.copyOf(entries);
         this.progress = progress == null ? DeckReader.Progress.NONE : progress;
         this.cancelCheck = cancelCheck == null ? () -> {} : cancelCheck;
@@ -70,6 +76,11 @@ public final class SdocImportContext {
 
     public String ratio() {
         return ratio;
+    }
+
+    /** 新建演示的课程设定（只读副本）；没有时为空 Map。 */
+    public Map<String, Object> course() {
+        return new LinkedHashMap<>(course);
     }
 
     public List<Entry> entries() {

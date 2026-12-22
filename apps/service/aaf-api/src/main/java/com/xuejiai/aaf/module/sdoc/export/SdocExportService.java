@@ -15,6 +15,7 @@ import com.xuejiai.aaf.module.sdoc.doc.service.SdocDocService;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobKind;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobRow;
 import com.xuejiai.aaf.module.sdoc.job.SdocJobService;
+import com.xuejiai.aaf.module.sdoc.media.ChainedExport;
 import com.xuejiai.aaf.module.sdoc.media.FfmpegCli;
 import com.xuejiai.aaf.module.sdoc.media.PresentationPages;
 import com.xuejiai.aaf.module.sdoc.media.SdocMediaService;
@@ -31,7 +32,7 @@ import lombok.RequiredArgsConstructor;
  */
 @Service
 @RequiredArgsConstructor
-public class SdocExportService {
+public class SdocExportService implements ChainedExport {
 
     private static final String NOT_FOUND = "演示不存在或无权读取";
 
@@ -65,6 +66,12 @@ public class SdocExportService {
         job.put("resolution", resolution);
         job.values().removeIf(value -> value == null);
         return jobService.submit(SdocJobKind.EXPORT, head.id(), job, input.idempotencyKey());
+    }
+
+    /** 串联末尾的导出（#14419）：烧录字幕、1080p 取默认值，叠加数字人取课程设定的 avatarEnabled（12-20）。 */
+    @Override
+    public SdocJobRow submitDefault(String target, boolean avatar, String idempotencyKey) {
+        return submit(new SdocExportInput(target, null, avatar, null, idempotencyKey));
     }
 
     /** 目标演示：本人可读、未进垃圾箱、类型为演示、至少一页。 */

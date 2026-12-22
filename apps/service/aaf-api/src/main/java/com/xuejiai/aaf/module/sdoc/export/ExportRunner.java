@@ -48,7 +48,11 @@ import lombok.extern.slf4j.Slf4j;
  * 导出讲解视频执行器（{@link SdocJobKind#EXPORT}，AAF-144 #14407）。
  *
  * <p>读当前快照（记下版本号）→ 逐页：{@link SlideRenderer} 画背景静图、取整页配音 WAV（没有时按估算时长静音）、取未过期的数字人段视频、按 {@code cues}
- * 生成本页 ASS → ffmpeg 合成本页片段 → concat 拼接为 MP4 → 上传为平台文件（所有者为任务所有者）。不烧录字幕时另输出整片 SRT。
+ * 生成本页 ASS，展开成合成描述（{@link Composition}，每页一段）→ {@link CompositionRenderer} 逐页走片段缓存合成、拼接为 MP4 →
+ * 上传为平台文件（所有者为任务所有者）。 不烧录字幕时另输出整片 SRT。报告的 {@code cache} 记命中与合成的页数。
+ *
+ * <p>页时长（AAF-145）：有配音时取整页音频时长与「末句终点 + 页尾停顿」的较大者（页尾停顿为末句 {@code pauseMs}，默认 {@value
+ * #DEFAULT_TAIL_PAUSE_MS} 毫秒，不在 WAV 中）；配音待更新（{@code audioStale}）的页仍用现有音频导出并记入报告。
  *
  * <p>数字人：输入 avatar 为 true 时，仅对配音为真实音频、数字人未过期（{@code stale != true} 且 audioHash
  * 与配音一致）且有段的页叠加；其余页跳过叠加并记入报告，不报错。 位置大小取分页视图 {@code tracks} 中 avatar 节点的 frame（圆形，取居中正方形）。
@@ -57,6 +61,9 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>临时目录 {@code Files.createTempDirectory} 在结束（成功、失败、取消）时删除；ffmpeg 总时限 30 分钟。结果已有 fileId
  * 时直接返回（幂等）。
+ *
+ * <p>结果：{@code fileId, url, durationMs, versionNo, pages: [{index, startMs}],
+ * subtitleFileId?}；{@code pages} 为每页在成片中的起点（AAF-148，整帧换算，见 {@link Timeline}）。
  */
 @Slf4j
 @Component
@@ -80,6 +87,10 @@ public class ExportRunner implements SdocJobRunner {
 
     private static final long MIN_SILENT_MS = 3000;
     private static final long MIN_PAGE_MS = 1000;
+
+    /** 页尾停顿默认值（AAF-145，12-20）：末句未设 pauseMs 时。 */
+    static final long DEFAULT_TAIL_PAUSE_MS = 500;
+
     private static final String NOT_FOUND = "演示不存在或已被删除";
 
     private final DocStore docStore;
@@ -87,6 +98,7 @@ public class ExportRunner implements SdocJobRunner {
     private final FileStoragePort fileStorage;
     private final FfmpegCli ffmpeg;
     private final SdocAssets assets;
+    private final CompositionRenderer compositionRenderer;
 
     @Override
     public String kind() {
@@ -102,6 +114,7 @@ public class ExportRunner implements SdocJobRunner {
         final List<Map<String, Object>> silentPages = new ArrayList<>();
         final List<Map<String, Object>> avatarMissing = new ArrayList<>();
         final List<Map<String, Object>> skipped = new ArrayList<>();
+        final Map<String, Object> cache = new LinkedHashMap<>();
 
         Map<String, Object> toMap() {
             var map = new LinkedHashMap<String, Object>();
@@ -109,7 +122,41 @@ public class ExportRunner implements SdocJobRunner {
             map.put("silentPages", silentPages);
             map.put("avatarMissing", avatarMissing);
             map.put("skipped", skipped);
+            map.put("cache", cache);
             return map;
+        }
+    }
+
+    /**
+     * 成片时间轴（AAF-148 #14801）：各页按整帧拼接，页起点为此前各页帧数之和换算的毫秒（与字幕偏移同源），写入结果 {@code pages: [{index,
+     * startMs}]}。
+     */
+    static final class Timeline {
+        private long frames;
+        private long offsetMs;
+        private final List<Map<String, Object>> pages = new ArrayList<>();
+
+        /** 记一页的起点（当前偏移）。 */
+        void begin(int index) {
+            var page = new LinkedHashMap<String, Object>();
+            page.put("index", index);
+            page.put("startMs", offsetMs);
+            pages.add(page);
+        }
+
+        /** 本页排完：按整帧累加。 */
+        void advance(long durationMs) {
+            frames += FfmpegCommands.frames(durationMs);
+            offsetMs = Math.round(frames * 1000.0 / FfmpegCommands.FPS);
+        }
+
+        /** 已排好画面的时长（毫秒，整帧换算）。 */
+        long offsetMs() {
+            return offsetMs;
+        }
+
+        List<Map<String, Object>> pages() {
+            return pages;
         }
     }
 
@@ -154,18 +201,17 @@ public class ExportRunner implements SdocJobRunner {
         }
 
         var deadline = Instant.now().plus(TIME_LIMIT);
-        var total = pages.size() + 2;
+        // 步数：逐页准备 + 逐页合成 + 拼接 + 上传
+        var total = pages.size() * 2 + 2;
         Path workDir = null;
         try {
             workDir = Files.createTempDirectory("aaf-sdoc-export-");
             var dir = workDir;
             var units = PresentationPages.unitsOf(snapshot);
-            var segments = new ArrayList<String>();
-            var audios = new ArrayList<FfmpegCommands.PageAudio>();
+            var segments = new ArrayList<Composition.Segment>();
             var srtCues = new ArrayList<ExportSubtitles.Cue>();
-            // 已拼接画面的时长（整帧），字幕与下一页起点都按它算
-            long offsetMs = 0;
-            long offsetFrames = 0;
+            // 已排好画面的时长（整帧），字幕、每页起点与下一页起点都按它算
+            var timeline = new Timeline();
             try (var renderer =
                     new SlideRenderer(
                             units, design, output, asset -> assets.read(asset, allowedUploaders))) {
@@ -174,12 +220,14 @@ public class ExportRunner implements SdocJobRunner {
                     context.progress(
                             page.index(),
                             total,
-                            "合成 第 %d/%d 页".formatted(page.index() + 1, pages.size()));
+                            "准备 第 %d/%d 页".formatted(page.index() + 1, pages.size()));
                     var raw =
                             page.index() < rawPages.size()
                                     ? rawPages.get(page.index())
                                     : Map.<String, Object>of();
                     var prefix = "p%03d".formatted(page.index() + 1);
+                    timeline.begin(page.index());
+                    var offsetMs = timeline.offsetMs();
 
                     // 背景静图
                     var skipped = new ArrayList<String>();
@@ -205,11 +253,17 @@ public class ExportRunner implements SdocJobRunner {
                     }
                     var cueEnd =
                             cues.stream().mapToLong(ExportSubtitles.Cue::endMs).max().orElse(0);
+                    // 页尾停顿（AAF-145）：末句 pauseMs，不在整页 WAV 中，计入页时长
+                    var tailPause = tailPauseMs(narration);
+                    if (PresentationPages.audioStale(narration)) {
+                        // 仍用现有音频导出，只提示
+                        report.warnings.add(label + "配音待更新");
+                    }
                     long durationMs;
                     if (audio != null) {
-                        durationMs = Math.max(Math.max(audioMs, cueEnd), MIN_PAGE_MS);
+                        durationMs = pageDurationMs(audioMs, cueEnd, tailPause);
                     } else {
-                        durationMs = silentDurationMs(raw, narration, cueEnd);
+                        durationMs = silentDurationMs(raw, narration, cueEnd + tailPause);
                         var silent = new LinkedHashMap<String, Object>();
                         silent.put("page", page.index());
                         silent.put("durationMs", durationMs);
@@ -264,35 +318,28 @@ public class ExportRunner implements SdocJobRunner {
                                     clips,
                                     ass,
                                     target);
-                    ffmpeg.run(
-                            FfmpegCommands.page(ffmpeg.executable(), spec),
-                            dir,
-                            deadline,
-                            context::checkCancelled,
-                            label);
-                    segments.add(target);
-                    var frames = FfmpegCommands.frames(durationMs);
-                    audios.add(new FfmpegCommands.PageAudio(audio, frames));
-                    offsetFrames += frames;
-                    offsetMs = Math.round(offsetFrames * 1000.0 / FfmpegCommands.FPS);
+                    segments.add(new Composition.Segment(label, spec, audio));
+                    timeline.advance(durationMs);
                 }
             }
+            var offsetMs = timeline.offsetMs();
 
-            // 拼接
-            context.progress(pages.size(), total, "拼接视频");
-            Files.writeString(
-                    dir.resolve("list.txt"),
-                    FfmpegCommands.concatList(segments),
-                    StandardCharsets.UTF_8);
-            ffmpeg.run(
-                    FfmpegCommands.assemble(ffmpeg.executable(), "list.txt", audios, "out.mp4"),
-                    dir,
-                    deadline,
-                    context::checkCancelled,
-                    "拼接");
+            // 合成与拼接：逐页走片段缓存
+            var stats =
+                    compositionRenderer.render(
+                            new Composition(segments),
+                            dir,
+                            "out.mp4",
+                            job.ownerId(),
+                            deadline,
+                            context,
+                            pages.size(),
+                            total);
+            report.cache.put("hit", stats.hit());
+            report.cache.put("miss", stats.miss());
 
             // 上传
-            context.progress(pages.size() + 1, total, "上传视频");
+            context.progress(total - 1, total, "上传视频");
             context.checkCancelled();
             var video =
                     fileStorage.uploadFromBytes(
@@ -307,6 +354,7 @@ public class ExportRunner implements SdocJobRunner {
             result.put("url", "/api/system/files/%d/content".formatted(video.fileId()));
             result.put("durationMs", offsetMs);
             result.put("versionNo", head.versionNo());
+            result.put("pages", timeline.pages());
             if (!burn && !srtCues.isEmpty()) {
                 var srt =
                         fileStorage.uploadFromBytes(
@@ -322,9 +370,10 @@ public class ExportRunner implements SdocJobRunner {
             }
             context.saveResult(job.targetDocId(), result);
             log.info(
-                    "导出视频完成 job={} 页数={} 时长={}ms 版本={} 文件={}",
+                    "导出视频完成 job={} 页数={} 缓存命中={} 时长={}ms 版本={} 文件={}",
                     job.uid(),
                     pages.size(),
+                    stats.hit(),
                     offsetMs,
                     head.versionNo(),
                     video.fileId());
@@ -460,7 +509,23 @@ public class ExportRunner implements SdocJobRunner {
         }
     }
 
-    /** 无配音页的时长：页设定的手动时长、估算句子时间的终点、按讲稿字数估算，取较大者，至少 3 秒。 */
+    /** 有配音页的时长（AAF-145）：整页音频时长、末句终点加页尾停顿，取较大者，至少 1 秒；整帧取整在拼接时做。 */
+    static long pageDurationMs(long audioMs, long cueEnd, long tailPauseMs) {
+        return Math.max(Math.max(audioMs, cueEnd + tailPauseMs), MIN_PAGE_MS);
+    }
+
+    /** 页尾停顿：末句的 {@code pauseMs}，未设时 {@value #DEFAULT_TAIL_PAUSE_MS} 毫秒；没有句子时为 0。 */
+    static long tailPauseMs(Map<String, Object> narration) {
+        var cues = listOf(narration.get("cues"));
+        if (cues.isEmpty()) {
+            return 0;
+        }
+        return cues.getLast().get("pauseMs") instanceof Number pause
+                ? Math.max(0, pause.longValue())
+                : DEFAULT_TAIL_PAUSE_MS;
+    }
+
+    /** 无配音页的时长：页设定的手动时长、估算句子时间的终点（含页尾停顿）、按讲稿字数估算，取较大者，至少 3 秒。 */
     static long silentDurationMs(Map<?, ?> page, Map<String, Object> narration, long cueEnd) {
         var duration = mapOf(page.get("duration"));
         long manual = "manual".equals(duration.get("mode")) ? longOf(duration.get("ms")) : 0;

@@ -8,7 +8,7 @@ icon: map
 summary: 数字座舱的子文档：第一次使用时逐步介绍导航、工作区、命令行、工具箱与我的
 tags: []
 views: [text, source]
-revision: 1
+revision: 2
 ---
 
 # 新手向导
@@ -45,8 +45,8 @@ revision: 1
       "anchor": "command-line",
       "icon": "terminal",
       "title": "命令行",
-      "body": "输入 / 查看命令，也可以直接向焦点画板下指令；粘贴截图会先在上方预览。",
-      "placement": "top"
+      "body": "点这里或按 Ctrl+K 打开命令窗：输入 / 查看命令，也可以直接向焦点画板下指令；粘贴截图会先在输入框上方预览。",
+      "placement": "bottom"
     },
     {
       "anchor": "topbar.modules",

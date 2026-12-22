@@ -30,6 +30,7 @@ import { RainGlass } from "../widgets/rain-glass"
 import { rainGlassPropsSchema } from "../widgets/rain-glass.schema"
 import { ThreeScene } from "../widgets/three-scene"
 import { threeScenePropsSchema } from "../widgets/three-scene.schema"
+import { avatarSyncAction, avatarVideoTarget } from "./avatar-sync"
 
 /** 演讲者：数字人的名称与形象 */
 export interface Presenter {
@@ -327,9 +328,6 @@ function CaptionNode({ ctx, node }: { node: PageNode; ctx: NodeContext }) {
   )
 }
 
-/** 数字人视频与画板时钟的允许偏差，超过即重新定位（约 2 帧，口型偏差再大肉眼可见） */
-const AVATAR_DRIFT_MS = 150
-
 type AvatarSegment = NonNullable<NarrationData["avatar"]>["segments"][number]
 
 /** 当前要播的数字人视频段：有视频、未过期且本页时间落在某段内时才有 */
@@ -344,7 +342,8 @@ export function activeAvatarSegment(playback: AvatarPlayback | undefined): Avata
 }
 
 /**
- * 一段数字人口型视频：按画板时钟定位（本页时间 − 段开始），随时钟播放与暂停；静音（声音来自本页配音）。
+ * 一段数字人口型视频：按画板时钟定位（本页时间 − 段开始 − offsetMs，见 avatar-sync.ts），随时钟播放与暂停；静音（声音来自本页配音）。
+ * 起播后按时钟重新对齐一次（补偿 play() 的起播延迟）；播放中偏差超过 60 毫秒时微调速度追赶，过大时跳转。
  * 视频地址经宿主素材解析（生成的段为平台文件 sys.file，示例可为外部地址）。
  */
 function AvatarVideo({
@@ -358,28 +357,49 @@ function AvatarVideo({
 }) {
   const ref = useRef<HTMLVideoElement | null>(null)
   const url = useAssetUrl(segment.video)
-  // 视频偏早 offsetMs（供应商裁掉了音频开头）：视频第 0 秒对应本段第 offsetMs 毫秒，此前停在首帧
-  const expectedMs = playback.pageLocal - segment.startMs - segment.offsetMs
-  const targetMs = Math.max(expectedMs, 0)
-  const waiting = expectedMs < 0
+  const { targetMs, waiting } = avatarVideoTarget(playback.pageLocal, segment)
+  // 最新的目标位置：起播完成（异步）时按此时的时钟对齐
+  const targetRef = useRef(targetMs)
+  targetRef.current = targetMs
 
   // 换段、开始或暂停、首帧等待结束时重新定位
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在换段与播放状态变化时定位，逐帧偏差由下一个 effect 校正
   useEffect(() => {
     const video = ref.current
     if (!video || !url) return
+    video.playbackRate = 1
     video.currentTime = targetMs / 1000
-    if (playback.playing && !waiting) void video.play().catch(() => {})
-    else video.pause()
+    if (!playback.playing || waiting) {
+      video.pause()
+      return
+    }
+    void video
+      .play()
+      .then(() => {
+        // 起播有延迟（解码、缓冲），期间时钟已前进：按当前时钟再对齐一次
+        if (ref.current !== video || video.paused) return
+        const action = avatarSyncAction(video.currentTime * 1000, targetRef.current, false)
+        if (action.kind === "seek") video.currentTime = action.toMs / 1000
+      })
+      .catch(() => {})
   }, [url, segment.startMs, playback.playing, waiting])
 
-  // 播放中偏差过大（拖动进度条、卡顿）时以画板时钟为准；暂停时跟随拖动
+  // 偏差校正（拖动进度条、卡顿）：以画板时钟为准；暂停时跟随拖动
   useEffect(() => {
     const video = ref.current
-    if (!video || !url) return
-    const drift = Math.abs(video.currentTime * 1000 - targetMs)
-    if (drift > AVATAR_DRIFT_MS) video.currentTime = targetMs / 1000
-  }, [url, targetMs])
+    if (!video || !url || video.seeking) return
+    const action = avatarSyncAction(
+      video.currentTime * 1000,
+      targetMs,
+      playback.playing && !waiting && !video.paused
+    )
+    if (action.kind === "seek") {
+      video.playbackRate = 1
+      video.currentTime = action.toMs / 1000
+    } else if (action.kind === "rate" && video.playbackRate !== action.rate) {
+      video.playbackRate = action.rate
+    }
+  }, [url, targetMs, playback.playing, waiting])
 
   if (!url) return null
   return (

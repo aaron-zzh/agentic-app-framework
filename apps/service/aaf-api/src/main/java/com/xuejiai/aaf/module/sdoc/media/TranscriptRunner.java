@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -59,12 +60,18 @@ import lombok.extern.slf4j.Slf4j;
  * 起草讲稿执行器（{@link SdocJobKind#TRANSCRIPT}，AAF-144 #14402 / #14410）。
  *
  * <p>讲稿由助理生成：按页分批（{@value #BATCH_SIZE} 页一批）调用助理，固定激活内置技能 {@value #SKILL_KEY}、不读写记忆、不开工具；附件为各页页面图（长边
- * {@value #IMAGE_LONG_SIDE} 的
- * PNG，存为平台文件后给短时访问地址），文本为演示标题、章节大纲、各页标题与文字、上一页讲稿摘要与附加要求。助理优先用任务所选数字人关联的助理（须为本人维护）， 否则用本人默认助理。
+ * {@value #IMAGE_LONG_SIDE} 的 PNG，存为平台文件后给短时访问地址），文本为演示的课程设定段落（#14414，见 {@link
+ * CourseSettings#promptBlock()}）、演示标题、章节大纲、各页标题与文字、本页大纲（#14415：所在章节、目标、要点，建议时长作为本页篇幅目标，见 {@link
+ * OutlineRunner#pageContexts}）、上一页讲稿摘要与附加要求。助理优先用任务所选数字人（未选时为课程设定中的讲解数字人）关联的助理（须为本人维护）， 否则用本人默认助理。
  *
- * <p>每页记 {@code transcriptMeta.inputHash = hash(页标题 + 页文字 + 页面图 + 技能版本 + 助理与修订 +
- * 附加要求)}，未变的页跳过；{@code source = manual} 的页（用户手改过）除非 force 不覆盖。写入讲稿后按字数估算句子时间（{@code timing =
+ * <p>每页记 {@code transcriptMeta.inputHash = hash(页标题 + 页文字 + 页面图 + 技能版本 + 助理与修订 + 附加要求 + 课程设定段落 +
+ * 本页大纲)}，未变的页跳过；{@code source = manual} 的页（用户手改过）除非 force 不覆盖。写入讲稿后按字数估算句子时间（{@code timing =
  * estimated}），句子文本未变的 cue 保留 id、停顿与句子音频，变了的去掉旧音频；整页音频作废，数字人标过期。
+ *
+ * <p>讲稿自检（#14416）：技能每页可返回风险（{@link #RISK_CODES}），存于 {@code
+ * transcriptMeta.risks}；重新生成的页审核状态回到待审核（{@code review = {status: pending}}），未重新生成的页不动；一键生成（任务输入
+ * {@code autoApprove}，#14419）时无风险且不超时的页直接通过（{@link ReviewState#afterDraft}）。超时不存储，读时推算（{@link
+ * ReviewState}）。
  */
 @Slf4j
 @Component
@@ -83,6 +90,11 @@ public class TranscriptRunner implements SdocJobRunner {
     private static final int MAX_SUMMARY = 120;
     private static final int MAX_OUTLINE = 60;
 
+    /** 技能可标记的风险（#14416）；超时 OVERTIME 不由 AI 标记，读时按字数推算（见 {@link ReviewState#overtime}）。 */
+    static final Set<String> RISK_CODES = Set.of("FABRICATION", "UNREADABLE", "JARGON", "ABRUPT");
+
+    static final int MAX_RISK_NOTE = 40;
+
     private final SdocMediaWriter writer;
     private final SlidePageImages slideImages;
     private final FileStoragePort fileStorage;
@@ -94,8 +106,19 @@ public class TranscriptRunner implements SdocJobRunner {
     /** 讲稿元数据：生成所用技能与助理。 */
     record DraftMeta(String skill, int skillVersion, String assistantId, long assistantRevision) {}
 
-    /** 待起草的页与其页面图。 */
-    private record Todo(PresentationPages.Page page, byte[] image, String inputHash) {}
+    /**
+     * 技能为一页返回的讲稿与风险（#14416）。
+     *
+     * @param risks {@code {code, note}}，只含 {@link #RISK_CODES}，按 code 去重；没有时为空列表
+     */
+    record Draft(String transcript, List<Map<String, Object>> risks) {}
+
+    /** 待起草的页与其页面图、本页大纲（没有时为空）。 */
+    private record Todo(
+            PresentationPages.Page page,
+            byte[] image,
+            String inputHash,
+            Map<String, Object> outline) {}
 
     @Override
     public String kind() {
@@ -117,7 +140,12 @@ public class TranscriptRunner implements SdocJobRunner {
         var snapshot = writer.snapshot(context);
         var all = PresentationPages.read(snapshot);
         var selected = SdocMediaWriter.selectedPages(all, input, warnings);
-        var assistant = resolveAssistant(job, input);
+        var course = CourseSettings.read(snapshot);
+        var coursePrompt = course.promptBlock();
+        // 大纲（#14415，不论是否已确认）：每页的章节、目标、要点与建议时长
+        var outlineContexts = OutlineRunner.pageContexts(snapshot);
+        var assistant =
+                resolveAssistant(job, input, course, digitalHumans, assistantDefinitions, "起草讲稿");
         var skillVersion =
                 skills.findByCode(SKILL_KEY)
                         .map(skill -> skill.version().version())
@@ -144,22 +172,33 @@ public class TranscriptRunner implements SdocJobRunner {
                     continue;
                 }
                 var image = images.png(page.index(), new ArrayList<>());
-                var inputHash =
-                        NarrationText.hash(
-                                page.title(),
-                                page.text(),
-                                NarrationText.hashBytes(image),
-                                meta.skill(),
-                                meta.skillVersion(),
-                                meta.assistantId(),
-                                meta.assistantRevision(),
-                                instruction);
+                var hashParts =
+                        new ArrayList<Object>(
+                                Arrays.asList(
+                                        page.title(),
+                                        page.text(),
+                                        NarrationText.hashBytes(image),
+                                        meta.skill(),
+                                        meta.skillVersion(),
+                                        meta.assistantId(),
+                                        meta.assistantRevision(),
+                                        instruction));
+                // 课程设定段落只在设了时参与，没有课程设定的演示哈希不变（#14414）
+                if (!coursePrompt.isEmpty()) {
+                    hashParts.add(coursePrompt);
+                }
+                // 本页大纲只在有时参与，没有大纲的演示哈希不变（#14415）
+                var pageOutline = outlineContexts.get(page.index());
+                if (pageOutline != null) {
+                    hashParts.add(JsonUtils.toJsonString(pageOutline));
+                }
+                var inputHash = NarrationText.hash(hashParts.toArray());
                 if (!force
                         && inputHash.equals(transcriptMeta.get("inputHash"))
                         && !isBlank(stringOf(page.narration().get("transcript")))) {
                     continue;
                 }
-                todo.add(new Todo(page, image, inputHash));
+                todo.add(new Todo(page, image, inputHash, pageOutline));
             }
         }
 
@@ -167,13 +206,14 @@ public class TranscriptRunner implements SdocJobRunner {
         var outline = outlineOf(all);
         var docTitle = stringOf(snapshot.get("title"));
         var generated = new LinkedHashMap<Integer, String>();
+        var risks = new HashMap<Integer, List<Map<String, Object>>>();
         String lastFailure = null;
         for (var start = 0; start < todo.size(); start += BATCH_SIZE) {
             context.checkCancelled();
             var batch = todo.subList(start, Math.min(todo.size(), start + BATCH_SIZE));
             context.progress(
                     start, todo.size() + 1, "起草讲稿 第 %d/%d 页".formatted(start + 1, todo.size()));
-            Map<Integer, String> drafts;
+            Map<Integer, Draft> drafts;
             try {
                 drafts =
                         draft(
@@ -182,6 +222,7 @@ public class TranscriptRunner implements SdocJobRunner {
                                 docRef,
                                 docTitle,
                                 outline,
+                                coursePrompt,
                                 instruction,
                                 batch,
                                 all,
@@ -193,11 +234,12 @@ public class TranscriptRunner implements SdocJobRunner {
                 drafts = Map.of();
             }
             for (var item : batch) {
-                var transcript = drafts.get(item.page().index());
-                if (isBlank(transcript)) {
+                var draft = drafts.get(item.page().index());
+                if (draft == null || isBlank(draft.transcript())) {
                     warnings.add(SdocMediaWriter.label(item.page()) + "的讲稿生成失败，已跳过");
                 } else {
-                    generated.put(item.page().index(), transcript.strip());
+                    generated.put(item.page().index(), draft.transcript().strip());
+                    risks.put(item.page().index(), draft.risks());
                 }
             }
         }
@@ -208,7 +250,10 @@ public class TranscriptRunner implements SdocJobRunner {
         }
         context.progress(todo.size(), todo.size() + 1, "保存");
 
-        // 写入
+        // 写入；一键生成时无风险且不超时的页自动通过（#14419）
+        var autoApprove = Boolean.TRUE.equals(input.get("autoApprove"));
+        var now = Instant.now();
+        var autoApproved = new HashSet<Integer>();
         var updates = new LinkedHashMap<String, UnaryOperator<Map<String, Object>>>();
         var labels = new LinkedHashMap<String, String>();
         for (var item : todo) {
@@ -226,13 +271,36 @@ public class TranscriptRunner implements SdocJobRunner {
                             warnings.add(SdocMediaWriter.label(page) + "的讲稿在生成期间被手动修改，未覆盖");
                             return data;
                         }
-                        return applyTranscript(
-                                data, transcript, item.inputHash(), meta, page.narrationId());
+                        var pageRisks = risks.getOrDefault(page.index(), List.of());
+                        var applied =
+                                applyTranscript(
+                                        data,
+                                        transcript,
+                                        pageRisks,
+                                        item.inputHash(),
+                                        meta,
+                                        page.narrationId());
+                        var review =
+                                ReviewState.afterDraft(
+                                        transcript,
+                                        pageRisks,
+                                        autoApprove,
+                                        ReviewState.rate(applied, course),
+                                        ReviewState.targetSeconds(item.outline(), course),
+                                        now);
+                        applied.put(ReviewState.KEY, review);
+                        if (ReviewState.APPROVED.equals(review.get("status"))) {
+                            autoApproved.add(page.index());
+                        }
+                        return applied;
                     });
         }
         var written = writer.save(context, docRef, updates, labels, warnings);
         var result = new LinkedHashMap<String, Object>(context.result());
         result.put("pages", generated.size());
+        if (autoApprove) {
+            result.put("autoApproved", autoApproved.size());
+        }
         result.put("assistantId", meta.assistantId());
         result.put("assistantRevision", meta.assistantRevision());
         if (written.versionNo() != null) {
@@ -249,18 +317,29 @@ public class TranscriptRunner implements SdocJobRunner {
     }
 
     /**
-     * 写讲稿助理：任务所选数字人关联的助理（已发布、由本人维护），否则本人默认助理。
+     * 讲稿、大纲任务所用的助理：任务所选数字人（未选时为课程设定中的讲解数字人）关联的助理（已发布、由本人维护），否则本人默认助理（大纲 #14415 同用）。
      *
+     * @param purpose 用途，用于报错，如「起草讲稿」
      * @throws BusinessException 都不可用
      */
-    private AssistantDefinition resolveAssistant(SdocJobRow job, Map<String, Object> input) {
+    static AssistantDefinition resolveAssistant(
+            SdocJobRow job,
+            Map<String, Object> input,
+            CourseSettings course,
+            DigitalHumanVideoApi digitalHumans,
+            AssistantDefinitionPort assistantDefinitions,
+            String purpose) {
         if (job.orgId() == null) {
             throw new BusinessException(GlobalErrorCode.BAD_REQUEST, "任务缺少组织，无法调用助理");
         }
         var tenantId = new TenantId(job.orgId().toString());
         var owner = Long.toString(job.ownerId());
+        var inputDigitalHumanId = stringOf(input.get("digitalHumanId"));
         var digitalHumanId =
-                SdocMediaService.digitalHumanIdOf(stringOf(input.get("digitalHumanId")));
+                SdocMediaService.digitalHumanIdOf(
+                        isBlank(inputDigitalHumanId)
+                                ? course.digitalHumanId()
+                                : inputDigitalHumanId);
         if (digitalHumanId != null) {
             var linked =
                     digitalHumans
@@ -280,7 +359,9 @@ public class TranscriptRunner implements SdocJobRunner {
                         definition ->
                                 definition.lifecycle() == AssistantDefinition.Lifecycle.PUBLISHED)
                 .orElseThrow(
-                        () -> new BusinessException(GlobalErrorCode.BAD_REQUEST, "没有可用的助理来起草讲稿"));
+                        () ->
+                                new BusinessException(
+                                        GlobalErrorCode.BAD_REQUEST, "没有可用的助理来" + purpose));
     }
 
     /** 关联助理可用：已发布、非系统模板、由任务所有者维护（与助理执行入口的显式指定规则一致）。 */
@@ -291,12 +372,13 @@ public class TranscriptRunner implements SdocJobRunner {
     }
 
     /** 调助理起草一批页；助理未完成时抛业务异常，输出解析失败时返回空 Map（各页记入报告）。 */
-    private Map<Integer, String> draft(
+    private Map<Integer, Draft> draft(
             SdocJobRow job,
             AssistantDefinition assistant,
             String docRef,
             String docTitle,
             List<String> outline,
+            String coursePrompt,
             String instruction,
             List<Todo> batch,
             List<PresentationPages.Page> all,
@@ -304,6 +386,7 @@ public class TranscriptRunner implements SdocJobRunner {
             int batchStart) {
         var pages = new ArrayList<Map<String, Object>>();
         var attachments = new ArrayList<InputAttachment>();
+        var withOutline = false;
         for (var item : batch) {
             var page = item.page();
             var entry = new LinkedHashMap<String, Object>();
@@ -314,10 +397,20 @@ public class TranscriptRunner implements SdocJobRunner {
             if (summary != null) {
                 entry.put("previousSummary", summary);
             }
+            // 本页大纲：章节、目标、要点；建议时长作为本页篇幅目标，取代课程设定的单页时长（#14415）
+            var pageOutline = item.outline();
+            if (pageOutline != null) {
+                withOutline = true;
+                pageOutline.forEach(
+                        (key, value) ->
+                                entry.put("seconds".equals(key) ? "targetSeconds" : key, value));
+            }
             pages.add(entry);
             attachments.add(
                     new InputAttachment(
-                            IMAGE_MIME, imageUrl(job, docRef, item), SdocMediaWriter.label(page)));
+                            IMAGE_MIME,
+                            imageUrl(fileStorage, job, "transcript", docRef, item.image()),
+                            SdocMediaWriter.label(page)));
         }
         var request = new LinkedHashMap<String, Object>();
         request.put("title", docTitle == null ? "" : docTitle);
@@ -326,11 +419,35 @@ public class TranscriptRunner implements SdocJobRunner {
             request.put("instruction", instruction);
         }
         request.put("pages", pages);
-        var text = "请按「课件讲稿」技能为下列页面写讲稿。附件依次是 pages 中各页的页面图。\n" + JsonUtils.toJsonString(request);
+        // 课程设定段落放在页面数据之前（#14414）
+        var text =
+                "请按「课件讲稿」技能为下列页面写讲稿。附件依次是 pages 中各页的页面图。\n"
+                        + (withOutline
+                                ? "带 goal、points 的页按其所在章节 chapter、本页目标与要点讲解，篇幅以本页 targetSeconds（秒）为准。\n"
+                                : "")
+                        + (coursePrompt.isEmpty() ? "" : coursePrompt + "\n")
+                        + JsonUtils.toJsonString(request);
         var key = "%s:%d:%d".formatted(job.uid(), job.attempt(), batchStart);
         var command =
-                command(job, assistant, text, InputAttachment.toAgentAttachments(attachments), key);
-        var events = assistants.execute(command).collectList().block(BATCH_TIMEOUT);
+                command(
+                        SKILL_KEY,
+                        "sdoc-transcript",
+                        job,
+                        assistant,
+                        text,
+                        InputAttachment.toAgentAttachments(attachments),
+                        key);
+        return parseDrafts(resultText(assistants, command, BATCH_TIMEOUT));
+    }
+
+    /**
+     * 执行直答命令并取最终文本。
+     *
+     * @throws BusinessException 助理没有响应或未完成
+     */
+    static String resultText(
+            AssistantCommandPort assistants, AssistantCommand command, Duration timeout) {
+        var events = assistants.execute(command).collectList().block(timeout);
         if (events == null || events.isEmpty()) {
             throw new BusinessException(GlobalErrorCode.INTERNAL_SERVER_ERROR, "助理没有响应");
         }
@@ -339,23 +456,39 @@ public class TranscriptRunner implements SdocJobRunner {
             throw new BusinessException(
                     GlobalErrorCode.INTERNAL_SERVER_ERROR, "助理未完成（" + state.status() + "）");
         }
-        return parseDrafts(state.resultText());
+        return state.resultText();
     }
 
-    /** 页面图存为平台文件并给短时访问地址（云存储为签名地址，本地存储为 data URL）。 */
-    private String imageUrl(SdocJobRow job, String docRef, Todo item) {
+    /**
+     * 页面图存为平台文件并给短时访问地址（云存储为签名地址，本地存储为 data URL）。
+     *
+     * @param folder 存放目录，如 transcript、outline
+     */
+    static String imageUrl(
+            FileStoragePort fileStorage,
+            SdocJobRow job,
+            String folder,
+            String docRef,
+            byte[] image) {
         var stored =
                 fileStorage.uploadFromBytes(
-                        item.image(),
-                        "sdoc/transcript/%s/%s.png"
-                                .formatted(docRef, NarrationText.hashBytes(item.image())),
+                        image,
+                        "sdoc/%s/%s/%s.png"
+                                .formatted(folder, docRef, NarrationText.hashBytes(image)),
                         IMAGE_MIME,
                         job.ownerId());
         return fileStorage.prepareExternalAccessByKey(stored.key(), IMAGE_URL_EXPIRY);
     }
 
-    /** 无 Task 的直答命令：只读、固定技能、不读写记忆、不开工具。 */
-    private static AssistantCommand command(
+    /**
+     * 无 Task 的直答命令：只读、固定技能、不读写记忆、不开工具。
+     *
+     * @param skillKey 固定激活的技能
+     * @param namespace 执行标识的命名空间，如 sdoc-transcript
+     */
+    static AssistantCommand command(
+            String skillKey,
+            String namespace,
             SdocJobRow job,
             AssistantDefinition assistant,
             String text,
@@ -366,7 +499,7 @@ public class TranscriptRunner implements SdocJobRunner {
         var userId = new UserId(Long.toString(job.ownerId()));
         var profile =
                 new InvocationProfile(
-                        SKILL_KEY,
+                        skillKey,
                         AssistantInvocation.MemoryMode.DISABLED,
                         InvocationPolicy.COORDINATOR,
                         attachments,
@@ -377,7 +510,7 @@ public class TranscriptRunner implements SdocJobRunner {
                         assistant.version().value(),
                         true,
                         Set.of());
-        var conversation = stable("sdoc-transcript-conversation", job.uid().toString());
+        var conversation = stable(namespace + "-conversation", job.uid().toString());
         return new AssistantCommand(
                 AssistantCommand.Operation.START,
                 tenantId,
@@ -385,14 +518,14 @@ public class TranscriptRunner implements SdocJobRunner {
                 new MemorySubject(tenantId, SubjectKind.USER, userId.value()),
                 assistant.assistantId(),
                 new ConversationId(conversation),
-                new SessionId(stable("sdoc-transcript-session", key)),
+                new SessionId(stable(namespace + "-session", key)),
                 null,
-                new ExecutionId(stable("sdoc-transcript-execution", key)),
-                new RunId(stable("sdoc-transcript-run", key)),
+                new ExecutionId(stable(namespace + "-execution", key)),
+                new RunId(stable(namespace + "-run", key)),
                 null,
                 new CorrelationId(conversation),
                 null,
-                new IdempotencyKey(stable("sdoc-transcript-idempotency", key)),
+                new IdempotencyKey(stable(namespace + "-idempotency", key)),
                 ControlMode.READ_ONLY,
                 null,
                 null,
@@ -406,13 +539,15 @@ public class TranscriptRunner implements SdocJobRunner {
     }
 
     /**
-     * 写讲稿：transcript、transcriptMeta、按字数估算的 cues、timing；整页音频作废，数字人标过期。
+     * 写讲稿：transcript、transcriptMeta（含 AI 风险 {@code risks}，#14416）、按字数估算的
+     * cues、timing；审核状态回到待审核（{@link ReviewState#pending()}），整页音频作废，数字人标过期。
      *
      * <p>新句子与旧 cue 按文本对齐（各取第一个未用的同文本 cue）：对上的保留 id、停顿与句子音频；对不上的生成新 id，不带音频。
      */
     static Map<String, Object> applyTranscript(
             Map<String, Object> data,
             String transcript,
+            List<Map<String, Object>> risks,
             String inputHash,
             DraftMeta meta,
             String narrationId) {
@@ -424,7 +559,10 @@ public class TranscriptRunner implements SdocJobRunner {
         transcriptMeta.put("skillVersion", meta.skillVersion());
         transcriptMeta.put("assistantId", meta.assistantId());
         transcriptMeta.put("assistantRevision", meta.assistantRevision());
+        transcriptMeta.put("risks", risks == null ? List.of() : risks);
         data.put("transcriptMeta", transcriptMeta);
+        // 讲稿换了，之前的通过不再有效（#14416）
+        data.put(ReviewState.KEY, ReviewState.pending());
         data.put(
                 "cues",
                 mergeCues(
@@ -485,9 +623,13 @@ public class TranscriptRunner implements SdocJobRunner {
         return merged;
     }
 
-    /** 解析技能输出 {@code {"pages":[{"index":n,"transcript":"…"}]}}：容忍代码块与前后文字，取第一个 { 到最后一个 }；键为页序。 */
-    static Map<Integer, String> parseDrafts(String content) {
-        var result = new HashMap<Integer, String>();
+    /**
+     * 解析技能输出 {@code
+     * {"pages":[{"index":n,"transcript":"…","risks":[{"code":"…","note":"…"}]}]}}：容忍代码块与前后文字，取第一个 {
+     * 到最后一个 }；键为页序。风险忽略未知 code、按 code 去重（取第一条）、说明去空白并截断到 {@value #MAX_RISK_NOTE} 字。
+     */
+    static Map<Integer, Draft> parseDrafts(String content) {
+        var result = new HashMap<Integer, Draft>();
         if (content == null) {
             return result;
         }
@@ -505,7 +647,8 @@ public class TranscriptRunner implements SdocJobRunner {
                             && page.get("index") instanceof Number index
                             && page.get("transcript") instanceof String text
                             && !text.isBlank()) {
-                        result.put(index.intValue(), text);
+                        result.put(
+                                index.intValue(), new Draft(text, parseRisks(page.get("risks"))));
                     }
                 }
             }
@@ -513,6 +656,33 @@ public class TranscriptRunner implements SdocJobRunner {
             log.warn("讲稿 JSON 解析失败: {}", invalid.getMessage());
         }
         return result;
+    }
+
+    /** 一页的风险，见 {@link #parseDrafts}；不是列表时为空列表。 */
+    static List<Map<String, Object>> parseRisks(Object value) {
+        var risks = new ArrayList<Map<String, Object>>();
+        if (!(value instanceof List<?> items)) {
+            return risks;
+        }
+        var seen = new HashSet<String>();
+        for (var item : items) {
+            if (!(item instanceof Map<?, ?> risk) || !(risk.get("code") instanceof String raw)) {
+                continue;
+            }
+            var code = raw.strip();
+            if (!RISK_CODES.contains(code) || !seen.add(code)) {
+                continue;
+            }
+            var note = risk.get("note") instanceof String text ? text.strip() : "";
+            if (note.codePointCount(0, note.length()) > MAX_RISK_NOTE) {
+                note = note.substring(0, note.offsetByCodePoints(0, MAX_RISK_NOTE));
+            }
+            var entry = new LinkedHashMap<String, Object>();
+            entry.put("code", code);
+            entry.put("note", note);
+            risks.add(entry);
+        }
+        return risks;
     }
 
     /** 上一页讲稿摘要：本次已生成的优先，否则取已有讲稿；截断。 */

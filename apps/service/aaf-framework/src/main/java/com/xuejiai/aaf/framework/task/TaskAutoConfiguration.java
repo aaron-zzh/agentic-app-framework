@@ -22,7 +22,9 @@ public class TaskAutoConfiguration {
         var scheduler = new ThreadPoolTaskScheduler();
         scheduler.setVirtualThreads(true);
         scheduler.setThreadNamePrefix("aaf-task-");
-        scheduler.setWaitForTasksToCompleteOnShutdown(true);
+        // 不设 waitForTasksToCompleteOnShutdown：设为 true 会把停止推迟到 destroy 阶段，
+        // 此时 LettuceConnectionFactory 已在生命周期 stop 阶段停掉，定时任务仍会访问 Redis 而报错。
+        // 默认行为在 stop 阶段（早于 Redis 连接工厂）先停止触发新任务，并等待在途任务结束。
         scheduler.setAwaitTerminationSeconds(30);
         return scheduler;
     }

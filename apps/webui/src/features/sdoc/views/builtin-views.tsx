@@ -1,6 +1,7 @@
 /**
  * 数字座舱内置的视图种类：有渲染器的为纯文本、源码、富文本、翻转卡片、卡片堆、目录列表、导航预览、组件（编排视图），
- * 以及在线演示的分页与大纲（AAF-141，视图定义见 data/presentation.ts；DocSurface 接入后替换为通用实现）、模板库（AAF-142）；
+ * 以及在线演示的分页与大纲（AAF-141，视图定义见 data/presentation.ts；DocSurface 接入后替换为通用实现）、模板库（AAF-142）、
+ * 通用视频视图（AAF-148，演示与文档的类型级视图）；
  * 翻转卡片与卡片堆同时提供列表渲染器，标了 view: card-flip 或 card-stack 的列表块用它们呈现；
  * 串联、概念图、三维、卡片只登记名称，渲染引擎（DocSurface）接入后提供实现。
  *
@@ -29,6 +30,7 @@ import { RichTextView } from "./RichTextView"
 import { TemplateGalleryView } from "./TemplateGalleryView"
 import { TextView } from "./TextView"
 import { VideoEditHomeView } from "./VideoEditHomeView"
+import { VideoView } from "./VideoView"
 
 /** 分页播放器依赖 react-pdf（需要浏览器），只在客户端加载 */
 const PresentationView = dynamic(() => import("./PresentationView"), { ssr: false })
@@ -138,6 +140,15 @@ export const builtinViews = createViewRegistry([
     kind: "auto",
     description: "按内容单元树列出章节与页；演示中显示每页讲稿状态（视图定义 v-outline）",
     component: PresentationOutlineView
+  },
+  {
+    key: "video",
+    icon: "square-play",
+    label: "视频",
+    kind: "auto",
+    description:
+      "播放文档里的视频与导出成片，播完接下一个，本文档播完切到系列中的下一份；舞台手势切视频，底部视频列表（视图定义 v-video）",
+    component: VideoView
   },
   {
     key: "template-gallery",

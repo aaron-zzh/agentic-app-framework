@@ -9,7 +9,7 @@ summary: 普通文档：不属于任何业务类型的文档默认用它，如�
 tags: []
 views: [text, source]
 defaultView: text
-revision: 1
+revision: 2
 ---
 
 # 文档
@@ -34,6 +34,7 @@ revision: 1
   "views": [
     "paged",
     "outline",
+    "video",
     "rich-text",
     "text",
     "coming-soon",

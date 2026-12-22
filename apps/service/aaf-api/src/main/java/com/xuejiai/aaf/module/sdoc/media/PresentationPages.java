@@ -94,13 +94,13 @@ public final class PresentationPages {
         return null;
     }
 
-    /** 收集标题与正文：heading.text、text.paragraphs[].text，子 section 递归；跳过配音单元。 */
+    /** 收集标题与正文：heading.text、text.paragraphs[].text，子 section 递归；跳过配音单元与注释单元（AI 解读等不是页上的文字）。 */
     private static void collectText(Map<?, ?> units, String id, StringBuilder out, int depth) {
         if (depth > MAX_DEPTH) {
             return;
         }
         var unit = units.get(id);
-        if (!(unit instanceof Map<?, ?> map) || isNarration(unit)) {
+        if (!(unit instanceof Map<?, ?> map) || isNarration(unit) || isAnnotation(unit)) {
             return;
         }
         var data = dataOf(unit);
@@ -128,6 +128,39 @@ public final class PresentationPages {
 
     static boolean isNarration(Object unit) {
         return unit instanceof Map<?, ?> map && "narration".equals(map.get("semantic"));
+    }
+
+    /** 注释单元的语义（AAF-145 #14506）：挂在页 section 下，不属于页上内容，不参与页文字、导出与字幕。 */
+    static final String ANNOTATION = "annotation";
+
+    static boolean isAnnotation(Object unit) {
+        return unit instanceof Map<?, ?> map && ANNOTATION.equals(map.get("semantic"));
+    }
+
+    /**
+     * 页 section 下第一个 {@code semantic = annotation} 且 {@code data.kind} 为 kind 的子单元 id；没有时为空。
+     *
+     * @param kind 注释种类，如 insight
+     */
+    static String findAnnotation(Map<?, ?> units, String sectionId, String kind) {
+        if (sectionId == null) {
+            return null;
+        }
+        for (var child : childrenOf(units.get(sectionId))) {
+            var unit = units.get(child);
+            if (isAnnotation(unit) && kind.equals(dataOf(unit).get("kind"))) {
+                return child;
+            }
+        }
+        return null;
+    }
+
+    /** 配音单元 data 中「配音待更新」标记的键（AAF-145，12-20）：时间线改停顿后前端置 true，重新配音写入时移除。 */
+    public static final String AUDIO_STALE = "audioStale";
+
+    /** 本页配音待更新（{@code data.audioStale = true}）：数字人须先重新配音，导出仍用现有音频但提示。 */
+    public static boolean audioStale(Map<?, ?> narrationData) {
+        return narrationData != null && Boolean.TRUE.equals(narrationData.get(AUDIO_STALE));
     }
 
     public static Map<?, ?> dataOf(Object unit) {

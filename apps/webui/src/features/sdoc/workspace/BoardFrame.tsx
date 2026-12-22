@@ -33,6 +33,8 @@ import { PullCord } from "../sense-ui/widgets/pull-cord"
 import { SaveStatus } from "../sense-ui/widgets/save-status"
 import { useCockpitStore } from "../shell/store"
 import { BoardMenu, type BoardMode } from "./BoardMenu"
+import { BoardIdContext } from "./board-context"
+import { useBoardOpenIntent, useBoardOpenIntentStore } from "./board-open-intent"
 import { useSaveStatus } from "./use-save-status"
 import type { WorkspaceBoard } from "./workspace-store"
 
@@ -64,12 +66,22 @@ export function BoardFrame({ board, focused, onFocus, onClose, dragHandle }: Boa
   useEffect(() => {
     if (shownUid) markOpened(shownUid)
   }, [shownUid, markOpened])
-  // 用户选的视图只对当时打开的那份文档有效；换文档后用新文档的默认视图
+  // 用户选的视图只对当时打开的那份文档有效；换文档后用新文档的默认视图（打开意图指定了视图时用它，见 board-open-intent）
   const [choice, setChoice] = useState<{ docUid: string | null; view: string } | null>(null)
   const views = doc ? viewsOf(doc) : []
-  const chosen = choice && choice.docUid === board.docUid ? choice.view : null
+  const intent = useBoardOpenIntent(board.id, board.docUid)
+  const chosen = choice && choice.docUid === board.docUid ? choice.view : (intent?.view ?? null)
   const currentView = chosen && views.includes(chosen) ? chosen : doc ? defaultViewOf(doc) : null
   const setView = (next: string) => setChoice({ docUid: board.docUid, view: next })
+  // 画板换了别的文档，打开意图即作废
+  const staleIntent = useBoardOpenIntentStore((s) => {
+    const stored = s.intents[board.id]
+    return stored !== undefined && stored.docUid !== board.docUid
+  })
+  const clearIntent = useBoardOpenIntentStore((s) => s.clear)
+  useEffect(() => {
+    if (staleIntent) clearIntent(board.id)
+  }, [staleIntent, clearIntent, board.id])
   // 模式同样只对当时打开的文档有效，换文档后回到预览
   const [modeChoice, setModeChoice] = useState<{ docUid: string | null; mode: BoardMode } | null>(
     null
@@ -289,12 +301,15 @@ export function BoardFrame({ board, focused, onFocus, onClose, dragHandle }: Boa
 
       <div className="relative min-h-0 flex-1">
         {doc ? (
-          <RenderEngine
-            source={{ kind: "version", doc }}
-            view={currentView}
-            mode={currentMode}
-            lastCommand={lastCommand}
-          />
+          // 视图按画板 id 登记时钟等播放状态（AAF-145）
+          <BoardIdContext.Provider value={board.id}>
+            <RenderEngine
+              source={{ kind: "version", doc }}
+              view={currentView}
+              mode={currentMode}
+              lastCommand={lastCommand}
+            />
+          </BoardIdContext.Provider>
         ) : (
           // 空画板：新建（从模板新建，doc.new）或上传（导入，doc.import）；按下时画板已成为焦点，结果在本画板打开
           <EmptyState

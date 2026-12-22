@@ -43,10 +43,12 @@ public class SdocJobService {
     private static final Set<String> KINDS =
             Set.of(
                     SdocJobKind.IMPORT,
+                    SdocJobKind.OUTLINE,
                     SdocJobKind.TRANSCRIPT,
                     SdocJobKind.NARRATION,
                     SdocJobKind.AVATAR,
-                    SdocJobKind.EXPORT);
+                    SdocJobKind.EXPORT,
+                    SdocJobKind.INSIGHT);
     private static final int MAX_KEY_LENGTH = 100;
     private static final int DEFAULT_LIST_SIZE = 20;
     private static final int MAX_LIST_SIZE = 100;
