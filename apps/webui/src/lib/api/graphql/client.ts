@@ -8,13 +8,13 @@
  * @author AaronZZH & Kiro
  */
 
-import { API_ORIGIN } from "../config"
+import { API_BASE_URL } from "../config"
 import { ApiError } from "../errors"
 import { backendClient } from "../rest/backend-client"
 import type { GraphqlResponse } from "../types"
 
-/** GraphQL 端点挂在服务根地址下，不在 /api 前缀内；绝对地址使 axios 忽略 baseURL */
-export const GRAPHQL_URL = `${API_ORIGIN}/graphql`
+/** GraphQL 端点位于 /api/graphql；绝对地址使 axios 忽略 baseURL */
+export const GRAPHQL_URL = `${API_BASE_URL}/graphql`
 
 export async function graphqlRequest<T>(
   query: string,

@@ -1,7 +1,7 @@
 "use client"
 
 /**
- * GraphQL 示例页——通过 fetch 调用后端 /graphql 端点
+ * GraphQL 示例页——通过 fetch 调用后端 /api/graphql 端点
  * 路由：/dev/examples/graphql
  * @author AaronZZH & Kiro
  */
@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { TypographyH1, TypographyMuted } from "@/components/ui/typography"
-import { API_ORIGIN } from "@/lib/api/config"
+import { API_BASE_URL } from "@/lib/api/config"
 
 interface Person {
   name: string
@@ -35,7 +35,7 @@ interface GraphQLResponse<T> {
 
 /** 通用 GraphQL 请求 */
 async function gqlFetch<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
-  const res = await fetch(`${API_ORIGIN}/graphql`, {
+  const res = await fetch(`${API_BASE_URL}/graphql`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ query, variables })

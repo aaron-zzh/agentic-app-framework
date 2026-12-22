@@ -1,4 +1,4 @@
-package com.xuejiai.aaf.module.examples.neo4j.controller;
+﻿package com.xuejiai.aaf.module.examples.neo4j.controller;
 
 import java.util.List;
 
@@ -65,7 +65,7 @@ import lombok.RequiredArgsConstructor;
  * <ul>
  *   <li>GraphQL 客户端可按需选择返回字段，避免过度获取（over-fetching）
  *   <li>单次请求可获取嵌套关联数据（电影 + 演员）
- *   <li>所有操作通过同一端点 {@code /graphql} 访问
+ *   <li>所有操作通过同一端点 {@code /api/graphql} 访问
  * </ul>
  */
 @Controller

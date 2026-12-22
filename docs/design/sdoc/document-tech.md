@@ -1,4 +1,4 @@
----
+﻿---
 level: Practice
 layer: Model
 purpose: 文档引擎后端技术方案——engine.document 类结构、真理层与投影层分离的存储（内容寻址版本对象、PostgreSQL 表、动态字段、知识关联、Neo4j 关系投影）、版本保存、校验库，以及智能文档 sdoc.doc 的 GraphQL 接口、视频生成任务、分享与助理工具
@@ -1049,7 +1049,7 @@ GraphQL 为主接口，实时变化走 [ADR-009](../adr/ADR-009-realtime-channel
 
 | 通道 | 用途 |
 |---|---|
-| GraphQL（`/graphql`，HTTP） | 全部查询与修改，schema 文件 `graphql/sdoc.graphqls` |
+| GraphQL（`/api/graphql`，HTTP） | 全部查询与修改，schema 文件 `graphql/sdoc.graphqls` |
 | 全局事件 SSE | 视频生成进度与结果、文档新版本等变化通知，事件类型前缀 `sdoc.` |
 | AG-UI Run SSE | 智能文档页的对话，沿用 `/agui/run` |
 | WebSocket | 多人协同与在线感知 |

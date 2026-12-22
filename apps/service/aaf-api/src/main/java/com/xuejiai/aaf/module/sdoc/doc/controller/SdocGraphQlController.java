@@ -1,4 +1,4 @@
-package com.xuejiai.aaf.module.sdoc.doc.controller;
+﻿package com.xuejiai.aaf.module.sdoc.doc.controller;
 
 import java.util.List;
 import java.util.Map;
@@ -29,7 +29,7 @@ import com.xuejiai.aaf.module.sdoc.doc.vo.SdocVersionVO;
 import lombok.RequiredArgsConstructor;
 
 /**
- * 智能文档 GraphQL 接口（schema：{@code resources/graphql/sdoc.graphqls}，端点 {@code /graphql}，需登录）。
+ * 智能文档 GraphQL 接口（schema：{@code resources/graphql/sdoc.graphqls}，端点 {@code /api/graphql}，需登录）。
  *
  * <pre>{@code
  * query {

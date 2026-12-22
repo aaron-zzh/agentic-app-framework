@@ -2,6 +2,8 @@ spring:
   application:
     name: aaf
     version: "@project.version@"
+  graphql:
+    path: /api/graphql  # 放在 /api 前缀下，与反向代理、鉴权规则保持一致
   threads:
     virtual:
       enabled: true
